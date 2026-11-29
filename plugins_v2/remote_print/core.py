@@ -91,14 +91,14 @@ class RemotePrint:
         configs = getattr(settings, "plugin_config", None)
         if not isinstance(configs, dict):
             return
-        current = configs.get("remote_print", {})
+        current = configs.get(self.ctx.plugin_id, {})
         if not isinstance(current, dict) or not OBSOLETE_CHANNEL_FIELDS.intersection(current):
             return
-        configs["remote_print"] = {key: value for key, value in current.items() if key not in OBSOLETE_CHANNEL_FIELDS}
+        configs[self.ctx.plugin_id] = {key: value for key, value in current.items() if key not in OBSOLETE_CHANNEL_FIELDS}
         try:
             self.ctx.update_config({})
         except BaseException:
-            configs["remote_print"] = current
+            configs[self.ctx.plugin_id] = current
             raise
 
     @staticmethod
@@ -130,6 +130,8 @@ class RemotePrint:
             return {"ok": False, "message": str(exc)}
 
     async def setup(self):
+        from .extensions import register
+        register(self)
         if (not callable(getattr(self.ctx, "on_wecom_message", None))
                 or not callable(getattr(getattr(self.ctx, "routes", None), "wecom_handler_token", None))):
             raise ValueError("远程打印需要平台的统一企业微信消息接口，请先更新平台再启用插件")
@@ -1186,7 +1188,7 @@ class RemotePrint:
         except ValueError as exc:
             result = str(exc)
         if self.config()["print_mode"] == "agent":
-            result += f"\n电脑端 server_url：\n{base}\n电脑端接口：\n{base}/api/plugin/remote_print/agent"
+            result += f"\n电脑端 server_url：\n{base}\n电脑端 plugin_id：{self.ctx.plugin_id}\n电脑端接口：\n{base}/api/plugin/{self.ctx.plugin_id}/agent"
         return result
 
     async def show_connection(self, payload=None):

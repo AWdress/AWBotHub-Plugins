@@ -188,6 +188,8 @@ def _rich_notice(rows: list[dict[str, str]], message_link: str) -> str:
 
 
 async def setup(ctx):
+    from ._dashboard import register_dashboard
+    register_dashboard(ctx)
     records = Records(ctx.storage, ctx.log)
 
     # ───────── 报名验证 / 逐格点击 ─────────

@@ -43,14 +43,15 @@ from . import _ydx
 __plugin__ = {
     "name": "朱雀",
     "id": "zhuque_lottery",
-    "version": "2.0.2",
+    "version": "2.0.9",
     "author": "AWdress",
     "scope": "user",
     "default_enabled": False,
     "render_mode": "vue",
     "description": "朱雀PT站自动化：个人查询、大劫反击、红包雨、大转盘、转账、鳄鱼丼投注、魔法卡定时、道具卡回收、倍投计算。自带 Vue 配置界面 + 战绩/记录管理。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/zhuque_lottery.png",
-    "changelog": "v1.0.8 接入平台结构化通知表格\n- 灵石转账排行榜改用 ctx.notify_table()\n- Telegram Bot 与 Premium 账号显示原生边框斑马纹表格\n- 普通账号、企业微信和 Bark 由平台自动回退分组文本\n\nv1.0.7 修复抽奖次数校验\n- 修复转盘抽奖未校验次数为正整数，非法次数现在会提示并拦截\n\nv1.0.6 更新插件 Logo\n- 增加与插件功能匹配的酷炫专属图标，并同步插件卡片与市场展示",
+    "changelog": "v2.0.9 平台扩展接口适配\n- 新增当前实例的只读仪表盘统计，不联网、不启动业务任务、不展示敏感内容\n- 新增独立业务功能页，保留原配置和业务操作，支持宿主主题及实例命名空间\n\n"
+              "v1.0.8 接入平台结构化通知表格\n- 灵石转账排行榜改用 ctx.notify_table()\n- Telegram Bot 与 Premium 账号显示原生边框斑马纹表格\n- 普通账号、企业微信和 Bark 由平台自动回退分组文本\n\nv1.0.7 修复抽奖次数校验\n- 修复转盘抽奖未校验次数为正整数，非法次数现在会提示并拦截\n\nv1.0.6 更新插件 Logo\n- 增加与插件功能匹配的酷炫专属图标，并同步插件卡片与市场展示",
 }
 
 # vue 模式无 config_schema：配置默认值集中此处备查（后端各处 ctx.config.get(k, 默认) 已带默认，
@@ -99,6 +100,17 @@ _runtime_ctx = None
 
 
 async def setup(ctx):
+    from ._surfaces import register, records, number
+    async def dashboard_overview():
+        transfers = records(await ctx.storage.get("transform_records", []))
+        raids = records(await ctx.storage.get("raid_records", []))
+        dice = records(await ctx.storage.get("ydx_records", []))
+        return {"metrics": [{"label": "转账记录", "value": len(transfers), "unit": "条"},
+                            {"label": "大劫记录", "value": len(raids), "unit": "条"},
+                            {"label": "骰子记录", "value": len(dice), "unit": "条"}],
+                "rows": [{"label": "魔法卡累计收益", "value": number(await ctx.storage.get("firegenshin_total", 0))}],
+                "message": "仅当前实例保留记录；不会查询站点、抽奖、投注或释放道具。"}
+    register(ctx, dashboard_overview, title="朱雀战绩", page=True)
     global _runtime_ctx
     _runtime_ctx = ctx
     cfg = ctx.config

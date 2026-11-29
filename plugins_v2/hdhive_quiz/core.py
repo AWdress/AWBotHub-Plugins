@@ -174,6 +174,21 @@ async def setup(ctx):
     _bank = Bank(ctx)
     await _bank.initialize()
 
+    if hasattr(ctx, "dashboard"):
+        @ctx.dashboard.register("overview", title="影巢答题状态", refresh_interval=120)
+        async def dashboard_overview():
+            records = list(_history)
+            return {
+                "metrics": [
+                    {"label": "本地题库", "value": _bank.size, "unit": "题"},
+                    {"label": "本轮已发送答案", "value": len(records), "unit": "条"},
+                    {"label": "题库作答", "value": sum(row.get("source") == "bank" for row in records), "unit": "条"},
+                    {"label": "AI 作答", "value": sum(row.get("source") == "llm" for row in records), "unit": "条"},
+                ],
+                "rows": [{"label": "题库同步", "value": "同步中" if _sync_status.get("running") else "空闲"}],
+                "message": "作答统计为本次启用后最近 200 条发送记录，不代表回答正确或获得奖励；不展示题目和答案。",
+            }
+
     async def _do_sync(reason: str = ""):
         _sync_status["running"] = True
         _sync_status["message"] = f"同步中({reason})..."

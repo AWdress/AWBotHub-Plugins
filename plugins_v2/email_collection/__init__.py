@@ -19,11 +19,12 @@ from urllib.parse import unquote, urlsplit
 __plugin__ = {
     "name": "邮件集",
     "id": "email_collection",
-    "version": "0.0.14",
+    "version": "0.0.15",
     "author": "AWdress",
     "description": "近实时轮询多个 IMAP 邮箱，支持已读回查、验证码识别、关键词过滤和 AI 邮件概要。",
     "icon": "https://raw.githubusercontent.com/EWEDLCM/MoviePilot-Plugins/main/icons/yjj.png",
-    "changelog": "v0.0.14 iOS 风格配置页\n- 更新分组、控件与交互反馈，兼容平台透明主题与减少动态效果\n- 保留已有配置、默认值与业务接口\n\nv0.0.10 修复验证码误判与立即检查超时\n- 验证码改为结合验证语义提取，不再把年份、账单日期等普通数字当作验证码\n- AI 未确认验证码时撤销误识别，仅因验证码候选命中的邮件会直接跳过\n- 立即检查默认回查 10 封，并为 AI 处理预留接口超时安全余量\n- 推送所有新邮件开关会忽略关键词和验证码筛选\n\nv0.0.9 修复通知投递与轮询日志\n- 统一使用平台富文本通知，并兼容新旧平台的投递返回值\n- Bot 通知不可用时明确记录已回退到主账号收藏夹，不再误报已通知\n- 自动轮询在无新邮件且无错误时保持静默，手动检查仍保留完整日志\n- 清理重复的插件名日志前缀\n\nv0.0.8 修复立即检查无响应\n- 立即检查不再先保存并触发插件重载，避免旧配置页请求被中断\n- 收到检查请求、任务占用、配置缺失和扫描完成均输出明确日志\n- 配置有未保存修改时明确提示先保存，避免误用旧配置\n\nv0.0.7 改进多邮箱配置\n- 邮箱改为逐个添加和删除，每行可选择 QQ、163、126、Gmail、Outlook 或新浪邮箱\n- 每个授权码默认隐藏并可独立显示，旧单行和多行配置自动迁移且不丢失账号\n- 自定义配置页保留立即检查，可回查近期已读和未读邮件\n\nv0.0.6 新增立即检查\n- 配置页新增立即检查按钮，可回查近期已读和未读邮件\n- 手动检查与后台轮询共用处理逻辑和互斥锁，避免并发重复推送\n- 使用稳定 IMAP UID 并以 PEEK 方式读取，不会把后台检查的未读邮件标为已读\n\nv0.0.5 适配平台敏感配置规范\n- 邮箱授权码改为受控显示的 password 字段，公开配置接口不再泄露\n- 多邮箱改用“ & ”分隔的单行格式，并自动迁移旧换行配置\n\nv0.0.4 修复配置显示与 AI 识图\n- 邮箱地址和授权码配置改为直接显示，避免整段掩码后无法检查\n- 首次启用自动写入 schema 默认值\n- 图片验证码正确检查平台视觉能力，不再误用生图能力状态\n\nv0.0.3 修正独立运行与配置保存\n- 调整为独立插件，IMAP 监控只运行一份，避免重复连接和重复通知\n- 按平台 schema 规范修正邮箱配置、AI 提示词与超时字段，解决保存失败\n\nv0.0.2 接入平台统一 AI\n- 新增 AI 验证码识别，支持邮件正文和首张图片附件\n- 新增 AI 邮件概要和自定义提示词\n- AI 不可用或调用失败时自动使用原邮件，不中断监控与通知\n\nv0.0.1 首次发布\n- 使用 AWBotHub 原生可取消后台任务、异步存储和平台通知接口\n- 支持多邮箱、验证码提取、关键词过滤、全部推送和历史去重",
+    "changelog": "v0.0.15 平台扩展接口适配\n- 新增当前实例的只读仪表盘统计，不联网、不启动业务任务、不展示敏感内容\n- 检查完成后单独保存安全统计，仪表盘刷新不连接邮箱\n\n"
+              "v0.0.14 iOS 风格配置页\n- 更新分组、控件与交互反馈，兼容平台透明主题与减少动态效果\n- 保留已有配置、默认值与业务接口\n\nv0.0.10 修复验证码误判与立即检查超时\n- 验证码改为结合验证语义提取，不再把年份、账单日期等普通数字当作验证码\n- AI 未确认验证码时撤销误识别，仅因验证码候选命中的邮件会直接跳过\n- 立即检查默认回查 10 封，并为 AI 处理预留接口超时安全余量\n- 推送所有新邮件开关会忽略关键词和验证码筛选\n\nv0.0.9 修复通知投递与轮询日志\n- 统一使用平台富文本通知，并兼容新旧平台的投递返回值\n- Bot 通知不可用时明确记录已回退到主账号收藏夹，不再误报已通知\n- 自动轮询在无新邮件且无错误时保持静默，手动检查仍保留完整日志\n- 清理重复的插件名日志前缀\n\nv0.0.8 修复立即检查无响应\n- 立即检查不再先保存并触发插件重载，避免旧配置页请求被中断\n- 收到检查请求、任务占用、配置缺失和扫描完成均输出明确日志\n- 配置有未保存修改时明确提示先保存，避免误用旧配置\n\nv0.0.7 改进多邮箱配置\n- 邮箱改为逐个添加和删除，每行可选择 QQ、163、126、Gmail、Outlook 或新浪邮箱\n- 每个授权码默认隐藏并可独立显示，旧单行和多行配置自动迁移且不丢失账号\n- 自定义配置页保留立即检查，可回查近期已读和未读邮件\n\nv0.0.6 新增立即检查\n- 配置页新增立即检查按钮，可回查近期已读和未读邮件\n- 手动检查与后台轮询共用处理逻辑和互斥锁，避免并发重复推送\n- 使用稳定 IMAP UID 并以 PEEK 方式读取，不会把后台检查的未读邮件标为已读\n\nv0.0.5 适配平台敏感配置规范\n- 邮箱授权码改为受控显示的 password 字段，公开配置接口不再泄露\n- 多邮箱改用“ & ”分隔的单行格式，并自动迁移旧换行配置\n\nv0.0.4 修复配置显示与 AI 识图\n- 邮箱地址和授权码配置改为直接显示，避免整段掩码后无法检查\n- 首次启用自动写入 schema 默认值\n- 图片验证码正确检查平台视觉能力，不再误用生图能力状态\n\nv0.0.3 修正独立运行与配置保存\n- 调整为独立插件，IMAP 监控只运行一份，避免重复连接和重复通知\n- 按平台 schema 规范修正邮箱配置、AI 提示词与超时字段，解决保存失败\n\nv0.0.2 接入平台统一 AI\n- 新增 AI 验证码识别，支持邮件正文和首张图片附件\n- 新增 AI 邮件概要和自定义提示词\n- AI 不可用或调用失败时自动使用原邮件，不中断监控与通知\n\nv0.0.1 首次发布\n- 使用 AWBotHub 原生可取消后台任务、异步存储和平台通知接口\n- 支持多邮箱、验证码提取、关键词过滤、全部推送和历史去重",
     "scope": "standalone",
     "plugin_api_version": 2,
     "tags": ["邮件监控", "验证码", "通知推送"],
@@ -403,6 +404,16 @@ async def _ai_summary(ctx, msg: Dict[str, Any], cfg: Dict[str, Any]) -> str:
 
 
 async def setup(ctx):
+    from ._surfaces import register, number, timestamp
+    async def dashboard_overview():
+        stats = await ctx.storage.get("dashboard_stats", {})
+        stats = stats if isinstance(stats, dict) else {}
+        return {"metrics": [{"label": "最近发现邮件", "value": number(stats.get("messages")), "unit": "封"},
+                            {"label": "通知已投递", "value": number(stats.get("pushed")), "unit": "封"},
+                            {"label": "最近失败", "value": number(stats.get("failed")), "unit": "项"}],
+                "rows": [{"label": "最近检查完成", "value": timestamp(stats.get("finished_at"))}],
+                "message": "仅最近一次完成检查的安全汇总；不会连接邮箱或展示主题、验证码、正文和邮箱地址。"}
+    register(ctx, dashboard_overview, title="邮件集检查状态")
     defaults = {
         key: spec["default"]
         for key, spec in __plugin__["config_schema"].items()
@@ -617,6 +628,13 @@ async def setup(ctx):
                 stats["message"] += f"其中 {stats['fallback']} 封回退到主账号收藏夹。"
             if not automatic or stats["messages"] or stats["failed"]:
                 ctx.log.info("%s", stats["message"])
+            from datetime import datetime, timezone
+            try:
+                await ctx.storage.set("dashboard_stats", {
+                    key: int(stats.get(key, 0)) for key in ("messages", "pushed", "failed", "checked", "skipped")
+                } | {"finished_at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
+            except Exception:
+                ctx.log.warning("邮件检查已完成，但仪表盘统计暂未保存；不重发邮件通知")
             return stats
 
     async def monitor():

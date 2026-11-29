@@ -2,12 +2,13 @@
 // 朱雀 · 配置/管理界面（模块联邦暴露为 ./Config）。
 // 平台注入 props { pluginId, host }；host: getConfig/saveConfig/callApi/toast/token。
 // 两个页签：配置（左侧 11 分组 + 右侧明细）/ 战绩（个人信息 实时查 / 转账榜 / 大劫 / 骰子YDX）。
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, onMounted, watch } from 'vue'
 import IosSettings from '../../../_frontend/IosSettings.vue'
 
 const props = defineProps({
   pluginId: { type: String, required: true },
   host: { type: Object, required: true },
+  operate: { type: Boolean, default: false },
 })
 
 const DEFAULTS = {
@@ -50,9 +51,9 @@ const YDX_MODELS = [
   { v: 'a', l: 'A 打反' }, { v: 'b', l: 'B 打顺' }, { v: 'e', l: 'E 随机' }, { v: 's', l: 'S KDJ指标' },
 ]
 
-const tab = ref('settings')
+const tab = ref(props.operate ? 'data' : 'settings')
 const group = ref('cred')
-const view = ref('info')  // 战绩子视图
+const view = ref(props.operate ? 'transform' : 'info')  // 战绩子视图
 const loading = ref(true)
 const saving = ref(false)
 const cfg = reactive({ ...DEFAULTS })
@@ -69,6 +70,12 @@ const ydx = ref(null)
 const dataLoading = ref(false)
 
 onMounted(async () => {
+  if (props.operate) {
+    loading.value = false
+    const path = String(props.host.route?.path || '/').slice(1)
+    switchView(['info', 'transform', 'raids', 'ydx'].includes(path) ? path : 'transform')
+    return
+  }
   try {
     const saved = await props.host.getConfig()
     for (const field of Object.keys(secretVisible)) {
@@ -140,12 +147,20 @@ async function clearData(type, label) {
 }
 
 function switchView(v) {
+  if (props.operate && props.host.navigate && props.host.route?.path !== '/' + v) {
+    props.host.navigate('/' + v).catch(error => props.host.toast.error('切换失败：' + error.message))
+  }
   view.value = v
   if (v === 'info' && !info.value) loadInfo()
   if (v === 'transform' && !transform.value) loadTransform()
   if (v === 'raids' && !raids.value) loadRaids()
   if (v === 'ydx' && !ydx.value) loadYdx()
 }
+watch(() => props.host.route?.path, path => {
+  if (!props.operate) return
+  const value = String(path || '/').slice(1)
+  switchView(['info', 'transform', 'raids', 'ydx'].includes(value) ? value : 'transform')
+})
 function switchTab(t) {
   tab.value = t
   if (t === 'data') switchView(view.value)
@@ -159,13 +174,13 @@ function fmtNum(n) { return Number(n || 0).toLocaleString() }
   <div class="zq">
     <div v-if="loading" class="muted">加载配置…</div>
     <template v-else>
-      <div class="tabs" :style="{ '--zq-tab-index': tab === 'settings' ? 0 : 1 }" aria-label="朱雀页面">
+      <div v-if="!operate" class="tabs" :style="{ '--zq-tab-index': tab === 'settings' ? 0 : 1 }" aria-label="朱雀页面">
         <button :class="['tab', { on: tab === 'settings' }]" :aria-pressed="tab === 'settings'" @click="switchTab('settings')">功能设置</button>
         <button :class="['tab', { on: tab === 'data' }]" :aria-pressed="tab === 'data'" @click="switchTab('data')">战绩记录</button>
       </div>
 
       <!-- ============ 配置 ============ -->
-      <div v-show="tab === 'settings'" class="layout">
+      <div v-if="!operate && tab === 'settings'" class="layout">
         <aside class="sidebar">
           <div class="side-title">功能分组</div>
           <button v-for="g in GROUPS" :key="g.key"

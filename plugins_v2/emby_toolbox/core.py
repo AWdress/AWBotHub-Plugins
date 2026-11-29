@@ -1997,10 +1997,14 @@ def _worker_for(key: str, cfg: Dict[str, Any], ctx):
 
 async def setup(ctx):
     """Vue 模式：配置交给前端，所有长任务由平台后台托管。"""
+    from .extensions import register
+    register(ctx, _RUNTIME, _RECENT)
     global _EMBY_STATE, _EMBY_PERSIST
     active_task = None
     scheduled_jobs = []
     state = dict(await ctx.storage.items())
+    _RECENT.clear()
+    _RECENT.extend(row for row in (state.get('run_history') or [])[:30] if isinstance(row, dict))
     _EMBY_STATE = state
     event_loop = asyncio.get_running_loop()
     pending_writes = set()

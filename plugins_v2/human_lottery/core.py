@@ -629,6 +629,19 @@ async def setup(ctx):
     _manager._history = saved if isinstance(saved, list) else []
     _manager._seq = await ctx.storage.get("lottery_seq", 0)
 
+    if hasattr(ctx, "dashboard"):
+        @ctx.dashboard.register("overview", title="幸运抽奖活动", refresh_interval=60)
+        async def dashboard_overview():
+            history = [row for row in _manager._history if isinstance(row, dict)]
+            return {
+                "metrics": [
+                    {"label": "进行中", "value": len(_manager.active), "unit": "场"},
+                    {"label": "最近已开奖", "value": sum(row.get("status") == "已开奖" for row in history), "unit": "场"},
+                    {"label": "最近已取消", "value": sum(row.get("status") == "已取消" for row in history), "unit": "场"},
+                ],
+                "message": f"历史统计仅覆盖保留的最近 {len(history)} 场；不展示参与者、口令或中奖名单。",
+            }
+
     @ctx.on_message(incoming=False, outgoing=True)
     async def on_owner_command(event):
         if not event.is_group:

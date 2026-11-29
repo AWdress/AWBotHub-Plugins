@@ -2,7 +2,8 @@
 """回复 Mixin: 论坛帖子获取、智能回复生成、回复提交"""
 
 import json
-import logging
+import logging as _logging
+logging = _logging.getLogger(__name__)
 import os
 import random
 import re
@@ -96,7 +97,7 @@ class ReplyMixin:
                 
                 # 保存调试信息
                 try:
-                    debug_dir = os.path.join(base_dir, 'debug')
+                    debug_dir = os.path.join(self.data_dir, 'debug')
                     os.makedirs(debug_dir, exist_ok=True)
                     
                     # 保存截图
@@ -495,8 +496,7 @@ class ReplyMixin:
             # 平台插件模式：优先用注入配置里的 reply_rules；否则回退 config/reply_rules.json
             rules = self.config.get('reply_rules') if isinstance(getattr(self, 'config', None), dict) else None
             if not rules:
-                base_dir = os.environ.get('AWPULSE_BASE', os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-                rules_file = os.path.join(base_dir, 'config', 'reply_rules.json')
+                rules_file = os.path.join(self.data_dir, 'config', 'reply_rules.json')
                 if not os.path.exists(rules_file):
                     return None
                 with open(rules_file, 'r', encoding='utf-8') as f:
@@ -666,7 +666,7 @@ class ReplyMixin:
                     logging.error("找不到回复框")
                     # 保存页面HTML用于调试
                     try:
-                        debug_dir = os.path.join(base_dir, 'debug')
+                        debug_dir = os.path.join(self.data_dir, 'debug')
                         os.makedirs(debug_dir, exist_ok=True)
                         html_path = os.path.join(debug_dir, 'reply_page_debug.html')
                         with open(html_path, 'w', encoding='utf-8') as f:
@@ -764,7 +764,7 @@ class ReplyMixin:
                     else:
                         # 保存页面用于调试
                         try:
-                            debug_dir = os.path.join(base_dir, 'debug')
+                            debug_dir = os.path.join(self.data_dir, 'debug')
                             os.makedirs(debug_dir, exist_ok=True)
                             html_path = os.path.join(debug_dir, 'reply_result_debug.html')
                             with open(html_path, 'w', encoding='utf-8') as f:

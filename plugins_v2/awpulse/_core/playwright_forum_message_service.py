@@ -5,7 +5,8 @@ AWPulse - 论坛消息服务 (Playwright版本)
 获取和管理论坛系统消息
 """
 
-import logging
+import logging as _logging
+logging = _logging.getLogger(__name__)
 import time
 import re
 from datetime import datetime

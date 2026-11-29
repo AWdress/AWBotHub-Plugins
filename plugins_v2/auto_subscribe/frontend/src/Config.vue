@@ -2,12 +2,13 @@
 // 自动订阅助手 · 配置/管理界面（模块联邦暴露为 ./Config）。
 // 平台注入 props { pluginId, host }；host: getConfig/saveConfig/callApi/toast/token。
 // 三个页签：配置（左侧分组 + 右侧明细，宽屏 master-detail）/ 历史 / 订阅。
-import { ref, reactive, onMounted, computed, nextTick } from 'vue'
+import { ref, reactive, onMounted, computed, nextTick, watch } from 'vue'
 import IosSettings from '../../../_frontend/IosSettings.vue'
 
 const props = defineProps({
   pluginId: { type: String, required: true },
   host: { type: Object, required: true },
+  workspace: { type: Boolean, default: false },
 })
 const CronInput = computed(() => props.host.ui.CronInput)
 
@@ -84,7 +85,9 @@ const DEFAULTS = {
   maoyan_num: 10, maoyan_filter_custom: false, maoyan_min_year: 0, maoyan_min_vote: 0, maoyan_media_type: 'all',
 }
 
-const tab = ref('settings')
+const workspacePaths = { history: '/', subs: '/subscriptions', settings: '/settings' }
+const routeTab = () => Object.keys(workspacePaths).find(key => workspacePaths[key] === props.host.route?.path) || 'history'
+const tab = ref(props.workspace ? routeTab() : 'settings')
 const group = ref('global')
 const rankSource = ref('douban')
 const loading = ref(true)
@@ -95,7 +98,7 @@ const testing = ref(false)
 const secretVisible = reactive({ api_key: false, emby_api_key: false, tmdb_key: false, mp_api_key: false, charts_trakt_client_id: false })
 const secretLoading = reactive({ api_key: false, emby_api_key: false, tmdb_key: false, mp_api_key: false, charts_trakt_client_id: false })
 const mpGenerating = ref(false)
-const mpBasePath = ref('/api/plugin/auto_subscribe/mp')
+const mpBasePath = ref(`/api/plugin/${encodeURIComponent(props.host.pluginId || props.pluginId)}/mp`)
 const mpUsername = ref('forward')
 const mpAddress = computed(() => `${globalThis.location?.origin || ''}${mpBasePath.value}`)
 const libraryTesting = ref(false)
@@ -151,6 +154,7 @@ onMounted(async () => {
     loading.value = false
   }
   await loadMeta()
+  if (props.workspace) switchTab(routeTab(), false)
 })
 
 async function loadMeta() {
@@ -371,16 +375,21 @@ async function removeSub(s) {
   } catch (e) { props.host.toast.error('取消失败：' + (e.message || e)) }
 }
 
-function switchTab(t) {
+function switchTab(t, navigate = true) {
   tab.value = t
   if (t === 'history' && !history.value.length) loadHistory()
   if (t === 'subs' && !subs.value.length) loadSubs()
+  if (props.workspace && navigate && props.host.route?.path !== workspacePaths[t]) {
+    props.host.navigate(workspacePaths[t]).catch(error => props.host.toast.error('页面切换失败：' + error.message))
+  }
 }
+watch(() => props.host.route?.path, () => { if (props.workspace) switchTab(routeTab(), false) })
 </script>
 
 <template>
   <IosSettings>
   <div class="as-ios">
+    <header v-if="workspace" class="as-workspace-head"><h1>订阅工作台</h1><p>先查看运行结果，再管理订阅；连接与自动计划在“订阅配置”中。</p></header>
     <div v-if="loading" class="as-ios-muted">加载配置…</div>
     <template v-else>
       <div v-if="!configReady" class="as-ios-muted as-ios-err" role="alert">配置读取失败，已禁止保存以保护已有配置。请重新打开配置页重试。</div>
@@ -705,6 +714,8 @@ function switchTab(t) {
 
       <!-- ============ 历史 ============ -->
       <div v-show="tab === 'history'" class="as-ios-pane">
+        <div v-if="workspace" class="as-ios-toolbar"><button class="as-ios-btn" :disabled="running || !configReady" @click="runNow">{{ running ? '正在启动…' : '立即运行订阅' }}</button><button class="as-ios-btn" :disabled="historyLoading" @click="loadHistory">刷新记录</button></div>
+        <p v-if="workspace && runOutput" class="as-ios-output" role="status">{{ runOutput }}</p>
         <div v-if="Object.keys(missingStats).length" class="as-ios-output" role="status">
           <div v-if="missingStats.scan_error">上轮本地缺集：已读取 Emby 剧集 {{ missingStats.scanned ?? '—' }} 部。扫描未完成，未执行缺集订阅。</div>
           <div v-else>上轮本地缺集：Emby 剧集 {{ missingStats.scanned ?? '—' }} 部，缺集剧集 {{ missingStats.checked || 0 }} 部，缺 {{ missingStats.missing_episodes || 0 }} 集；新增 {{ missingStats.added || 0 }} 部，已订阅跳过 {{ missingStats.skipped || 0 }} 部，资料不全跳过 {{ missingStats.unknown || 0 }} 部，失败 {{ missingStats.failed || 0 }} 部。</div>
@@ -774,6 +785,9 @@ function switchTab(t) {
 </template>
 
 <style scoped>
+.as-workspace-head { margin-bottom: 24px; }
+.as-workspace-head h1 { margin: 0; font-size: 24px; line-height: 1.4; }
+.as-workspace-head p { margin: 6px 0 0; color: var(--ios-secondary); }
 .as-ios { display: flex; flex-direction: column; gap: 24px; min-width: 0; color: var(--ios-text); }
 .as-ios *, .as-ios *::before, .as-ios *::after { box-sizing: border-box; }
 .as-ios-tabs { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; isolation: isolate; padding: 4px; border: 1px solid var(--ios-line); border-radius: 16px; background: var(--ios-inset); }

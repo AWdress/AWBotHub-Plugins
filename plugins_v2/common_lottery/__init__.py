@@ -5,12 +5,12 @@ from .core import setup as _native_setup, teardown as _native_teardown
 
 __plugin__ = {'name': '通用抽奖',
  'id': 'common_lottery',
- 'version': '2.0.4',
+ 'version': '2.0.5',
  'plugin_api_version': 2,
  'author': 'AWdress',
  'description': '自动参与 @Lottery8Bot 及色花堂关键词抽奖：识别可信公告、解析完整口令、随机等待并按需加群。',
  'icon': 'https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/common_lottery.jpg',
- 'changelog': 'v2.0.4 支持色花堂关键词抽奖\n'
+ 'changelog': 'v2.0.5 支持仪表盘业务卡片\n- 只读当前实例的安全状态与记录，不触发外部操作，不展示凭据和聊天正文\n- 明确统计范围，保留原有配置和业务流程\n\nv2.0.4 支持色花堂关键词抽奖\n'
               '- 识别 @http_code_402_bot、@sehuatang 及官方频道公告，向指定群发送完整关键词\n'
               '- 不将领奖联系人及宣传频道误当作加群要求，等待结束后复核活动状态\n'
               '- 新格式发送前持久防重，编辑、群频道副本及重启不重复参与，异常不自动补发\n\n'

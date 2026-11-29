@@ -2,8 +2,11 @@ const currentImports = {};
       const exportSet = new Set(['Module', '__esModule', 'default', '_export_sfc']);
       let moduleMap = {
 "./Config":()=>{
-      dynamicLoadingCss(["__federation_expose_Config-DJMxjfnR.css"], false, './Config');
-      return __federation_import('/api/plugins/awpulse/fe/assets/__federation_expose_Config-BEP_TjMX.js').then(module =>Object.keys(module).every(item => exportSet.has(item)) ? () => module.default : () => module)},};
+      dynamicLoadingCss(["__federation_expose_Config-CFiMk3-q.css"], false, './Config');
+      return __federation_import("./__federation_expose_Config-TlvqPBSc.js").then(module =>Object.keys(module).every(item => exportSet.has(item)) ? () => module.default : () => module)},
+"./Workspace":()=>{
+      dynamicLoadingCss(["__federation_expose_Config-CFiMk3-q.css"], false, './Workspace');
+      return __federation_import("./__federation_expose_Workspace-DxfFUx0A.js").then(module =>Object.keys(module).every(item => exportSet.has(item)) ? () => module.default : () => module)},};
       const seen = {};
       const dynamicLoadingCss = (cssFilePaths, dontAppendStylesToHead, exposeItemName) => {
         const metaUrl = import.meta.url;
@@ -13,7 +16,7 @@ const currentImports = {};
         }
 
         const curUrl = metaUrl.substring(0, metaUrl.lastIndexOf('remoteEntry.js'));
-        const base = '/api/plugins/awpulse/fe/';
+        const base = "";
         'assets';
 
         cssFilePaths.forEach(cssPath => {

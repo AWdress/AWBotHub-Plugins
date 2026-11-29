@@ -80,6 +80,8 @@ _snatcher: TokenSnatcher | None = None
 
 
 async def setup(ctx):
+    from ._dashboard import register_dashboard
+    register_dashboard(ctx)
     global _snatcher
     records = Records(ctx.storage, ctx.log)
     _snatcher = TokenSnatcher(ctx, records)

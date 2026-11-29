@@ -165,7 +165,7 @@ _CHANGELOG_V2_0_12 = (
 __plugin__ = {
     "name": "PT站自动签到",
     "id": "pt_multi_checkin",
-    "version": "2.8.0",
+    "version": "2.8.1",
     "author": "AWdress",
     "description": "多 PT 站自动签到中心，统一使用平台 Cookie 与 CloakBrowser，提供 Vue 管理界面。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/pt_checkin_v2.svg",
@@ -4825,8 +4825,22 @@ async def _run(
         }
 
 
+__plugin__["changelog"] = "v2.8.1 适配仪表盘与独立功能页\n- 新增签到中心和只读结果卡片；独立页按任务、结果和日志分组，保留原配置入口\n\n" + __plugin__["changelog"]
+
 async def setup(ctx):
     global _run_lock, _active_run_task
+    if hasattr(ctx, "pages"):
+        ctx.pages.register("center", title="签到中心", component="./Center", icon="calendar-check", description="执行签到、查看结果和日志")
+    if hasattr(ctx, "dashboard"):
+        async def dashboard_results():
+            history = await ctx.storage.get(_HISTORY_KEY, [])
+            latest = next((item for item in history if isinstance(item, dict)), {}) if isinstance(history, list) else {}
+            results = [item for item in latest.get("sites", []) if isinstance(item, dict)] if isinstance(latest.get("sites"), list) else []
+            success = sum(item.get("ok") is True for item in results)
+            stamp = latest.get("time", "")
+            stamp = stamp if isinstance(stamp, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}", stamp) else "尚无记录"
+            return {"metrics": [{"label": "最近成功", "value": success, "unit": "站", "tone": "success"}, {"label": "最近未成功", "value": len(results) - success, "unit": "站", "tone": "warning"}], "rows": [{"label": "运行状态", "value": "签到中" if _state.get("running") is True else "空闲"}, {"label": "最近记录", "value": stamp}], "message": "仅展示本实例已保存结果；打开签到中心可执行任务。"}
+        ctx.dashboard.register("checkin-results", dashboard_results, title="PT 签到", refresh_interval=60)
     selected = (ctx.config or {}).get("selected_sites")
     if isinstance(selected, list) and "audiences" in selected:
         ctx.update_config({"selected_sites": [key for key in selected if key != "audiences"]})

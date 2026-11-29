@@ -1061,6 +1061,8 @@ async def setup(ctx):
     _state.clear()
     _state.update(dict(await ctx.storage.items()))
     pusher = AWEmbyPush(ctx)
+    from .extensions import register
+    register(ctx, pusher)
 
     @ctx.on_webhook("receive")
     async def on_hook(req):

@@ -8,7 +8,8 @@
 """
 
 import math
-import logging
+import logging as _logging
+logging = _logging.getLogger(__name__)
 import random
 import re
 import time

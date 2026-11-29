@@ -5,7 +5,7 @@ from .core import setup as _core_setup, teardown as _core_teardown
 
 __plugin__ = {'name': 'AWEmbyPush',
  'id': 'awembypush',
- 'version': '2.0.3',
+ 'version': '2.0.4',
  'scope': 'standalone',
  'author': 'AWdress',
  'description': '监听 Emby/Jellyfin 入库 Webhook，经 TMDB 增强/剧集合并/去重后，通过 Telegram/企业微信/Bark 推送精美媒体通知。（自 MoviePilot 插件移植）自带 '
@@ -90,3 +90,4 @@ async def teardown(ctx):
     await _core_teardown(ctx)
 
 __plugin__["name"] = 'AWEmbyPush'
+__plugin__['changelog'] = 'v2.0.4 首页推送统计\n- 新增最近成功推送的只读仪表盘卡片\n- 仅展示数量与保留范围，不读取媒体详情、不触发通知\n\n' + __plugin__.get('changelog', '')

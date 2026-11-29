@@ -82,6 +82,8 @@ class Service:
         self.schedule_generation = 0
 
     async def setup(self):
+        from .extensions import register
+        register(self)
         bind_runtime(self.runtime)
         await self.runtime.api_call(self._initialize)
         self.ctx.on_api('request', self.request_api, methods=['POST'])
@@ -203,7 +205,7 @@ class Service:
 
     async def status_api(self, request):
         jobs = self.runtime.snapshot()
-        return {'ok': True, 'version': '0.0.3', 'database': self.database.get_engine().dialect.name,
+        return {'ok': True, 'version': '0.0.4', 'database': self.database.get_engine().dialect.name,
                 'auto_tasks': self.ctx.config.get('auto_tasks', False), 'allow_downloads': self.ctx.config.get('allow_downloads', False),
                 'notify_results': self.ctx.config.get('notify_results', False),
                 'running': [job for job in jobs if job['state'] in {'queued', 'running', 'stopping'}],

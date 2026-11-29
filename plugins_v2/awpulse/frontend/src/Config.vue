@@ -2,12 +2,13 @@
 // AWPulse 色花堂助手 · 配置/管理界面（模块联邦暴露为 ./Config）。
 // 平台注入 props { pluginId, host }；host: getConfig/saveConfig/callApi/toast/token。
 // 页签：运行状态 / 设置(左分组+右明细) / 记录 / Cookie / 日志。
-import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import IosSettings from '../../../_frontend/IosSettings.vue'
 
 const props = defineProps({
   pluginId: { type: String, required: true },
   host: { type: Object, required: true },
+  workspace: { type: Boolean, default: false },
 })
 const CronInput = computed(() => props.host.ui.CronInput)
 
@@ -87,7 +88,12 @@ const cfg = reactive(JSON.parse(JSON.stringify(DEFAULTS)))
 
 // 运行状态
 const status = ref({})
+const statusConfirmed = ref(false)
+const statusReading = ref(false)
+const statusError = ref('')
 let statusTimer = null
+let statusRefreshTimer = null
+let alive = true
 // 记录
 const recTab = ref('replies')
 const posts = ref([])
@@ -135,21 +141,24 @@ const customForumsText = computed({
 
 onMounted(async () => {
   try {
+    if (!props.workspace) {
     const saved = await props.host.getConfig()
     if (saved?.password === '********') saved.password = await props.host.revealSecret('password')
     Object.assign(cfg, deepMerge(DEFAULTS, saved || {}))
     LEGACY_AI_KEYS.forEach(key => delete cfg[key])
     if (cfg.proxy) delete cfg.proxy.use_for_ai
     if (!Array.isArray(cfg.reply_interval) || cfg.reply_interval.length < 2) cfg.reply_interval = [60, 120]
+    }
   } catch (e) {
     props.host.toast.error('读取配置失败：' + (e.message || e))
   } finally {
     loading.value = false
   }
-  loadStatus()
+  if (props.workspace) applyRoute()
+  else loadStatus()
   statusTimer = setInterval(() => { if (tab.value === 'run') loadStatus() }, 5000)
 })
-onUnmounted(() => { clearInterval(statusTimer); clearInterval(logTimer) })
+onUnmounted(() => { alive = false; clearInterval(statusTimer); clearInterval(logTimer); clearTimeout(statusRefreshTimer) })
 
 async function save() {
   saving.value = true
@@ -168,34 +177,60 @@ async function save() {
 
 // ── 运行状态 ──
 async function loadStatus() {
+  if (statusReading.value || running.value || stopping.value || !alive) return
+  statusReading.value = true
+  statusError.value = ''
   try {
-    status.value = await props.host.callApi('/status')
-    cookie.value = status.value.cookie || {}
-  } catch (e) { /* 静默 */ }
+    const current = await props.host.callApi('/status')
+    if (!alive) return
+    if (current?.ok === false || typeof current?.running !== 'boolean') throw new Error('运行状态无效')
+    status.value = current
+    cookie.value = current.cookie || {}
+    statusConfirmed.value = true
+  } catch (e) {
+    if (!alive) return
+    statusConfirmed.value = false
+    statusError.value = '读取运行状态失败，当前状态未确认。请刷新后再运行任务。'
+  } finally { if (alive) statusReading.value = false }
 }
 async function runNow() {
+  if (running.value || stopping.value || statusReading.value || !statusConfirmed.value || status.value.running) return
   running.value = true
+  statusConfirmed.value = false
+  statusError.value = ''
   try {
     const r = await props.host.callApi('/run', { method: 'POST', body: {} })
-    if (r.ok === false) props.host.toast.error(r.message || '启动失败')
-    else props.host.toast.success('已在后台开始运行')
-    setTimeout(loadStatus, 800)
+    if (r?.ok !== true) throw new Error(r?.message || '未能确认启动结果')
+    if (!alive) return
+    props.host.toast.success('已发送启动请求，正在确认运行状态')
+    clearTimeout(statusRefreshTimer)
+    statusRefreshTimer = setTimeout(loadStatus, 800)
   } catch (e) {
-    props.host.toast.error('启动失败：' + (e.message || e))
+    if (!alive) return
+    statusError.value = '未能确认任务是否开始，请先刷新状态；请勿重复启动。'
+    props.host.toast.error(statusError.value)
   } finally {
-    running.value = false
+    if (alive) running.value = false
   }
 }
 async function stopNow() {
+  if (stopping.value || running.value || statusReading.value || !statusConfirmed.value || !status.value.running) return
   stopping.value = true
+  statusConfirmed.value = false
+  statusError.value = ''
   try {
     const r = await props.host.callApi('/stop', { method: 'POST', body: {} })
+    if (r?.ok !== true) throw new Error(r?.message || '未能确认停止结果')
+    if (!alive) return
     props.host.toast.success(r.message || '已请求停止')
-    setTimeout(loadStatus, 800)
+    clearTimeout(statusRefreshTimer)
+    statusRefreshTimer = setTimeout(loadStatus, 800)
   } catch (e) {
-    props.host.toast.error('停止失败：' + (e.message || e))
+    if (!alive) return
+    statusError.value = '未能确认停止结果，请刷新状态后查看当前任务。'
+    props.host.toast.error(statusError.value)
   } finally {
-    stopping.value = false
+    if (alive) stopping.value = false
   }
 }
 
@@ -212,7 +247,10 @@ async function loadRecords(which) {
     recLoading.value = false
   }
 }
-function switchRec(t) { recTab.value = t; loadRecords(t) }
+function switchRec(t) {
+  if (props.workspace) { props.host.navigate('/records?view=' + encodeURIComponent(t)); return }
+  recTab.value = t; loadRecords(t)
+}
 async function refreshMessages() {
   refreshingMsg.value = true
   try {
@@ -254,7 +292,7 @@ async function clearLogs() {
   try { await props.host.callApi('/logs/clear', { method: 'POST', body: {} }); logs.value = [] } catch (e) { /* 静默 */ }
 }
 
-function switchTab(t) {
+function activateTab(t) {
   tab.value = t
   clearInterval(logTimer); logTimer = null
   if (t === 'run') loadStatus()
@@ -262,6 +300,19 @@ function switchTab(t) {
   if (t === 'cookie') checkCookie()
   if (t === 'logs') { loadLogs(); logTimer = setInterval(loadLogs, 4000) }
 }
+const pagePaths = { run: '/', records: '/records', logs: '/logs' }
+function switchTab(t) {
+  if (props.workspace) { props.host.navigate(pagePaths[t] || '/'); return }
+  activateTab(t)
+}
+function applyRoute() {
+  const path = props.host.route?.path || '/'
+  const key = Object.keys(pagePaths).find(item => pagePaths[item] === path) || 'run'
+  const view = props.host.route?.query?.view
+  if (['replies', 'posts', 'messages'].includes(view)) recTab.value = view
+  activateTab(key)
+}
+watch(() => [props.host.route?.path, props.host.route?.query?.view], () => { if (props.workspace) applyRoute() })
 </script>
 
 <template>
@@ -269,11 +320,12 @@ function switchTab(t) {
   <div class="ap-ios-awp">
     <div v-if="loading" class="ap-ios-muted">加载配置…</div>
     <template v-else>
+      <header v-if="workspace" class="ap-ios-workspace-heading"><h2>论坛工作台</h2><p>运行任务、查看记录与日志；账号、登录状态和自动化规则仍在插件设置中管理。</p></header>
       <div class="ap-ios-tabs">
         <button :class="['ap-ios-tab', { on: tab === 'run' }]" @click="switchTab('run')">运行状态</button>
-        <button :class="['ap-ios-tab', { on: tab === 'settings' }]" @click="switchTab('settings')">设置</button>
+        <button v-if="!workspace" :class="['ap-ios-tab', { on: tab === 'settings' }]" @click="switchTab('settings')">设置</button>
         <button :class="['ap-ios-tab', { on: tab === 'records' }]" @click="switchTab('records')">记录</button>
-        <button :class="['ap-ios-tab', { on: tab === 'cookie' }]" @click="switchTab('cookie')">Cookie</button>
+        <button v-if="!workspace" :class="['ap-ios-tab', { on: tab === 'cookie' }]" @click="switchTab('cookie')">Cookie</button>
         <button :class="['ap-ios-tab', { on: tab === 'logs' }]" @click="switchTab('logs')">日志</button>
       </div>
 
@@ -282,29 +334,31 @@ function switchTab(t) {
         <section class="ap-ios-card">
           <div class="ap-ios-card-h">运行</div>
           <div class="ap-ios-run-row">
-            <span :class="['ap-ios-badge', status.running ? 'ap-ios-live' : 'ap-ios-idle']">{{ status.running ? '运行中 · ' + (status.task || '') : '空闲' }}</span>
+            <span :class="['ap-ios-badge', statusConfirmed && status.running ? 'ap-ios-live' : 'ap-ios-idle']">{{ !statusConfirmed ? '状态未确认' : status.running ? '运行中 · ' + (status.task || '') : '空闲' }}</span>
             <span class="ap-ios-grow"></span>
-            <button class="ap-ios-btn ap-ios-primary" :disabled="running || status.running" @click="runNow">{{ status.running ? '进行中…' : (running ? '启动中…' : '立即运行一次') }}</button>
-            <button class="ap-ios-btn ap-ios-danger" :disabled="stopping || !status.running" @click="stopNow">{{ stopping ? '停止中…' : '停止' }}</button>
-            <button class="ap-ios-btn" @click="loadStatus">刷新</button>
+            <button class="ap-ios-btn ap-ios-primary" :disabled="running || stopping || statusReading || !statusConfirmed || status.running" @click="runNow">{{ running ? '启动中…' : !statusConfirmed ? '状态未确认' : status.running ? '进行中…' : '立即运行一次' }}</button>
+            <button class="ap-ios-btn ap-ios-danger" :disabled="running || stopping || statusReading || !statusConfirmed || !status.running" @click="stopNow">{{ stopping ? '停止中…' : '停止' }}</button>
+            <button class="ap-ios-btn" :disabled="statusReading || running || stopping" @click="loadStatus">{{ statusReading ? '读取中…' : '刷新' }}</button>
           </div>
-          <div class="ap-ios-metaline">
+          <p v-if="statusError" class="ap-ios-tip" role="alert">{{ statusError }}</p>
+          <p v-else-if="!statusConfirmed" class="ap-ios-tip" role="status">{{ statusReading ? '正在读取运行状态…' : '请先刷新状态，确认当前任务后再操作。' }}</p>
+          <div v-if="statusConfirmed" class="ap-ios-metaline">
             <span class="ap-ios-muted">上次开始：{{ status.started_at || '—' }}</span>
             <span class="ap-ios-muted">上次结束：{{ status.finished_at || '—' }}</span>
             <span class="ap-ios-muted">计划：{{ status.schedule || '未设置' }}</span>
             <span class="ap-ios-muted">下次运行：{{ (status.next_runs || []).join('、') || '未注册' }}</span>
           </div>
-          <pre v-if="status.last_result" class="ap-ios-output">{{ status.last_result }}</pre>
+          <pre v-if="statusConfirmed && status.last_result" class="ap-ios-output">{{ status.last_result }}</pre>
         </section>
 
         <div class="ap-ios-stats">
-          <div class="ap-ios-stat"><div class="ap-ios-stat-n">{{ (status.today && status.today.reply_count) || 0 }}</div><div class="ap-ios-stat-l">今日回复</div></div>
-          <div class="ap-ios-stat"><div class="ap-ios-stat-n">{{ (status.today && status.today.checkin_success) ? '✓' : '—' }}</div><div class="ap-ios-stat-l">今日签到</div></div>
-          <div class="ap-ios-stat"><div class="ap-ios-stat-n">{{ (status.today && status.today.post_count) || 0 }}</div><div class="ap-ios-stat-l">今日发帖</div></div>
-          <div class="ap-ios-stat"><div class="ap-ios-stat-n" :style="{ color: cookie.valid ? 'var(--success, #28a56a)' : 'var(--warning, #b58118)' }">{{ cookie.exists ? (cookie.valid ? '有效' : '过期') : '无' }}</div><div class="ap-ios-stat-l">登录状态</div></div>
+          <div class="ap-ios-stat"><div class="ap-ios-stat-n">{{ statusConfirmed ? ((status.today && status.today.reply_count) ?? '—') : '—' }}</div><div class="ap-ios-stat-l">今日回复</div></div>
+          <div class="ap-ios-stat"><div class="ap-ios-stat-n">{{ statusConfirmed && status.today && status.today.checkin_success ? '✓' : '—' }}</div><div class="ap-ios-stat-l">今日签到</div></div>
+          <div class="ap-ios-stat"><div class="ap-ios-stat-n">{{ statusConfirmed ? ((status.today && status.today.post_count) ?? '—') : '—' }}</div><div class="ap-ios-stat-l">今日发帖</div></div>
+          <div class="ap-ios-stat"><div class="ap-ios-stat-n" :style="{ color: !statusConfirmed ? 'var(--ios-secondary)' : cookie.valid ? 'var(--success, #28a56a)' : 'var(--warning, #b58118)' }">{{ !statusConfirmed ? '未确认' : cookie.exists ? (cookie.valid ? '有效' : '过期') : '无' }}</div><div class="ap-ios-stat-l">登录状态</div></div>
         </div>
 
-        <section v-if="status.user_info && status.user_info.user_group" class="ap-ios-card">
+        <section v-if="statusConfirmed && status.user_info && status.user_info.user_group" class="ap-ios-card">
           <div class="ap-ios-card-h">账号信息</div>
           <div class="ap-ios-metaline">
             <span class="ap-ios-muted">用户组：{{ status.user_info.user_group }}</span>
@@ -315,7 +369,7 @@ function switchTab(t) {
       </div>
 
       <!-- ============ 设置：左分组 + 右明细 ============ -->
-      <div v-show="tab === 'settings'" class="ap-ios-layout">
+      <div v-if="!workspace" v-show="tab === 'settings'" class="ap-ios-layout">
         <aside class="ap-ios-sidebar">
           <div class="ap-ios-side-title">设置分组</div>
           <button v-for="g in GROUPS" :key="g.key" :class="['ap-ios-side-item', { on: group === g.key }]" @click="group = g.key">
@@ -498,7 +552,7 @@ function switchTab(t) {
       </div>
 
       <!-- ============ Cookie ============ -->
-      <div v-show="tab === 'cookie'" class="ap-ios-pane">
+      <div v-if="!workspace" v-show="tab === 'cookie'" class="ap-ios-pane">
         <section class="ap-ios-card">
           <div class="ap-ios-card-h">当前登录状态</div>
           <div class="ap-ios-run-row">
@@ -534,6 +588,7 @@ function switchTab(t) {
 </template>
 
 <style scoped>
+.ap-ios-workspace-heading{margin-bottom:22px}.ap-ios-workspace-heading h2{font-size:23px;letter-spacing:-.02em;margin:0 0 7px;color:var(--ios-text)}.ap-ios-workspace-heading p{font-size:13px;line-height:1.8;color:var(--ios-secondary);margin:0;overflow-wrap:anywhere}
 .ap-ios-awp { display: flex; flex-direction: column; gap: 24px; container-type: inline-size; color: var(--ios-text); }
 .ap-ios-tabs { display: flex; gap: 4px; padding: 4px; width: fit-content; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; border: 1px solid var(--ios-line); border-radius: 18px; background: var(--ios-inset); }
 .ap-ios-tabs::-webkit-scrollbar { display: none; }

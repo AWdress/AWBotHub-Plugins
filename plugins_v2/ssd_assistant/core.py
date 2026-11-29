@@ -265,6 +265,15 @@ async def setup(ctx):
     await assistant.journal.initialize()
     ctx.add_cleanup(assistant.stop)
 
+    from ._surfaces import register
+    async def dashboard_overview():
+        rows = [row for row in assistant.journal.items.values() if isinstance(row, dict)]
+        return {"metrics": [{"label": "已发送参与口令", "value": sum(row.get("kind") == "lottery" and row.get("status") == "sent" for row in rows), "unit": "次"},
+                            {"label": "已点击转账确认", "value": sum(row.get("kind") == "transfer" and row.get("status") == "clicked" for row in rows), "unit": "次"},
+                            {"label": "待核对或失败", "value": sum(row.get("status") in ("prepared", "uncertain", "failed") for row in rows), "unit": "条"}],
+                "message": "仅当前主上下文可见的操作记录，不跨账号汇总；无记录时不代表其他账号没有执行。点击确认不等同于到账。"}
+    register(ctx, dashboard_overview, title="SSD 助手状态")
+
     @ctx.on_edited_message(chats=list(GROUPS))
     @ctx.on_message(incoming=True, chats=list(GROUPS))
     async def on_ssd_message(event):

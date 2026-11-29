@@ -119,6 +119,8 @@ class Plugin:
         await event.respond(message, parse_mode=None)
 
     async def setup(self):
+        from .extensions import register
+        register(self)
         config = normalize(self.ctx.config)
         await self.engine.recover()
         for path, handler, methods in (

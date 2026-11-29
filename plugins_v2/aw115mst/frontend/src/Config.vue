@@ -3,7 +3,9 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import SwitchField from './SwitchField.vue'
 import IosSettings from '../../../_frontend/IosSettings.vue'
 
-const props = defineProps({pluginId: {type: String, required: true}, host: {type: Object, required: true}})
+const props = defineProps({pluginId: {type: String, required: true}, host: {type: Object, required: true}, workspace: {type: Boolean, default: false}})
+const workspacePaths = {records: '/', account: '/account', files: '/files', tasks: '/settings'}
+const routeTab = () => Object.keys(workspacePaths).find(key => workspacePaths[key] === props.host.route?.path) || 'records'
 const MASK = '********'
 const DEFAULTS = Object.freeze({
   cookie: '', target_pid: '0', qr_app: 'qandroid',
@@ -21,7 +23,9 @@ const DEFAULTS = Object.freeze({
 const TABS = [{key: 'account', label: '账号'}, {key: 'files', label: '文件规则'}, {key: 'tasks', label: '自动任务'}, {key: 'records', label: '运行记录'}]
 const STATES = {rapid: '已秒传', pending: '待重检', non_rapid: '待秒传', local_pending: '待完成本地整理', failed: '处理失败', upload_failed: '上传失败', uploaded: '已上传', processed: '已处理', checking: '检测中', moved: '已整理', skipped: '已跳过', done: '已完成', dispatched: '已暂存，待重检', dispatch_pending: '待暂存整理', uploading: '真实上传中', cloud_unknown: '网盘结果待核对', missing: '本地文件缺失'}
 const form = reactive({...DEFAULTS})
-const activeTab = ref('account')
+const activeTab = ref(props.workspace ? routeTab() : 'account')
+watch(activeTab, value => { if (props.workspace && props.host.route?.path !== workspacePaths[value]) props.host.navigate(workspacePaths[value]).catch(() => props.host.toast.error('页面切换失败，请重试')) })
+watch(() => props.host.route?.path, () => { if (props.workspace) activeTab.value = routeTab() })
 const loading = ref(true)
 const saving = ref(false)
 const busy = ref('')
@@ -478,7 +482,7 @@ button:disabled { opacity:.48; cursor:not-allowed; }
 .mst-current-file { margin-top:10px; color:var(--ios-secondary); overflow-wrap:anywhere; }
 progress { display:block; width:100%; height:6px; margin-top:16px; overflow:hidden; border:0; border-radius:3px; accent-color:var(--ios-accent); }
 progress::-webkit-progress-bar { background:var(--ios-inset); border-radius:3px; }
-progress::-webkit-progress-value { background:var(--ios-accent); border-radius:3px; transition:width var(--ios-duration) var(--ios-ease); }
+progress::-webkit-progress-value { background:var(--ios-accent); border-radius:3px; }
 .mst-counts { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; padding-top:17px; margin:18px 0 0; border-top:1px solid var(--ios-line); }
 .mst-counts dt { color:var(--ios-secondary); font-size:12px; }
 .mst-counts dd { margin:3px 0 0; font-size:18px; font-weight:650; font-variant-numeric:tabular-nums; }

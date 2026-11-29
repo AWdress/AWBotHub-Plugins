@@ -723,6 +723,23 @@ async def setup(ctx):
         ctx.update_config(missing)
     publisher = ReleasePublisher(ctx)
     await publisher.load()
+    from ._surfaces import register, timestamp
+    async def dashboard_overview():
+        state = publisher.state if isinstance(publisher.state, dict) else {}
+        latest = state.get("latest") if isinstance(state.get("latest"), dict) else {}
+        saved_targets = state.get("targets") if isinstance(state.get("targets"), dict) else {}
+        targets = [row for row in saved_targets.values() if isinstance(row, dict)]
+        completed = sum(bool(row.get("pinned")) and isinstance(row.get("parts"), list) and bool(row.get("parts"))
+                        and row.get("sent_parts") == row.get("parts")
+                        and isinstance(row.get("message_ids"), list)
+                        and len(row.get("message_ids", [])) == len(row.get("parts", []))
+                        and row.get("inflight") is None for row in targets)
+        return {"metrics": [{"label": "已同步并置顶", "value": completed, "unit": "个目标"},
+                            {"label": "待同步或核对", "value": len(targets) - completed, "unit": "个目标"}],
+                "rows": [{"label": "缓存最新版本", "value": str(latest.get("tag") or "尚未检查")[:80]},
+                         {"label": "最近检查", "value": timestamp(state.get("checked_at"))}],
+                "message": "读取现有发布缓存，不访问 GitHub、不发消息、不改配置；发布结果以目标消息为准。"}
+    register(ctx, dashboard_overview, title="开发者助手发布状态")
     ctx.action("run_now", publisher.check)
     ctx.action("show_status", publisher.status)
     ctx.action("retry_uncertain", publisher.retry_uncertain)

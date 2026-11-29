@@ -2,7 +2,7 @@
 from .core import setup, teardown
 
 __plugin__ = {
-    "id": "aw115mst", "name": "AW115MST", "version": "0.0.2", "plugin_api_version": 2,
+    "id": "aw115mst", "name": "AW115MST", "version": "0.0.3", "plugin_api_version": 2,
     "author": "AWdress", "scope": "bot", "render_mode": "vue",
     "description": "本地文件 SHA1 检测与 115 秒传入库，支持扫码登录、复制/移动分类、定时巡检、待秒传重检、可选真实上传和运行记录。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/aw115mst/logo.png",
@@ -54,3 +54,4 @@ __plugin__ = {
         "qr_app": {"type": "select", "default": "qandroid", "label": "扫码客户端", "options": [{"value": "qandroid", "label": "115 管理 Android"}, {"value": "ios", "label": "115 生活 iOS"}, {"value": "web", "label": "网页"}]},
     },
 }
+__plugin__['changelog'] = 'v0.0.3 平台秒传工作台\n- 新增独立任务与文件记录页面、只读进度和文件状态统计\n- 卡片使用本地统计缓存，不扫描目录、不请求网盘\n\n' + __plugin__.get('changelog', '')

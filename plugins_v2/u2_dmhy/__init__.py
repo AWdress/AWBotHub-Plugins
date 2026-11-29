@@ -5,7 +5,7 @@ from .core import setup as _native_setup, teardown as _native_teardown
 
 __plugin__ = {'name': 'U2送糖',
  'id': 'u2_dmhy',
- 'version': '2.0.1',
+ 'version': '2.0.2',
  'plugin_api_version': 2,
  'requirements': ['httpx>=0.27', 'beautifulsoup4>=4.12'],
  'author': 'AWdress',
@@ -74,6 +74,8 @@ __plugin__ = {'name': 'U2送糖',
  'tags': ['U2赠魔', '魔力转赠', '站点Cookie']}
 _active_context = None
 
+
+__plugin__["changelog"] = "v2.0.2 新增只读仪表盘卡片\n- 新增只读赠送尝试和冷却卡片，明确尝试时间不等于站点确认成功\n\n" + __plugin__["changelog"]
 
 async def setup(ctx):
     global _active_context

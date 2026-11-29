@@ -108,6 +108,8 @@ class Service:
         self.progress = {"done": 0, "total": 0, "matched": 0, "checked": 0}
 
     async def setup(self):
+        from .extensions import register
+        register(self)
         self.token = await self.ctx.storage.get("read_token", "")
         if not isinstance(self.token, str) or len(self.token) < 32:
             self.token = secrets.token_urlsafe(32)
@@ -319,7 +321,7 @@ class Service:
         if not base:
             return {"ok": False, "message": "请在配置中填写平台访问地址并保存"}
         return {"ok": True, "enabled": self.cfg["public_enabled"],
-                "url": base + "/api/plugin/vps_widget/widget.js?token=" + quote(self.token, safe=""),
+                "url": base + f"/api/plugin/{self.ctx.plugin_id}/widget.js?token=" + quote(self.token, safe=""),
                 "message": "地址内含只读密钥，不要公开分享。"}
 
     async def rotate_api(self, request):
@@ -357,7 +359,7 @@ class Service:
         base = self.cfg["public_base_url"]
         if not base:
             return JSONResponse({"ok": False, "message": "平台访问地址未设置"}, status_code=503)
-        return self.serve(request, build_widget(base + "/api/plugin/vps_widget", self.token).encode("utf-8"),
+        return self.serve(request, build_widget(base + f"/api/plugin/{self.ctx.plugin_id}", self.token).encode("utf-8"),
                           "application/javascript")
 
     async def public_data(self, request, source):

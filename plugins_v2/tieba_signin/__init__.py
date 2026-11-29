@@ -16,7 +16,7 @@ import requests
 __plugin__ = {
     "name": "百度贴吧签到",
     "id": "tieba_signin",
-    "version": "0.1.5",
+    "version": "0.1.6",
     "author": "AWdress",
     "description": "使用百度贴吧 Cookie 自动完成关注贴吧签到，支持多账号、定时执行，通知显示简洁统计，完整吧名及结果保留在记录中。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/tieba_signin/logo.png",
@@ -513,8 +513,20 @@ async def _browser_signin_one(account: Dict[str, str], delay: int, timeout: int,
     return result
 
 
+__plugin__["changelog"] = "v0.1.6 新增只读仪表盘卡片\n- 新增仪表盘签到结果卡片，仅读取本实例已保存统计，不自动发起签到\n\n" + __plugin__["changelog"]
+
 async def setup(ctx):
     global _run_lock
+    if hasattr(ctx, "dashboard"):
+        async def dashboard_results():
+            record = await ctx.storage.get("last_result", {})
+            record = record if isinstance(record, dict) else {}
+            results = [item for item in record.get("results", []) if isinstance(item, dict)] if isinstance(record.get("results"), list) else []
+            success = sum(item.get("ok") is True for item in results)
+            stamp = record.get("time", "")
+            stamp = stamp if isinstance(stamp, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}", stamp) else "尚无记录"
+            return {"metrics": [{"label": "最近成功", "value": success, "unit": "个", "tone": "success"}, {"label": "最近未成功", "value": len(results) - success, "unit": "个", "tone": "warning"}], "rows": [{"label": "运行状态", "value": "签到中" if _run_lock and _run_lock.locked() else "空闲"}, {"label": "最近记录", "value": stamp}], "message": "仅展示本实例已保存的签到汇总，不自动访问贴吧。"}
+        ctx.dashboard.register("checkin-results", dashboard_results, title="贴吧签到", refresh_interval=120)
     defaults = {}
     for key, spec in __plugin__["config_schema"].items():
         if "default" not in spec or spec.get("type") == "action":

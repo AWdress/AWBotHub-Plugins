@@ -700,3 +700,8 @@ class Grabber:
     def active_count(self) -> int:
         self._sweep_expired()
         return len(self._active)
+
+    def active_count_readonly(self) -> int:
+        """Project live listeners without pruning packets or candidate codes."""
+        now = _time.monotonic()
+        return sum(packet.expires_at >= now for packet in self._active.values())

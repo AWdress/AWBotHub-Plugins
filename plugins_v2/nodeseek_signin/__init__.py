@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import requests
 
 __plugin__ = {
-    "name": "NodeSeek 签到", "id": "nodeseek_signin", "version": "0.0.14", "author": "AWdress",
+    "name": "NodeSeek 签到", "id": "nodeseek_signin", "version": "0.0.15", "author": "AWdress",
     "description": "NodeSeek 论坛自动签到，支持多 Cookie、账密自动登录、Cookie 刷新和定时执行。",
     "icon": "https://raw.githubusercontent.com/SAGIRIxr/MoviePilot-Plugins/main/icons/Nodeseek_A.png",
     "changelog": "v0.0.14 iOS 风格配置页\n- 更新分组、控件与交互反馈，兼容平台透明主题与减少动态效果\n- 保留已有配置、默认值与业务接口\n\nv0.0.8 改进多账号账密配置\n- 账号密码改为逐账号添加和删除，不再填写整段分隔文本\n- 每个密码独立隐藏并可按需显示，旧格式启动时自动迁移且不丢失账号\n- 保留多 Cookie 按账号顺序对应和失效后自动登录逻辑\n\nv0.0.7 修复重复签到识别与通知\n- HTTP 400 但提示今天已签到或请勿重复操作时按成功处理\n- 通知发送增加开始、完成、跳过与失败日志，避免通知异常静默\n- 立即签到和后台任务异常均输出明确日志\n\nv0.0.6 修复 Docker Turnstile 超时\n- 使用登录页原生 Turnstile 控件及站点参数，不再额外创建缺少 action/cData 的验证控件\n- 原生令牌未签发时受控重置并刷新页面重试一次\n- Docker 检测到 Xvfb 显示器时自动改用虚拟有头 CloakBrowser，并固定持久指纹\n\nv0.0.5 适配平台敏感配置规范\n- Cookie 与账号密码改为受控显示的 password 字段，避免公开接口泄露\n- 多账号改用“ & ”分隔的单行格式，并自动迁移旧换行配置\n- 移除对平台 Settings 的直接修改，停用的打码配置通过隐藏兼容字段安全清空\n\nv0.0.4 改用浏览器原生验证\n- 移除 YesCaptcha、2Captcha、验证码 API 地址和 Client Key 配置\n- 使用真实 CloakBrowser 持久会话完成 Cloudflare 页面验证并获取 NodeSeek Turnstile 登录令牌\n- Cookie 失效后直接通过账密自动登录，不再依赖第三方打码服务\n- Cookie 与账号密码改为直接显示，首次启用自动补齐默认配置\n\nv0.0.3 修正独立运行与配置保存\n- 调整为独立插件，不再为每个 Telegram 用户重复创建签到实例\n- 按平台 schema 规范修正多行密钥和数值字段，解决账密被错误填充及保存失败\n\nv0.0.2 新增账密自动登录\n- Cookie 失效时通过 CloakBrowser 重新登录并完成签到\n- 登录成功后自动回写新 Cookie，多账号严格按顺序对应\n- 修正 NodeSeek 签到 API 地址和 Cloudflare 拦截识别\n\nv0.0.1 首次发布\n- 使用 AWBotHub 原生异步存储、生命周期、定时任务和动作接口\n- 支持多账号 Cookie、签到奖励解析、历史记录和立即签到",
@@ -689,7 +689,21 @@ async def _login_and_signin(ctx, account: Dict[str, str], config: Dict[str, Any]
     return {"ok": ok, "already": already, "message": message, "cookie": str(raw.get("cookie") or "")}
 
 
+__plugin__["changelog"] = "v0.0.15 新增只读仪表盘卡片\n- 新增仪表盘签到结果卡片，仅读取本实例已保存汇总，不访问站点或显示账号凭据\n\n" + __plugin__["changelog"]
+
 async def setup(ctx):
+    if hasattr(ctx, "dashboard"):
+        async def dashboard_results():
+            record = await ctx.storage.get("last_result", {})
+            record = record if isinstance(record, dict) else {}
+            total = record.get("总数", 0)
+            total = max(0, min(total, 10000)) if type(total) is int else 0
+            success = record.get("成功", 0)
+            success = max(0, min(success, total)) if type(success) is int else 0
+            stamp = record.get("时间", "")
+            stamp = stamp if isinstance(stamp, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}", stamp) else "尚无记录"
+            return {"metrics": [{"label": "最近成功", "value": success, "unit": "个", "tone": "success"}, {"label": "最近未成功", "value": total - success, "unit": "个", "tone": "warning"}], "rows": [{"label": "最近记录", "value": stamp}], "message": "仅展示本实例已保存的签到结果。"}
+        ctx.dashboard.register("checkin-results", dashboard_results, title="NodeSeek 签到", refresh_interval=120)
     obsolete = {
         key: "" for key in ("solver_type", "api_base_url", "client_key")
         if ctx.config.get(key)

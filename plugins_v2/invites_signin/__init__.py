@@ -14,7 +14,7 @@ import requests
 __plugin__ = {
     "name": "药丸签到",
     "id": "invites_signin",
-    "version": "0.0.6",
+    "version": "0.0.7",
     "author": "AWdress",
     "description": "invites.fun 药丸论坛自动签到，支持账号密码登录、Cookie 保活、定时签到和历史记录。",
     "icon": "https://raw.githubusercontent.com/thsrite/MoviePilot-Plugins/main/icons/invites.png",
@@ -269,8 +269,19 @@ def _keepalive(cookie: str, timeout: int, access_token: str = "", user_id: str =
         return {"ok": False, "message": str(exc)}
 
 
+__plugin__["changelog"] = "v0.0.7 新增只读仪表盘卡片\n- 新增仪表盘签到结果卡片，不触发签到、登录或保活，不显示登录令牌\n\n" + __plugin__["changelog"]
+
 async def setup(ctx):
     global _run_lock
+    if hasattr(ctx, "dashboard"):
+        async def dashboard_results():
+            record = await ctx.storage.get("last_result", {})
+            record = record if isinstance(record, dict) else {}
+            stamp = record.get("time", "")
+            stamp = stamp if isinstance(stamp, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}", stamp) else "尚无记录"
+            result = "已签到" if record.get("already") is True else "成功" if record.get("ok") is True else "未成功" if "ok" in record else "尚无记录"
+            return {"rows": [{"label": "运行状态", "value": "签到中" if _run_lock and _run_lock.locked() else "空闲"}, {"label": "最近结果", "value": result}, {"label": "最近记录", "value": stamp}], "message": "仅读取已保存结果，不触发签到、登录或保活。"}
+        ctx.dashboard.register("checkin-results", dashboard_results, title="药丸签到", refresh_interval=120)
     defaults = {
         key: spec["default"]
         for key, spec in __plugin__["config_schema"].items()

@@ -8,6 +8,7 @@ import IosSettings from '../../../_frontend/IosSettings.vue'
 const props = defineProps({
   pluginId: { type: String, required: true },
   host: { type: Object, required: true },
+  operate: { type: Boolean, default: false },
 })
 
 const DEFAULTS = {
@@ -27,7 +28,7 @@ const GROUPS = [
   { key: 'block', label: '屏蔽' },
 ]
 
-const tab = ref('settings')
+const tab = ref(props.operate ? 'monitor' : 'settings')
 const group = ref('main')
 const loading = ref(true)
 const configReady = ref(false)
@@ -41,7 +42,10 @@ const history = ref([])
 const monLoading = ref(false)
 const ending = ref('')
 
-onMounted(loadConfig)
+onMounted(async () => {
+  if (props.operate) { loading.value = false; await loadMonitor(); return }
+  await loadConfig()
+})
 async function loadConfig() {
   if (saving.value) return
   loading.value = true
@@ -109,14 +113,14 @@ function switchTab(t) {
   <div class="rp-send">
     <div v-if="loading" class="rp-send-loading" role="status">加载配置…</div>
     <template v-else>
-      <div class="rp-send-tabs" :style="{ '--rp-send-tab-index': tab === 'settings' ? 0 : 1 }" aria-label="发红包页面">
+      <div v-if="!operate" class="rp-send-tabs" :style="{ '--rp-send-tab-index': tab === 'settings' ? 0 : 1 }" aria-label="发红包页面">
         <button type="button" :class="['rp-send-tab', { on: tab === 'settings' }]" :aria-pressed="tab === 'settings'" @click="switchTab('settings')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>功能设置</button>
         <button type="button" :class="['rp-send-tab', { on: tab === 'monitor' }]" :aria-pressed="tab === 'monitor'" @click="switchTab('monitor')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v12H4zM8 21h8m-4-4v4M7 12l3-3 3 3 4-5"/></svg>红包监控</button>
       </div>
 
       <div v-if="loadError" class="rp-send-load-error" role="alert"><p>{{ loadError }}。请重新读取，成功前不能保存，以免覆盖原设置。</p><button type="button" class="rp-send-button" @click="loadConfig">重新读取配置</button></div>
       <!-- ============ 配置 ============ -->
-      <div v-show="tab === 'settings'" class="rp-send-layout">
+      <div v-if="!operate && tab === 'settings'" class="rp-send-layout">
         <aside class="rp-send-sidebar" aria-label="设置分组">
           <button v-for="g in GROUPS" :key="g.key" type="button"
                   :class="['rp-send-side-item', { on: group === g.key }]" :aria-pressed="group === g.key" @click="group = g.key">

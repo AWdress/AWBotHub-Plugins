@@ -350,6 +350,8 @@ async def _cmd_find(client, message, ctx):
 
 
 async def setup(ctx):
+    from .extensions import register
+    register(ctx, _logs)
     # ───────── Vue 模式后端 API ─────────
     @ctx.on_api("/status", methods=["GET"])
     async def _api_status(req):

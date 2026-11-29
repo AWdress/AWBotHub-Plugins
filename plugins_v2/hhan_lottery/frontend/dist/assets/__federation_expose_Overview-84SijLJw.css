@@ -1,0 +1,23 @@
+
+.hhan-workspace[data-v-f93d2e8d] { max-width: 1200px; min-width: 0; margin-inline: auto; padding: 8px 4px 28px;
+}
+header[data-v-f93d2e8d] { margin-bottom: 24px;
+}
+h1[data-v-f93d2e8d] { margin: 0; font-size: 26px; line-height: 1.4; letter-spacing: -.025em; font-weight: 650;
+}
+p[data-v-f93d2e8d] { margin: 6px 0 0; max-width: 70ch; color: var(--ios-secondary);
+}
+nav[data-v-f93d2e8d] { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 24px;
+}
+nav button[data-v-f93d2e8d] { min-height: 44px; padding: 9px 16px; border: 1px solid var(--ios-line); border-radius: 12px; background: transparent; color: var(--ios-secondary); cursor: pointer;
+}
+nav button.active[data-v-f93d2e8d] { background: var(--ios-control); color: var(--ios-text); font-weight: 650;
+}
+@media (max-width: 600px) {
+.hhan-workspace[data-v-f93d2e8d] { padding-inline: 0;
+}
+h1[data-v-f93d2e8d] { font-size: 23px;
+}
+nav[data-v-f93d2e8d] { display: grid; grid-template-columns: 1fr 1fr;
+}
+}

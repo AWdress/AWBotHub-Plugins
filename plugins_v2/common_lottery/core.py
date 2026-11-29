@@ -207,6 +207,20 @@ async def setup(ctx):
     http402 = Http402Lottery(ctx, group_allowed=_group_allowed, wait_range=_wait_range,
                              check_joined=_check_joined, ensure_joined=_ensure_joined)
     await http402.initialize()
+    if hasattr(ctx, "dashboard"):
+        @ctx.dashboard.register("overview", title="通用抽奖参与状态", refresh_interval=120)
+        async def dashboard_overview():
+            # message: 是来源别名，不能重复计入活动数；只数 campaign: 主记录。
+            rows = [row for key, row in http402.records.items()
+                    if key.startswith("campaign:") and isinstance(row, dict)]
+            return {
+                "metrics": [
+                    {"label": "Lottery8 本轮跟踪", "value": len(_lottery_list), "unit": "场"},
+                    {"label": "色花堂已发口令", "value": sum(row.get("state") == "sent" for row in rows), "unit": "场"},
+                    {"label": "色花堂待核对", "value": sum(row.get("state") in {"reserved", "uncertain"} for row in rows), "unit": "场", "tone": "warning"},
+                ],
+                "message": "色花堂统计来自保留的防重台账，发送口令不代表中奖；不展示群组、活动口令或账号信息。",
+            }
     ctx.add_cleanup(http402.stop)
     ctx.on_message(incoming=True)(http402.handle)
     ctx.on_edited_message()(http402.handle)

@@ -6,7 +6,8 @@ AWPulse - 98堂智能自动化系统核心机器人程序 (Playwright版本)
 """
 
 import json
-import logging
+import logging as _logging
+logging = _logging.getLogger(__name__)
 import os
 import random
 import re
@@ -26,24 +27,24 @@ from .checkin_mixin import CheckinMixin
 from .checkin_state import checkin_state
 from .reply_mixin import ReplyMixin
 
-# 可写根目录（由插件在运行前注入 AWPULSE_BASE = ctx.data_dir）
+# 可写根目录由插件通过 data_dir 显式传入，不使用进程共享环境变量。
 # 注意：这里绝不调用 logging.basicConfig / 重配 root logger —— 插件运行在平台单进程内，
 # 日志由平台/宿主统一处理（见插件 __init__.py 的日志适配）。
-base_dir = os.environ.get('AWPULSE_BASE', os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 class PlaywrightAutoBot(BrowserMixin, AuthMixin, CheckinMixin, ReplyMixin):
-    def __init__(self, config=None, config_file=None):
+    def __init__(self, config=None, config_file=None, data_dir=None):
+        self.data_dir = os.fspath(data_dir) if data_dir is not None else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         # 平台插件模式：直接注入配置 dict；兼容旧的 config_file 方式
         if config is not None:
             self.config = config
         else:
             if config_file is None:
-                config_file = os.path.join(base_dir, 'config', 'config.json')
+                config_file = os.path.join(self.data_dir, 'config', 'config.json')
             self.config = self.load_config(config_file)
 
         log_level_str = self.config.get('log_level', 'INFO').upper()
-        logging.getLogger().setLevel(getattr(logging, log_level_str, logging.INFO))
+        logging.setLevel(getattr(_logging, log_level_str, _logging.INFO))
 
         self.playwright = None
         self.browser = None
@@ -51,8 +52,8 @@ class PlaywrightAutoBot(BrowserMixin, AuthMixin, CheckinMixin, ReplyMixin):
         self.page = None
         self.stop_flag = lambda: False
         self.fatal_error = None
-        self.stats = StatsManager()
-        self.ai_service = AIReplyService(self.config)
+        self.stats = StatsManager(os.path.join(self.data_dir, 'data', 'stats.json'))
+        self.ai_service = AIReplyService(self.config, data_dir=self.data_dir)
         self.message_service = None
         self.captcha_solver = None
 
@@ -62,8 +63,8 @@ class PlaywrightAutoBot(BrowserMixin, AuthMixin, CheckinMixin, ReplyMixin):
         self.security_question_id = self.config.get('security_question_id', '')
         self.security_answer = self.config.get('security_answer', '')
 
-        self.storage_state_file = os.path.join(base_dir, 'data', 'storage_state.json')
-        os.makedirs(os.path.join(base_dir, 'data'), exist_ok=True)
+        self.storage_state_file = os.path.join(self.data_dir, 'data', 'storage_state.json')
+        os.makedirs(os.path.join(self.data_dir, 'data'), exist_ok=True)
 
         self.daily_reply_limit = self.config.get('max_replies_per_day', 10)
         reply_interval = self.config.get('reply_interval', 120)
@@ -287,7 +288,7 @@ class PlaywrightAutoBot(BrowserMixin, AuthMixin, CheckinMixin, ReplyMixin):
                 max_posts = 1
                 logging.info("[测试] 测试模式：只发布 1 个文件")
 
-            folder_path = os.path.join(base_dir, post_folder)
+            folder_path = os.path.join(self.data_dir, post_folder)
             if not os.path.exists(folder_path):
                 logging.warning(f"发帖文件夹不存在: {folder_path}")
                 return
@@ -328,7 +329,7 @@ class PlaywrightAutoBot(BrowserMixin, AuthMixin, CheckinMixin, ReplyMixin):
                             logging.info(f"帖子链接: {thread_url}")
                         self.stats.add_post(os.path.basename(file_path), thread_url or '', os.path.basename(file_path))
                         if move_after_post:
-                            posted_dir = os.path.join(base_dir, 'posted')
+                            posted_dir = os.path.join(self.data_dir, 'posted')
                             os.makedirs(posted_dir, exist_ok=True)
                             import shutil
                             shutil.move(file_path, os.path.join(posted_dir, os.path.basename(file_path)))

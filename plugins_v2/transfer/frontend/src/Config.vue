@@ -3,7 +3,7 @@
 // SSD 确认配置独立交由 SSD 助手，排行榜只监听官方成功回执。
 import { ref, reactive, onMounted, computed } from 'vue'
 import IosSettings from '../../../_frontend/IosSettings.vue'
-const props = defineProps({ pluginId: { type: String, required: true }, host: { type: Object, required: true } })
+const props = defineProps({ pluginId: { type: String, required: true }, host: { type: Object, required: true }, operate: { type: Boolean, default: false } })
 const SITES = [
   { key: 'site_audiences', label: 'Audiences', bonus: '爆米花' },
   { key: 'site_hddolby', label: 'HDDolby', bonus: '鲸币' },
@@ -24,7 +24,7 @@ const DEFAULTS = {
   rank_output: 'image', rank_size: 10, rank_command: '转账排行', notify_delay_min: 0, notify_delay_max: 0, owner_notify: false,
 }
 const GROUPS = [{ key: 'sites', label: '站点' }, { key: 'rank', label: '排行榜' }, { key: 'delay', label: '致谢延迟' }, { key: 'adv', label: '进阶' }]
-const tab = ref('settings')
+const tab = ref(props.operate ? 'rank' : 'settings')
 const group = ref('sites')
 const loading = ref(true)
 const configReady = ref(false)
@@ -36,6 +36,7 @@ const lbSite = ref('')
 const lbDir = ref('in')
 const lbRows = ref([])
 const lbLoading = ref(false)
+const resetting = ref(false)
 const recent = ref([])
 const rankError = ref('')
 let rankRequest = 0
@@ -60,7 +61,10 @@ async function loadConfig() {
     props.host.toast.error(loadError.value)
   } finally { loading.value = false }
 }
-onMounted(loadConfig)
+onMounted(async () => {
+  if (props.operate) { loading.value = false; await loadSites(); return }
+  await loadConfig()
+})
 function has(key, value) { return (cfg[key] || []).includes(value) }
 function toggle(key, value) {
   const values = (cfg[key] || []).slice()
@@ -101,13 +105,18 @@ async function loadRecent() {
   catch { /* 流水拉取失败不妨碍查看排行榜。 */ }
 }
 async function resetSite() {
-  if (!lbSite.value || !confirm(`清空站点「${lbSite.value}」的全部转账记录与排行榜？此操作不可恢复。`)) return
+  if (resetting.value || lbLoading.value || !lbSite.value) return
+  const site = lbSite.value
+  if (!confirm(`清空站点「${site}」的全部转账记录与排行榜？此操作不可恢复。`)) return
+  resetting.value = true
   try {
-    await props.host.callApi('/reset', { method: 'POST', body: { site: lbSite.value } })
+    const result = await props.host.callApi('/reset', { method: 'POST', body: { site } })
+    if (result?.ok !== true) throw new Error(result?.message || '服务器未确认清空结果')
     lbRows.value = []
     props.host.toast.success('已清空')
     await loadSites()
-  } catch (error) { props.host.toast.error('清空失败：' + errorText(error)) }
+  } catch (error) { props.host.toast.error('清空结果未确认：' + errorText(error) + '。请先刷新核对。') }
+  finally { resetting.value = false }
 }
 function fmtTime(value) { return String(value || '').replace('T', ' ').slice(0, 16) }
 function switchTab(value) { tab.value = value; if (value === 'rank' && !sites.value.length) loadSites() }
@@ -116,12 +125,12 @@ function switchTab(value) { tab.value = value; if (value === 'rank' && !sites.va
 <template>
   <IosSettings>
     <div class="tf">
-      <header class="tf-heading">
+      <header v-if="!operate" class="tf-heading">
         <div><h2>多站点转账</h2><p>按站点管理致谢与排行榜，查看官方成功回执记录。</p></div>
       </header>
       <div v-if="loading" class="tf-loading" role="status">加载配置…</div>
       <template v-else>
-        <nav class="tf-tabs" :style="{ '--tf-tab-index': tab === 'rank' ? 1 : 0 }" aria-label="多站点转账页面">
+        <nav v-if="!operate" class="tf-tabs" :style="{ '--tf-tab-index': tab === 'rank' ? 1 : 0 }" aria-label="多站点转账页面">
           <button type="button" :class="['tf-tab', { on: tab === 'settings' }]" :aria-pressed="tab === 'settings'" @click="switchTab('settings')">配置</button>
           <button type="button" :class="['tf-tab', { on: tab === 'rank' }]" :aria-pressed="tab === 'rank'" @click="switchTab('rank')">排行榜</button>
         </nav>
@@ -129,7 +138,7 @@ function switchTab(value) { tab.value = value; if (value === 'rank' && !sites.va
           <p>{{ loadError }}。读取成功前不能保存，以免覆盖原设置。</p>
           <button type="button" class="tf-button" @click="loadConfig">重新读取配置</button>
         </div>
-        <div v-show="tab === 'settings'" class="tf-layout">
+        <div v-if="!operate && tab === 'settings'" class="tf-layout">
           <aside class="tf-sidebar" aria-label="设置分组">
             <div class="tf-side-title">设置分组</div>
             <button v-for="item in GROUPS" :key="item.key" type="button" :class="['tf-side-item', { on: group === item.key }]" :aria-pressed="group === item.key" @click="group = item.key">
@@ -187,14 +196,14 @@ function switchTab(value) { tab.value = value; if (value === 'rank' && !sites.va
         </div>
         <section v-show="tab === 'rank'" class="tf-pane" aria-label="排行榜与最近流水">
           <div class="tf-toolbar">
-            <select v-model="lbSite" class="tf-input tf-site-select" aria-label="排行榜站点" @change="loadLeaderboard"><option v-if="!sites.length" value="">（无数据）</option><option v-for="site in sites" :key="site.name" :value="site.name">{{ site.name }}{{ site.has_data ? '' : '（空）' }}</option></select>
+            <select v-model="lbSite" class="tf-input tf-site-select" aria-label="排行榜站点" :disabled="resetting" @change="loadLeaderboard"><option v-if="!sites.length" value="">（无数据）</option><option v-for="site in sites" :key="site.name" :value="site.name">{{ site.name }}{{ site.has_data ? '' : '（空）' }}</option></select>
             <div class="tf-direction" :style="{ '--tf-direction-index': lbDir === 'out' ? 1 : 0 }" aria-label="排行榜方向">
-              <button type="button" :class="['tf-direction-button', { on: lbDir === 'in' }]" :aria-pressed="lbDir === 'in'" @click="lbDir = 'in'; loadLeaderboard()">打赏榜(转入)</button>
-              <button type="button" :class="['tf-direction-button', { on: lbDir === 'out' }]" :aria-pressed="lbDir === 'out'" @click="lbDir = 'out'; loadLeaderboard()">赏赐榜(转出)</button>
+              <button type="button" :class="['tf-direction-button', { on: lbDir === 'in' }]" :aria-pressed="lbDir === 'in'" :disabled="resetting" @click="lbDir = 'in'; loadLeaderboard()">打赏榜(转入)</button>
+              <button type="button" :class="['tf-direction-button', { on: lbDir === 'out' }]" :aria-pressed="lbDir === 'out'" :disabled="resetting" @click="lbDir = 'out'; loadLeaderboard()">赏赐榜(转出)</button>
             </div>
             <span class="tf-grow"></span>
-            <button type="button" class="tf-button" :disabled="lbLoading" @click="loadSites">刷新</button>
-            <button type="button" class="tf-button tf-danger" :disabled="!lbSite || lbLoading" @click="resetSite">清空该站</button>
+            <button type="button" class="tf-button" :disabled="lbLoading || resetting" @click="loadSites">刷新</button>
+            <button type="button" class="tf-button tf-danger" :disabled="!lbSite || lbLoading || resetting" @click="resetSite">{{resetting?'清空中…':'清空该站'}}</button>
           </div>
           <div v-if="lbLoading" class="tf-loading" role="status">加载中…</div>
           <p v-else-if="rankError" class="tf-field-error" role="alert">{{ rankError }}</p>
@@ -270,6 +279,7 @@ function switchTab(value) { tab.value = value; if (value === 'rank' && !sites.va
 .tf-button.tf-primary { min-width: 132px; border-color: transparent; background: var(--ios-accent); color: #fff; font-weight: 600; }
 .tf-button.tf-primary:hover:not(:disabled) { filter: brightness(1.08); }
 .tf-button.tf-danger { color: var(--danger, #bd2733); }
+.tf-toolbar > .tf-button { white-space: nowrap; }
 .tf button:disabled, .tf input:disabled { opacity: .5; cursor: not-allowed; }
 .tf-pane { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 .tf-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
@@ -334,7 +344,7 @@ function switchTab(value) { tab.value = value; if (value === 'rank' && !sites.va
   .tf-savebar .tf-primary { width: 100%; }
   .tf-toolbar { gap: 10px; }
   .tf-site-select { flex: 1 1 100%; width: 100%; }
-  .tf-direction { flex: 1 1 auto; }
+  .tf-direction { flex: 1 1 100%; }
   .tf-grow { display: none; }
   .tf-toolbar > .tf-button { flex: 1; }
   .tf-table th, .tf-table td { padding: 12px; }

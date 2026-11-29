@@ -1,5 +1,6 @@
 {
   "server_url": "https://bot.example.com",
+  "plugin_id": "remote_print",
   "token": "",
   "device_id": "home-printer",
   "allowed_printers": ["填写 Windows 中的真实打印机名称"],

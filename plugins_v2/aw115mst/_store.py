@@ -37,6 +37,29 @@ class Store:
     def __init__(self, data_dir):
         self.path = Path(data_dir) / "checkpoints.sqlite3"
         self.lock = asyncio.Lock()
+        self.counts = {}
+        self.counts_ready = False
+        self._states = {}
+
+    def _remember(self, records):
+        if not self.counts_ready:
+            return
+        try:
+            for record in records:
+                key, state = record['key'], record.get('state', '')
+                if not isinstance(key, str) or not isinstance(state, str):
+                    raise ValueError('Invalid statistics state')
+                old = self._states.get(key)
+                if old is not None:
+                    self.counts[old] = max(0, self.counts.get(old, 0) - 1)
+                self._states[key] = state
+                self.counts[state] = self.counts.get(state, 0) + 1
+        except Exception:
+            # A display cache must never turn a committed record into a failed
+            # business operation. Rebuild on the next normal records read.
+            self.counts_ready = False
+            self.counts = {}
+            self._states = {}
 
     def _operation(self, operation, *args):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -67,14 +90,24 @@ class Store:
     async def put(self, record):
         record["updated"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
         await self._call("put", dict(record))
+        self._remember([record])
 
     async def all(self):
-        return await self._call("all")
+        rows = await self._call("all")
+        self.counts = {}
+        self._states = {}
+        self.counts_ready = True
+        self._remember(rows)
+        return rows
 
     async def put_many(self, records):
         for record in records:
             record["updated"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
         await self._call("put_many", [dict(record) for record in records])
+        self._remember(records)
 
     async def clear(self):
         await self._call("clear")
+        self._states = {}
+        self.counts = {}
+        self.counts_ready = True

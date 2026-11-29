@@ -2,7 +2,8 @@
 """浏览器生命周期管理 Mixin"""
 
 import json
-import logging
+import logging as _logging
+logging = _logging.getLogger(__name__)
 import os
 import time
 

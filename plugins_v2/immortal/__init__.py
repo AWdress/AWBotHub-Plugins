@@ -1,7 +1,7 @@
 """Immortal source-embedded integration for AWBotHub."""
 
 __plugin__ = {
-    "id": "immortal", "name": "Immortal", "version": "0.0.3", "author": "AWdress",
+    "id": "immortal", "name": "Immortal", "version": "0.0.4", "author": "AWdress",
     "scope": "standalone", "instance_mode": "shared", "plugin_api_version": 2,
     "render_mode": "vue", "webhook": False,
     "description": "内置 Immortal 资源、影片、演员、订阅和下载管理；无需另行运行 Immortal 服务。",
@@ -26,6 +26,7 @@ __plugin__ = {
 }
 
 _service = None
+__plugin__['changelog'] = 'v0.0.4 平台资源工作台\n- 内置管理台提供独立页面，运行状态与设置分开导航\n- 新增只读任务统计卡片，不请求数据库或外部服务\n\n' + __plugin__.get('changelog', '')
 
 
 async def setup(ctx):

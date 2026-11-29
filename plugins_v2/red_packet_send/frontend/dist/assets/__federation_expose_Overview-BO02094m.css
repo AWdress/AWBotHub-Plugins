@@ -1,0 +1,15 @@
+
+.operation-page[data-v-beab890a] { max-width: 1200px; min-width: 0; margin-inline: auto; padding: 8px 4px 28px;
+}
+header[data-v-beab890a] { margin-bottom: 24px;
+}
+h1[data-v-beab890a] { margin: 0; font-size: 26px; line-height: 1.4; letter-spacing: -.025em; font-weight: 650;
+}
+p[data-v-beab890a] { margin: 6px 0 0; max-width: 70ch; color: var(--ios-secondary);
+}
+@media (max-width: 600px) {
+.operation-page[data-v-beab890a] { padding-inline: 0;
+}
+h1[data-v-beab890a] { font-size: 23px;
+}
+}

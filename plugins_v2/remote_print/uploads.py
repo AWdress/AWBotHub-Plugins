@@ -105,7 +105,7 @@ class PrintUploads:
     async def issue(self, owner, identity):
         self.service.wecom_owner_allowed(owner, identity)
         _, base = self._base()
-        if len((base + "/api/plugin/remote_print/upload#" + "x" * 43).encode("utf-8")) > 1400:
+        if len((base + f"/api/plugin/{self.service.ctx.plugin_id}/upload#" + "x" * 43).encode("utf-8")) > 1400:
             raise ValueError("平台外网地址过长，请在远程打印设置中填写简短的 HTTPS 访问地址。")
         async with self.lock:
             self.service.wecom_owner_allowed(owner, identity)
@@ -123,7 +123,7 @@ class PrintUploads:
                 "owner": owner, "identity": identity, "generation": self.service.wecom_generation, "base": base,
                 "expires": now + LIFETIME, "state": "ready", "job_id": "", "message": "请选择 PDF 或图片。",
             }
-        return base + "/api/plugin/remote_print/upload#" + token
+        return base + f"/api/plugin/{self.service.ctx.plugin_id}/upload#" + token
 
     @staticmethod
     def _response(payload, status=200):

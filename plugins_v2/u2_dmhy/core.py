@@ -17,7 +17,7 @@ import httpx
 __plugin__ = {
     "name": "U2送糖",
     "id": "u2_dmhy",
-    "version": "2.0.1",
+    "version": "2.0.2",
     "author": "AWdress",
     "description": "用 /u2 或 /u2s 带 cookie 给 u2.dmhy.org 用户赠送 UCoin。单人/批量，自带站点限频冷却。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/u2_dmhy.png",
@@ -150,7 +150,20 @@ async def _gift(cookie: str, recv_id: str, amount: str, note: str, log):
         return False, f"请求失败：{e}"
 
 
+__plugin__["changelog"] = "v2.0.2 新增只读仪表盘卡片\n- 新增只读赠送尝试和冷却卡片，明确尝试时间不等于站点确认成功\n\n" + __plugin__["changelog"]
+
 async def setup(ctx):
+    if hasattr(ctx, "dashboard"):
+        async def dashboard_results():
+            last = await ctx.storage.get(_KV_LAST, 0)
+            last = last if type(last) in (int, float) and 0 < last <= time.time() + 86400 else 0
+            try:
+                cooldown = max(0, min(1200, float(ctx.config.get("cooldown_seconds", 300))))
+            except (TypeError, ValueError, OverflowError):
+                cooldown = 300
+            remaining = max(0, int(cooldown - (time.time() - last))) if last else 0
+            return {"metrics": [{"label": "冷却剩余", "value": remaining, "unit": "秒"}], "rows": [{"label": "最近尝试", "value": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(last)) if last else "尚无记录"}], "message": "这里只记录赠送尝试时间，不代表站点已确认成功；查看卡片不会赠送。"}
+        ctx.dashboard.register("gift-status", dashboard_results, title="U2 送糖", refresh_interval=60)
     async def _wait_cooldown():
         """按冷却间隔等待到可赠送。"""
         try:

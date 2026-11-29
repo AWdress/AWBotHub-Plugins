@@ -5,6 +5,7 @@ import IosSettings from '../../../_frontend/IosSettings.vue'
 const props = defineProps({
   pluginId: { type: String, required: true },
   host: { type: Object, required: true },
+  operate: { type: Boolean, default: false },
 })
 
 const DEFAULTS = {
@@ -44,7 +45,7 @@ const GROUPS = [
   { key: 'scope', label: '范围' },
 ]
 
-const tab = ref('settings')
+const tab = ref(props.operate ? 'memory' : 'settings')
 const group = ref('image')
 const loading = ref(true)
 const configReady = ref(false)
@@ -100,7 +101,10 @@ async function loadConfig() {
     loading.value = false
   }
 }
-onMounted(loadConfig)
+onMounted(async () => {
+  if (props.operate) { loading.value = false; await loadHistories(); return }
+  await loadConfig()
+})
 
 async function loadChatNames() {
   try {
@@ -225,7 +229,7 @@ function switchTab(value) {
   <div class="ai-ios">
     <div v-if="loading" class="ai-ios-muted" role="status">加载配置…</div>
     <template v-else>
-      <div class="ai-ios-tabs" :style="{ '--ai-ios-tab-index': tab === 'settings' ? 0 : 1 }" aria-label="AI 助手页面">
+      <div v-if="!operate" class="ai-ios-tabs" :style="{ '--ai-ios-tab-index': tab === 'settings' ? 0 : 1 }" aria-label="AI 助手页面">
         <button type="button" :class="['ai-ios-tab', { on: tab === 'settings' }]" :aria-pressed="tab === 'settings'" @click="switchTab('settings')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>功能设置</button>
         <button type="button" :class="['ai-ios-tab', { on: tab === 'memory' }]" :aria-pressed="tab === 'memory'" @click="switchTab('memory')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12H9l-5 4zM8 8h8m-8 4h5"/></svg>对话记忆</button>
       </div>
@@ -233,7 +237,7 @@ function switchTab(value) {
         <p>{{ loadError }}。未加载成功前不能保存，以免覆盖原设置。</p>
         <button type="button" class="ai-ios-button" @click="loadConfig">重新读取配置</button>
       </div>
-      <div v-show="tab === 'settings'" class="ai-ios-layout">
+      <div v-if="!operate && tab === 'settings'" class="ai-ios-layout">
         <aside class="ai-ios-sidebar" aria-label="设置分组">
                     <button v-for="item in GROUPS" :key="item.key" type="button" :class="['ai-ios-side-item', { on: group === item.key }]" :aria-pressed="group === item.key" @click="group = item.key">
             <span>{{ item.label }}</span><span v-if="item.en && cfg[item.en]" class="ai-ios-dot" aria-label="已开启"></span>

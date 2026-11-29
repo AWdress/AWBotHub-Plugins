@@ -243,6 +243,27 @@ async def _save_stat(ctx: Any, outcome: str, detail: str = "") -> None:
 async def setup(ctx):
     ctx.log.info("Webhook 通知桥已启用")
 
+    if hasattr(ctx, "dashboard"):
+        @ctx.dashboard.register("overview", title="Webhook 接收统计", refresh_interval=120)
+        async def dashboard_overview():
+            # 白名单投影；last_detail 可能含外部正文或异常，不能进入首页。
+            stats = await _stats(ctx)
+            def count(key):
+                value = stats.get(key, 0)
+                return min(2**53 - 1, max(0, value)) if type(value) is int else 0
+            outcomes = {"forwarded": "已转发", "duplicate": "重复忽略", "failed": "转发失败",
+                        "disabled": "转发已关闭", "rate_limited": "限流忽略"}
+            return {
+                "metrics": [
+                    {"label": "收到请求", "value": count("received"), "unit": "次"},
+                    {"label": "已转发", "value": count("forwarded"), "unit": "次", "tone": "success"},
+                    {"label": "重复忽略", "value": count("duplicate"), "unit": "次"},
+                    {"label": "转发失败", "value": count("failed"), "unit": "次", "tone": "warning"},
+                ],
+                "rows": [{"label": "最近结果", "value": outcomes.get(stats.get("last_outcome"), "尚未收到请求")}],
+                "message": "统计当前实例自上次清空以来的请求；首页刷新不会发送通知。",
+            }
+
     @ctx.on_webhook("receive")
     async def on_webhook(req):
         ctx.log.info("[webhook_bridge] 收到 Webhook 请求：%s", getattr(req, "path", "receive"))

@@ -8,7 +8,8 @@ AWPulse - 自动发帖模块 (Playwright版本)
 import os
 import re
 import time
-import logging
+import logging as _logging
+logging = _logging.getLogger(__name__)
 from datetime import datetime
 from playwright.sync_api import Page, TimeoutError as PlaywrightTimeout
 

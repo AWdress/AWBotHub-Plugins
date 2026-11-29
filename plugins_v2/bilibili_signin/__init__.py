@@ -14,7 +14,7 @@ import requests
 __plugin__ = {
     "name": "B站每日综合签到",
     "id": "bilibili_signin",
-    "version": "0.1.2",
+    "version": "0.1.3",
     "author": "AWdress",
     "description": "使用 B 站 Cookie 完成分享、观看心跳、直播、漫画等每日签到，逐项显示结果和失败原因并推送账号状态。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/bilibili_signin/logo.png",
@@ -415,8 +415,20 @@ def _signin_one(account: Dict[str, str], enabled: Dict[str, bool], delay: int, t
         session.close()
 
 
+__plugin__["changelog"] = "v0.1.3 新增只读仪表盘卡片\n- 新增仪表盘签到结果卡片，展示最近成功与未成功账号数量，不包含账号信息\n\n" + __plugin__["changelog"]
+
 async def setup(ctx):
     global _run_lock
+    if hasattr(ctx, "dashboard"):
+        async def dashboard_results():
+            record = await ctx.storage.get("last_result", {})
+            record = record if isinstance(record, dict) else {}
+            results = [item for item in record.get("results", []) if isinstance(item, dict)] if isinstance(record.get("results"), list) else []
+            success = sum(item.get("ok") is True for item in results)
+            stamp = record.get("time", "")
+            stamp = stamp if isinstance(stamp, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}", stamp) else "尚无记录"
+            return {"metrics": [{"label": "最近成功", "value": success, "unit": "个", "tone": "success"}, {"label": "最近未成功", "value": len(results) - success, "unit": "个", "tone": "warning"}], "rows": [{"label": "运行状态", "value": "签到中" if _run_lock and _run_lock.locked() else "空闲"}, {"label": "最近记录", "value": stamp}], "message": "仅展示已保存的账号汇总，不包含账号名称和接口错误正文。"}
+        ctx.dashboard.register("checkin-results", dashboard_results, title="B站每日签到", refresh_interval=120)
     defaults = {}
     for key, spec in __plugin__["config_schema"].items():
         if "default" not in spec or spec.get("type") == "action":

@@ -229,6 +229,17 @@ async def setup(ctx):
     runtime_teardown = None
     runtime_context = None
 
+    if hasattr(ctx, "dashboard"):
+        @ctx.dashboard.register("overview", title="自定义插件状态", refresh_interval=120)
+        async def dashboard_overview():
+            labels = {"idle": "尚未运行", "disabled": "运行开关未开启", "running": "正在运行",
+                      "error": "运行失败", "failed": "运行失败", "ready": "已就绪", "stopped": "已停止"}
+            return {
+                "rows": [{"label": "运行状态", "value": labels.get(status.get("state"), "请查看配置页"),
+                          "tone": "danger" if status.get("state") in {"error", "failed"} else "normal"}],
+                "message": "仅显示状态；源码、运行配置和错误堆栈请在配置页查看。",
+            }
+
     @ctx.on_api("status")
     async def api_status(req):
         return {**status, "template": DEFAULT_SOURCE}

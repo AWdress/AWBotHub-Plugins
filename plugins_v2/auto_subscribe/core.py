@@ -1257,6 +1257,8 @@ def _country_options() -> list:
 
 async def setup(ctx):
     global _run_lock
+    from .extensions import register
+    register(ctx, _state, _is_running)
     _run_lock = asyncio.Lock()
     _state.clear()
     runtime_keys = ("last_run", "last_stats", "last_missing_subscription_stats", "last_fill_missing_stats")
@@ -1299,15 +1301,15 @@ async def setup(ctx):
             await _state_set(ctx, key, legacy[key])
     settings=getattr(ctx,"settings",None)
     plugin_config=getattr(settings,"plugin_config",None)
-    saved=plugin_config.get("auto_subscribe") if isinstance(plugin_config,dict) else None
+    saved=plugin_config.get(ctx.plugin_id) if isinstance(plugin_config,dict) else None
     if isinstance(saved,dict) and any(key in saved for key in runtime_keys):
         for key in runtime_keys:saved.pop(key,None)
         ctx.update_config({})
     # ── 前端(Config.vue)用的后端接口 ──
     @ctx.on_api("/meta", methods=["GET"])
     async def _api_meta(req):
-        from ._mp_compat import BASE_PATH, LOGIN_USER
-        return {"countries": _country_options(), "mp_base_path": BASE_PATH, "mp_username": LOGIN_USER,
+        from ._mp_compat import LOGIN_USER
+        return {"countries": _country_options(), "mp_base_path": f"/api/plugin/{ctx.plugin_id}/mp", "mp_username": LOGIN_USER,
                 "charts_catalog": CHART_CATALOG}
 
     @ctx.on_api("/mp/key", methods=["POST"])

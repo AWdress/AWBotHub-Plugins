@@ -10,7 +10,7 @@ class StatsManager:
     def __init__(self, stats_file=None):
         if stats_file is None:
             # 获取项目根目录
-            base_dir = os.environ.get('AWPULSE_BASE', os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
             stats_file = os.path.join(base_dir, 'data', 'stats.json')
         self.stats_file = stats_file
         self.ensure_data_dir()

@@ -36,7 +36,8 @@ class AIReplyService:
         "我可以帮你", "若你需要", "如果你需要",
     )
 
-    def __init__(self, config: dict):
+    def __init__(self, config: dict, data_dir=None):
+        self.data_dir = os.fspath(data_dir) if data_dir is not None else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         self.enabled = bool(config.get("enable_ai_reply", False))
         self.enable_post_filter = bool(config.get("enable_ai_post_filter", True))
         raw_reject_markers = config.get("ai_reply_reject_markers", "")
@@ -54,11 +55,7 @@ class AIReplyService:
             "回复要自然、友好、简洁，不超过50字。",
         )
         self.logger = logging.getLogger(__name__)
-        base_dir = os.environ.get(
-            "AWPULSE_BASE",
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-        )
-        self._type_cache_file = os.path.join(base_dir, "data", "post_type_cache.json")
+        self._type_cache_file = os.path.join(self.data_dir, "data", "post_type_cache.json")
         self._type_cache = self._load_type_cache()
 
     def is_enabled(self) -> bool:
@@ -234,10 +231,9 @@ NORMAL 必须包含实际下载链接、网盘链接、磁力/ED2K 地址或论�
             self._record_error()
             return "ERROR"
 
-    @staticmethod
-    def _record_error() -> None:
+    def _record_error(self) -> None:
         try:
-            StatsManager().record_ai_error()
+            StatsManager(os.path.join(self.data_dir, 'data', 'stats.json')).record_ai_error()
         except Exception:
             pass
 

@@ -1,25 +1,26 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import federation from '@originjs/vite-plugin-federation'
+import relativeFederationEntry from '../../_frontend/federation-relative.js'
 
-// 插件前端 = 模块联邦「远程」。平台从 /api/plugins/zhuque_lottery/fe/assets/remoteEntry.js
-// 动态 import，取 exposes 的 './Config'。base 用绝对挂载路径避免子 chunk 404
-// （详见 auto_subscribe/vite.config.js 注释）。
+// 相对资源路径跟随宿主当前插件实例，主插件和命名分身共用同一份构建。
 export default defineConfig({
-  base: '/api/plugins/zhuque_lottery/fe/',
+  base: './',
   plugins: [
-    vue(),
+    vue({ template: { compilerOptions: { comments: true } } }),
     federation({
       name: 'awbotnest_zhuque_lottery',
       filename: 'remoteEntry.js',
       exposes: {
         './Config': './src/Config.vue',
+        './Overview': './src/Overview.vue',
       },
       shared: {
         vue: { singleton: true, requiredVersion: false, generate: false },
       },
       format: 'esm',
     }),
+    relativeFederationEntry(),
   ],
   build: {
     target: 'esnext',

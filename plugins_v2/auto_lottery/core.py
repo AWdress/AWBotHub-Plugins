@@ -197,6 +197,26 @@ async def setup(ctx):
     await _store.initialize()
     ctx.add_cleanup(_store.close)
 
+    if hasattr(ctx, "dashboard"):
+        @ctx.dashboard.register("overview", title="小菜抽奖与待发奖", refresh_interval=60)
+        async def dashboard_overview():
+            pending = _store.all()
+            history = _store.history()
+            unconfirmed = sum(
+                isinstance(winner, dict) and winner.get("send_state") in {"sending", "unconfirmed"}
+                for row in pending.values() if isinstance(row, dict)
+                for winner in (row.get("winners") or []) if isinstance(winner, dict)
+            )
+            return {
+                "metrics": [
+                    {"label": "本轮跟踪", "value": len(_state.lottery_list), "unit": "场"},
+                    {"label": "待发奖活动", "value": len(pending), "unit": "场"},
+                    {"label": "待核对发奖", "value": unconfirmed, "unit": "人", "tone": "warning"},
+                    {"label": "保留发奖记录", "value": len(history), "unit": "条"},
+                ],
+                "message": "只读当前实例的跟踪与发奖台账；不会发口令、重试或自动发奖。",
+            }
+
     account_ids = {}
     prize_processing = set()
     prize_updates = {}

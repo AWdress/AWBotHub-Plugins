@@ -115,6 +115,8 @@ def _click_once(client, message) -> bool:
 
 
 async def setup(ctx):
+    from ._dashboard import register_dashboard
+    register_dashboard(ctx)
     records = Records(ctx.storage, ctx.log)
     await _update_config_names(ctx)
 

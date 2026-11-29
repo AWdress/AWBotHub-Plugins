@@ -339,6 +339,23 @@ async def setup(ctx):
     global _gift_lock
     _gift_lock = asyncio.Lock()
 
+    if hasattr(ctx, "dashboard"):
+        @ctx.dashboard.register("overview", title="猫站赠粮结果", refresh_interval=120)
+        async def dashboard_overview():
+            raw = await ctx.storage.get("dashboard_summary", {})
+            data = raw if isinstance(raw, dict) else {}
+            def count(key):
+                value = data.get(key, 0)
+                return min(2**53 - 1, max(0, value)) if type(value) is int else 0
+            return {
+                "metrics": [
+                    {"label": "本批成功", "value": count("success"), "unit": "人", "tone": "success"},
+                    {"label": "本批失败", "value": count("failed"), "unit": "人", "tone": "warning"},
+                ],
+                "rows": [{"label": "任务状态", "value": "正在赠粮" if _gift_lock.locked() else "空闲"}],
+                "message": "仅显示最近一批完成结果；尚无统计时请先按原方式赠粮。不会检查 Cookie 或发起赠送。",
+            }
+
     async def _wait_cooldown():
         try:
             seconds = max(0.0, float(ctx.config.get("cooldown_seconds", 10) or 0))
@@ -436,6 +453,14 @@ async def setup(ctx):
                 rows.append((username, ok, detail))
                 if not ok:
                     await _cookie_error_notify(detail)
+
+        try:
+            await ctx.storage.set("dashboard_summary", {
+                "success": sum(ok for _, ok, _ in rows),
+                "failed": sum(not ok for _, ok, _ in rows),
+            })
+        except Exception:  # 只读展示的快照失败不能改变已经执行的赠粮结果。
+            ctx.log.warning("[猫站赠粮] 仪表盘结果保存失败，请以本次赠粮回执为准")
 
         rich = _rich_result(users, amount, note, rows)
         plain = _plain_result(users, amount, note, rows)

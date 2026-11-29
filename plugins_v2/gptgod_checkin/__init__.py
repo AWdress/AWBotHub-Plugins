@@ -5,7 +5,7 @@ from .core import setup as _native_setup, teardown as _native_teardown
 
 __plugin__ = {'name': 'GPT-GOD 自动签到',
  'id': 'gptgod_checkin',
- 'version': '2.1.2',
+ 'version': '2.1.3',
  'plugin_api_version': 2,
  'author': 'AWdress',
  'description': '使用平台托管浏览器为多个 GPT-GOD 账号定时自动签到，支持每日时分、Cron、独立会话复用、立即签到和汇总通知，通知附带各账号剩余积分。',
@@ -164,6 +164,8 @@ __plugin__ = {'name': 'GPT-GOD 自动签到',
                                        'order': 41}},
  'tags': ['GPT-GOD签到', '多账号', '网页自动化'],
  'render_mode': 'vue'}
+__plugin__["changelog"] = "v2.1.3 新增只读仪表盘卡片\n- 新增仪表盘签到结果卡片，仅读取本实例已保存汇总，不访问站点或显示账号凭据\n\n" + __plugin__["changelog"]
+
 async def setup(ctx):
     await _native_setup(ctx)
 

@@ -1,7 +1,7 @@
 """VPS-Widget for AWBotHub; original platform-native implementation."""
 
 __plugin__ = {
-    "id": "vps_widget", "name": "VPS-Widget", "version": "0.0.2", "author": "AWdress",
+    "id": "vps_widget", "name": "VPS-Widget", "version": "0.0.3", "author": "AWdress",
     "scope": "standalone", "instance_mode": "shared", "plugin_api_version": 2,
     "render_mode": "vue", "webhook": True,
     "description": "聚合十类影视榜单、匹配 TMDB 并生成 Forward 格式 Widget；使用平台网络、存储与定时任务，不需要额外 Node 服务。",
@@ -35,6 +35,7 @@ __plugin__ = {
 }
 
 _service = None
+__plugin__['changelog'] = 'v0.0.3 平台榜单缓存统计\n- 新增只读缓存来源、条目与失败来源卡片\n- 分身生成当前实例的 Widget 地址与数据接口\n\n' + __plugin__.get('changelog', '')
 
 
 async def setup(ctx):

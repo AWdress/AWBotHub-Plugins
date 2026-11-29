@@ -5,13 +5,13 @@ from .core import setup as _native_setup, teardown as _native_teardown
 
 __plugin__ = {'name': '癫影积分红包',
  'id': 'dyp_redpacket',
- 'version': '2.0.6',
+ 'version': '2.0.7',
  'plugin_api_version': 2,
  'author': 'AWdress',
  'scope': 'user',
  'description': '监控癫影小助手发的混合积分红包，逐个点击未抢数字按钮；抽奖报名遇到限时算式验证时，仅在消息明确点名当前账号后自动回复。发包bot/群组内置写死。',
  'icon': 'https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/dyp_redpacket.jpg',
- 'changelog': 'v2.0.6 修复红包按钮状态竞态\n'
+ 'changelog': 'v2.0.7 支持仪表盘业务卡片\n- 只读当前实例的安全状态与记录，不触发外部操作，不展示凭据和聊天正文\n- 明确统计范围，保留原有配置和业务流程\n\nv2.0.6 修复红包按钮状态竞态\n'
               '- 处理红包消息被他人抢走或机器人编辑后产生的 DataInvalidError\n'
               '- 自动刷新按钮状态并继续尝试剩余格子，避免无意义的异常告警\n\n'
               'v2.0.5 补全验证日志与红包链接\n'

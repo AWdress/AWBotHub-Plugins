@@ -545,6 +545,12 @@ async def setup(ctx):
                 delivery_lock,persist_sent,
             )
             await persist_sent()
+            from datetime import datetime, timezone
+            try:
+                await ctx.storage.set("forward_last_backfill", {"sent": count, "skipped": skipped,
+                                      "finished_at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
+            except Exception:
+                ctx.log.warning("[消息转发助手] 补漏已完成，但仪表盘统计暂未保存；不重复转发")
             message=f"{trigger}遗漏检查完成：补发 {count} 组，跳过 {skipped} 组"
             if count or trigger!="定时":ctx.log.info("[消息转发助手] %s",message)
             else:ctx.log.debug("[消息转发助手] %s",message)
@@ -653,6 +659,12 @@ async def setup(ctx):
                 ctx.user,cfg.get("rules") or [],ctx.storage,ctx.log,resolve,sent,
                 persist_sent,delivery_lock,forward_album=bool(cfg.get("forward_album",True)),
             )
+            from datetime import datetime, timezone
+            try:
+                await ctx.storage.set("forward_last_history", {"sent": result["sent"], "skipped": result["skipped"], "failed": result["failed"],
+                                      "finished_at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
+            except Exception:
+                ctx.log.warning("[消息转发助手] 全量任务已完成，但仪表盘统计暂未保存；不重复转发")
             ctx.log.info("[消息转发助手] 全量转发结束：发送 %s 组，跳过 %s 组，暂停 %s 个目标",result["sent"],result["skipped"],result["failed"])
         except asyncio.CancelledError:raise
         except Exception as error:

@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """签到 Mixin: 每日签到 + 验证码调度"""
 
-import logging
+import logging as _logging
+logging = _logging.getLogger(__name__)
 import os
 import re
 import time
@@ -361,10 +362,7 @@ class CheckinMixin:
             logging.error("签到失败")
             # 保存调试信息
             try:
-                data_root = os.environ.get(
-                    'AWPULSE_BASE', os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                )
-                debug_dir = os.path.join(data_root, 'debug')
+                debug_dir = os.path.join(self.data_dir, 'debug')
                 os.makedirs(debug_dir, exist_ok=True)
                 self.page.screenshot(path=os.path.join(debug_dir, 'checkin_failed.png'))
                 with open(os.path.join(debug_dir, 'checkin_result.html'), 'w', encoding='utf-8') as f:

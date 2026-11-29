@@ -5,7 +5,7 @@ from .core import setup as _native_setup, teardown as _native_teardown
 
 __plugin__ = {'name': '115频道监控',
  'id': 'movie_monitor_115',
- 'version': '2.0.3',
+ 'version': '2.0.4',
  'plugin_api_version': 2,
  'author': 'AWdress',
  'description': '通用监控频道里的 115 分享，读取/识别 TMDB 后查 Emby 媒体库，缺失的转发给 CMS 入库机器人。可选电影/电视剧，默认全部。',
@@ -81,3 +81,5 @@ async def setup(ctx):
 
 async def teardown(ctx):
     await _native_teardown(ctx)
+
+__plugin__['changelog'] = 'v2.0.4 首页频道处理统计\n- 新增最近处理记录的只读仪表盘卡片\n- 明确记录保留范围；刷新不请求 TMDB 或读取 Emby 全库\n\n' + __plugin__.get('changelog', '')

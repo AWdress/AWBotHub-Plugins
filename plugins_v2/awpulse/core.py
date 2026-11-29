@@ -12,7 +12,7 @@
 #   绝不阻塞平台事件循环。
 # - 砍掉原项目的 License 授权、Flask/PWA/登录、容器自更新（平台负责鉴权与热重载）。
 # - 所有可写文件（storage_state / stats / 缓存 / 日志 / 发帖文件夹）落在 ctx.data_dir，
-#   通过环境变量 AWPULSE_BASE 注入给 _core（见 _core 里的 base_dir 解析）。
+#   显式注入给 _core，各实例不通过进程级环境变量传递路径。
 # =============================================================================
 
 import asyncio
@@ -28,7 +28,7 @@ from datetime import datetime
 __plugin__ = {
     "name": "AWPulse 色花堂助手",
     "id": "awpulse",
-    "version": "2.0.10",
+    "version": "2.0.11",
     "author": "AWdress",
     "description": "色花堂论坛自动化：登录/每日签到/智能回复/平台AI回复与帖子过滤/自动发帖/消息统计。基于平台内置浏览器(headless)，定时运行+结果推送，自带 Vue 管理界面。",
     "changelog": "v2.0.10 修复缺少 HTML 解析器时运行失败\n- 页面解析改用 Python 内置 html.parser，不再依赖 lxml\n\nv1.2.1 修复验证码结束后未提交签到\n- 签到状态只读取真实按钮，避免页面统计文字干扰判断\n- 状态确认加入防缓存参数，确保读取服务端最新结果\n- 验证结束后仍明确未签到时仅受控重试一次\n\nv1.2.0 修复定时任务结束后仍显示运行中\n- 定时触发只负责投递平台托管后台任务，计划任务状态会立即正常结束\n- 通知增加 30 秒超时，任务取消时强制复位 Vue 运行状态\n\nv1.1.9 优化计划任务名称\n- 计划任务明确显示“色花堂自动化”，便于在平台任务列表中辨认\n\nv1.1.8 修复 Docker 定时任务时区\n- Cron 与每日时刻统一绑定平台的 Asia/Shanghai 时区，不再随容器 UTC 时区偏移 8 小时\n- 过滤重复时刻并严格校验小时、分钟，注册日志输出实际下次运行时间\n\nv1.1.7 提升点选验证码识别率\n- 连续中文提示按实际点击顺序拆分，不再把整句误当成一个目标\n- DOM 取不到提示时自动 OCR 验证码提示小图\n- 任一目标无法可靠匹配时放弃本轮等待新题，不再乱点全部候选消耗次数\n\nv1.1.6 加固验证码成功判定\n- 监听验证码 XHR/fetch 响应，优先采用服务端明确的验证成功或失败结果\n- 不再仅凭验证码弹窗消失判定通过，未知结果交由签到页最终状态确认\n- 验证窗口关闭但响应不可读时使用中性日志，避免误报识别成功\n\nv1.1.5 修复签到结果确认\n- 验证码通过后使用退避轮询刷新签到状态，不再盲目重复点击触发频率限制\n- 签到失败会正确向上返回，整轮运行和通知不再误报成功\n- 修复签到失败调试文件目录未定义的问题",
@@ -166,21 +166,18 @@ class _PlatformAIProxy:
 class _RingHandler(logging.Handler):
     """把 AWPulse `_core` 产生的日志（无论用哪个 logger）采集进环形缓冲，供 UI 展示。
 
-    `_core` 大量使用 `logging.info(...)`（root logger），无法靠 logger 名过滤；
-    这里按 record.pathname 是否落在本插件目录判定，避免吞掉平台其他日志。
+    `_core` 按实例包名创建 logger；仅收集当前实例子包日志。
     """
 
-    def __init__(self, marker: str, forward=None):
+    def __init__(self, logger_prefix: str, forward=None):
         super().__init__()
-        self._marker = marker
-        # forward = ctx.log 适配器：把 _core 日志再转发一份，平台内置日志视图才看得到
-        # （_core 用的是 root logger，不经 ctx.log，否则平台只显示插件用 ctx.log 打的几行）。
+        self._logger_prefix = logger_prefix
+        # 转发到 ctx.log，供平台内置日志视图展示。
         self._forward = forward
 
     def emit(self, record):
         try:
-            path = (record.pathname or "").replace("\\", "/")
-            if self._marker not in path:
+            if not record.name.startswith(self._logger_prefix + "."):
                 return
             msg = record.getMessage()
             _LOG_RING.append("%s - %s - %s" % (
@@ -190,7 +187,7 @@ class _RingHandler(logging.Handler):
             ))
             fwd = self._forward
             if fwd is not None:
-                # 转发调用发生在 __init__.py，pathname 不含 marker，不会被本 handler 再次捕获（无递归）。
+                # ctx.log 不属于 _core logger 子树，不会再次捕获。
                 fn = getattr(fwd, record.levelname.lower(), None) or fwd.info
                 fn("%s", msg)
         except Exception:
@@ -225,17 +222,15 @@ def _storage_state_path(ctx) -> str:
 
 def _stats(ctx):
     """构造 StatsManager（读写 data_dir/data/stats.json）。"""
-    os.environ["AWPULSE_BASE"] = _data_root(ctx)
     from ._core.stats_manager import StatsManager
-    return StatsManager()
+    return StatsManager(os.path.join(str(ctx.data_dir), "data", "stats.json"))
 
 
 # ────────────────────────── 运行（整轮自动化） ──────────────────────────
 def _run_bot_sync(cfg: dict, base: str) -> bool:
     """同步执行整轮：登录 → 回复 → 签到 → 发帖。跑在 to_thread 里，不碰事件循环。"""
-    os.environ["AWPULSE_BASE"] = base
     from ._core.playwright_auto_bot import PlaywrightAutoBot
-    bot = PlaywrightAutoBot(config=cfg)
+    bot = PlaywrightAutoBot(config=cfg, data_dir=base)
     bot.stop_flag = lambda: _RUN["stop"]
     return bool(bot.run())
 
@@ -326,9 +321,8 @@ async def _run(ctx, label: str) -> str:
 
 # ────────────────────────── 消息刷新（独立浏览器任务） ──────────────────────────
 def _refresh_messages_sync(cfg: dict, base: str) -> dict:
-    os.environ["AWPULSE_BASE"] = base
     from ._core.playwright_auto_bot import PlaywrightAutoBot
-    bot = PlaywrightAutoBot(config=cfg)
+    bot = PlaywrightAutoBot(config=cfg, data_dir=base)
     bot.stop_flag = lambda: _RUN["stop"]
     try:
         if not bot.setup_browser():
@@ -420,22 +414,49 @@ def _cron_specs(cfg: dict):
     return specs
 
 
+__plugin__["changelog"] = "v2.0.11 适配仪表盘与独立功能页\n- 新增论坛工作台和本地统计卡片；显式隔离实例数据路径与日志，不再使用进程共享路径环境变量\n\n" + __plugin__["changelog"]
+
 async def setup(ctx):
     global _log_handler
     _data_root(ctx)
     scheduled_jobs = []
+    if hasattr(ctx, "pages"):
+        ctx.pages.register("workspace", title="论坛工作台", component="./Workspace", icon="layout-dashboard", description="运行任务、查看回复记录和日志")
+    if hasattr(ctx, "dashboard"):
+        async def dashboard_results():
+            def read_saved_stats():
+                path = os.path.join(str(ctx.data_dir), "data", "stats.json")
+                try:
+                    with open(path, "rb") as stream:
+                        content = stream.read(2 * 1024 * 1024 + 1)
+                    if len(content) > 2 * 1024 * 1024:
+                        return {}
+                    value = json.loads(content)
+                    return value if isinstance(value, dict) else {}
+                except (OSError, ValueError, UnicodeError):
+                    return {}
+            stats = await asyncio.to_thread(read_saved_stats)
+            today = stats.get("today") == datetime.now().strftime("%Y-%m-%d")
+            def count(key):
+                value = stats.get(key, 0) if today else 0
+                return max(0, min(value, 1000000)) if type(value) is int else 0
+            return {"metrics": [{"label": "今日回复", "value": count("reply_count"), "unit": "条"}, {"label": "今日发帖", "value": count("post_count"), "unit": "篇"}], "rows": [{"label": "运行状态", "value": "运行中" if _RUN["running"] else "空闲"}, {"label": "今日签到", "value": "已签到" if today and stats.get("checkin_success") is True else "未确认"}], "message": "仅读取本实例本地统计，不访问论坛，也不展示账号与消息正文。"}
+        ctx.dashboard.register("forum-status", dashboard_results, title="AWPulse", refresh_interval=120)
 
-    # 采集 _core 日志到环形缓冲（供 UI）。marker 用插件目录名，避免误采平台日志。
+    # 按实例的独立模块 logger 采集，不向进程 root logger 挂采集器。
     if _log_handler is None:
-        _log_handler = _RingHandler(marker="/awpulse/_core/", forward=ctx.log)
+        package_logger = logging.getLogger(__package__ + "._core")
+        package_logger.setLevel(logging.INFO)
+        _log_handler = _RingHandler(logger_prefix=__package__ + "._core", forward=ctx.log)
         _log_handler.setLevel(logging.INFO)
-        logging.getLogger().addHandler(_log_handler)
+        package_logger.addHandler(_log_handler)
+        package_logger.propagate = False
 
         def _remove_handler():
             global _log_handler
             try:
                 if _log_handler is not None:
-                    logging.getLogger().removeHandler(_log_handler)
+                    package_logger.removeHandler(_log_handler)
             except Exception:
                 pass
             finally:

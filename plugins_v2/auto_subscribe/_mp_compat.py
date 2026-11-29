@@ -24,7 +24,6 @@ from starlette.responses import JSONResponse
 from ._nextfind import NextFindClient, NextFindError
 
 
-BASE_PATH = "/api/plugin/auto_subscribe/mp"
 _BODY_LIMIT = 32 * 1024
 _RESPONSE_LIMIT = 2 * 1024 * 1024
 _TIMEOUT = 30.0

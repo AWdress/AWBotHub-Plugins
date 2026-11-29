@@ -20,7 +20,7 @@ import time
 from urllib.parse import urlsplit, urlunsplit
 import warnings
 
-VERSION = "1.0.2"
+VERSION = "1.0.3"
 FORMATS = ("pdf", "png", "jpg", "jpeg", "webp", "bmp")
 SIDES = ("default", "one-sided", "two-sided-long-edge", "two-sided-short-edge")
 ORIENTATIONS = ("portrait", "landscape")
@@ -73,6 +73,9 @@ class Config:
         self.device_id = value.get("device_id")
         if not isinstance(self.device_id, str) or not ID_RE.fullmatch(self.device_id):
             raise AgentError("Configure a device_id using letters, digits, underscores or hyphens.")
+        self.plugin_id = value.get("plugin_id", "remote_print")
+        if not isinstance(self.plugin_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", self.plugin_id):
+            raise AgentError("Configure a valid plugin_id from the plugin connection information.")
         self.allow_insecure = value.get("allow_insecure_localhost", False)
         self.allow_virtual = value.get("allow_virtual_printers", False)
         if type(self.allow_insecure) is not bool or type(self.allow_virtual) is not bool:
@@ -103,6 +106,8 @@ class Config:
             if not base:
                 raise AgentError("Configure state_dir when LOCALAPPDATA is unavailable.")
             self.state_dir = Path(base) / "AWRemotePrint" / self.device_id
+            if self.plugin_id != "remote_print":
+                self.state_dir = self.state_dir / self.plugin_id
 
     def _server_url(self, value):
         if not isinstance(value, str) or len(value) > 2048:
@@ -257,7 +262,7 @@ class API:
         except ImportError:
             raise AgentError("Install the receiver requirements before connecting.") from None
         self.httpx = httpx
-        self.base = config.server_url + "/api/plugin/remote_print/"
+        self.base = config.server_url + f"/api/plugin/{config.plugin_id}/"
         self.client = httpx.Client(
             headers={"Authorization": "Bearer " + config.token,
                      "X-Print-Device": config.device_id},

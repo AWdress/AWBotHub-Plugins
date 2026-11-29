@@ -27,12 +27,12 @@ def _ensure_config_defaults(ctx) -> None:
 
 __plugin__ = {'name': '猫站赠粮',
  'id': 'pterclub_bonus',
- 'version': '2.0.4',
+ 'version': '2.0.5',
  'plugin_api_version': 2,
  'author': 'AWdress',
  'description': '使用平台同步的 PTerClub Cookie，通过用户账号命令单人或批量赠送猫粮。',
  'icon': 'https://pterclub.net/favicon.ico',
- 'changelog': 'v2.0.4 修复缺少 lxml 导致赠粮结果解析失败\n'
+ 'changelog': 'v2.0.5 支持仪表盘业务卡片\n- 只读当前实例的安全状态与记录，不触发外部操作，不展示凭据和聊天正文\n- 明确统计范围，保留原有配置和业务流程\n\nv2.0.4 修复缺少 lxml 导致赠粮结果解析失败\n'
               '- 登录检查和赠粮回执改用 Python 内置 HTML 解析器，不再需要 lxml 原生依赖\n'
               '- 保留现有命令、赠送数量、冷却和结果处理，不自动重发赠粮请求\n\n'
               'v2.0.3 修复配置默认值显示\n'

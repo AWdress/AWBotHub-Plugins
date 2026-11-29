@@ -5,7 +5,7 @@ from .core import setup as _core_setup, teardown as _core_teardown
 
 __plugin__ = {'name': 'NextFind 助手',
  'id': 'auto_subscribe',
- 'version': '2.4.3',
+ 'version': '2.4.4',
  'requirements': ['httpx>=0.27', 'beautifulsoup4>=4.12', 'python-multipart>=0.0.20'],
  'author': 'AWdress',
  'description': 'NextFind 资源订阅与本地媒体库联动，支持榜单订阅、缺集补全、缺集自动订阅、资源查询和管理。',
@@ -122,6 +122,7 @@ async def setup(ctx):
 async def teardown(ctx):
     await _core_teardown(ctx)
 
+
 __plugin__["name"] = 'NextFind 助手'
 __plugin__["changelog"] = (
     'v2.4.2 修复猫眼网播榜单 HTTP 418\n'
@@ -216,3 +217,4 @@ __plugin__["changelog"] = (
     '- 活跃订阅仍先交叉去重，已订阅项目不会重复调用或占用处理量\n\n'
     + __plugin__["changelog"]
 )
+__plugin__['changelog'] = 'v2.4.4 平台业务入口与统计\n- 新增独立订阅工作台和只读统计卡片\n- 使用实例内路由，修正分身 MoviePilot 地址与旧配置迁移\n\n' + __plugin__.get('changelog', '')

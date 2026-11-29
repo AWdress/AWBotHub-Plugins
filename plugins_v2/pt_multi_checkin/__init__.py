@@ -5,7 +5,7 @@ from .core import setup as _core_setup, teardown as _core_teardown
 
 __plugin__ = {'name': 'PT站自动签到',
  'id': 'pt_multi_checkin',
- 'version': '2.8.0',
+ 'version': '2.8.1',
  'author': 'AWdress',
  'description': '多 PT 站自动签到中心，统一使用平台 Cookie 与 CloakBrowser，提供 Vue 管理界面。',
  'icon': 'https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/pt_checkin_v2.svg',
@@ -292,6 +292,8 @@ __plugin__ = {'name': 'PT站自动签到',
  'tags': ['PT站签到', '多站点', 'Cloudflare', 'Cookie'],
  'render_mode': 'vue',
  'plugin_api_version': 2}
+
+__plugin__["changelog"] = "v2.8.1 适配仪表盘与独立功能页\n- 新增签到中心和只读结果卡片；独立页按任务、结果和日志分组，保留原配置入口\n\n" + __plugin__["changelog"]
 
 async def setup(ctx):
     await _core_setup(ctx)

@@ -1,7 +1,9 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import IosSettings from '../../../_frontend/IosSettings.vue'
-const props=defineProps({pluginId:{type:String,required:true},host:{type:Object,required:true}})
+const props=defineProps({pluginId:{type:String,required:true},host:{type:Object,required:true},workspace:{type:Boolean,default:false}})
+const workspacePaths={console:'/',connection:'/settings',locks:'/locks',history:'/history'}
+const routeTab=()=>Object.keys(workspacePaths).find(key=>workspacePaths[key]===props.host.route?.path)||'console'
 const CronInput=computed(()=>props.host.ui.CronInput)
 const FEATURES=[
   {key:'episode_fix',title:'剧集季集',desc:'扫描 SxxExx 文件名，校正 Emby 识别错误',tone:'mint'},
@@ -17,13 +19,17 @@ const FEATURES=[
 const DEFAULTS={emby_server:'',api_key:'',user_id:'',tmdb_key:'',library_names:'',lock_modified_fields:true,max_output:50,genre_mapping_json:'{\n  "Sci-Fi & Fantasy": "科幻",\n  "War & Politics": "战争"\n}',genre_remove_list:'',add_hant_title:true,strm_delay:3,enable_episode_fix:true,enable_delete_episode_genre:false,enable_genre_mapper:false,enable_season_renamer:false,enable_country_scraper:false,enable_alt_renamer:false,enable_strm_mediainfo:false,enable_damaged_check:false,enable_category_covers:false,category_cover_types:'genre,tag',enable_auto_schedule:false,schedule_cron:'0 3 * * *',schedule_functions:[]}
 const form=reactive({...DEFAULTS}),status=reactive({running:false,task:'',scheduled:false,schedule:'',history:[]})
 const tab=ref('console'),selected=ref('episode_fix'),loading=ref(true),saving=ref(false),testing=ref(false),busy=ref('')
+const configReady=ref(false),statusKnown=ref(false),statusError=ref(''),refreshing=ref(false)
+if(props.workspace)tab.value=routeTab()
+watch(tab,value=>{if(props.workspace&&props.host.route?.path!==workspacePaths[value])props.host.navigate(workspacePaths[value]).catch(()=>notify('error','页面切换失败，请重试'))})
+watch(()=>props.host.route?.path,()=>{if(props.workspace)tab.value=routeTab()})
 const secretVisible=reactive({api_key:false,tmdb_key:false})
 const rawIds=ref(''),includeChildren=ref(false),repairConfirmed=ref(false),previewToken=ref(''),previewRequest=ref(null),repairError=ref('')
-let timer
+let timer,alive=true,statusRevision=0
 const current=computed(()=>FEATURES.find(x=>x.key===selected.value)||FEATURES[0])
 const enabledCount=computed(()=>FEATURES.filter(x=>form['enable_'+x.key]).length)
 const libraries=computed(()=>form.library_names.split(/[\n,]/).map(x=>x.trim()).filter(Boolean))
-const operationBlocked=computed(()=>loading.value||status.running||Boolean(busy.value)||saving.value||testing.value)
+const operationBlocked=computed(()=>loading.value||!configReady.value||!statusKnown.value||status.running||Boolean(busy.value)||saving.value||testing.value)
 const lockRepair=computed(()=>status.lock_repair||{})
 const repairIds=computed(()=>[...new Set(rawIds.value.split(/[,，\s]+/).filter(Boolean))])
 const repairSignature=computed(()=>JSON.stringify([rawIds.value,includeChildren.value]))
@@ -31,11 +37,11 @@ const repairInputError=computed(()=>!repairIds.value.length?'请先填写已核�
 const previewItems=computed(()=>Array.isArray(lockRepair.value.items)?lockRepair.value.items.slice(0,100):[])
 const canApplyRepair=computed(()=>!operationBlocked.value&&repairConfirmed.value&&Boolean(previewToken.value)&&previewToken.value===lockRepair.value.token&&lockRepair.value.ok&&Number(lockRepair.value.count)>0)
 const notify=(type,msg)=>props.host.toast?.[type]?.(msg)
-async function refresh(){try{Object.assign(status,await props.host.callApi('/status'));const pending=previewRequest.value;if(pending&&pending.signature===repairSignature.value&&!status.running&&lockRepair.value.ok&&lockRepair.value.token&&lockRepair.value.token!==pending.previousToken){previewToken.value=lockRepair.value.token;previewRequest.value=null}}catch{}finally{loading.value=false}}
-async function load(){try{const saved={...await props.host.getConfig()};for(const field of Object.keys(secretVisible)){if(saved?.[field]==='********')saved[field]=await props.host.revealSecret(field)}if(typeof saved.lock_modified_fields!=='boolean'&&typeof saved.fix_lock_data==='boolean')saved.lock_modified_fields=saved.fix_lock_data;delete saved.fix_lock_data;Object.assign(form,DEFAULTS,saved)}catch(e){notify('error','读取配置失败：'+e.message)}await refresh();timer=setInterval(refresh,2500)}
+async function refresh(force=false){if(!alive||refreshing.value||(busy.value&&force!==true))return;const revision=statusRevision;refreshing.value=true;try{const result=await props.host.callApi('/status');if(!alive||revision!==statusRevision)return;if(typeof result?.running!=='boolean')throw new Error('状态响应不完整');Object.assign(status,result);statusKnown.value=true;statusError.value='';const pending=previewRequest.value;if(pending&&pending.signature===repairSignature.value&&!status.running&&lockRepair.value.ok&&lockRepair.value.token&&lockRepair.value.token!==pending.previousToken){previewToken.value=lockRepair.value.token;previewRequest.value=null}}catch(e){if(alive&&revision===statusRevision){statusKnown.value=false;statusError.value='状态未确认：'+e.message+'。请刷新核对后再操作。'}}finally{if(alive){refreshing.value=false;loading.value=false}}}
+async function load(){if(!alive)return;loading.value=true;configReady.value=false;try{const saved={...await props.host.getConfig()};for(const field of Object.keys(secretVisible)){if(saved?.[field]==='********')saved[field]=await props.host.revealSecret(field)}if(!alive)return;if(typeof saved.lock_modified_fields!=='boolean'&&typeof saved.fix_lock_data==='boolean')saved.lock_modified_fields=saved.fix_lock_data;delete saved.fix_lock_data;Object.assign(form,DEFAULTS,saved);configReady.value=true}catch(e){if(alive)notify('error','读取配置失败：'+e.message)}if(!alive)return;await refresh();if(alive&&!timer)timer=setInterval(refresh,2500)}
 async function save(){if(operationBlocked.value)return;saving.value=true;try{const payload=JSON.parse(JSON.stringify(form));delete payload.fix_lock_data;await props.host.saveConfig(payload);notify('success','配置已保存并应用')}catch(e){notify('error','保存失败：'+e.message)}finally{saving.value=false}}
 async function test(){if(operationBlocked.value)return;testing.value=true;try{const r=await props.host.callApi('/test',{method:'POST'});notify(r.ok?'success':'error',r.message)}catch(e){notify('error','测试失败：'+e.message)}finally{testing.value=false}}
-async function run(action){if(operationBlocked.value)return;const f=FEATURES.find(x=>x.key===action);if(f?.danger&&!confirm(`“${f.title}”会修改 Emby 数据，确定继续？`))return;busy.value=action;try{const r=await props.host.callApi('/run',{method:'POST',body:{action}});notify(r.ok?'success':'error',r.message);await refresh()}catch(e){notify('error','启动失败：'+e.message)}finally{busy.value=''}}
+async function run(action){if(operationBlocked.value)return;const f=FEATURES.find(x=>x.key===action);if(f?.danger&&!confirm(`“${f.title}”会修改 Emby 数据，确定继续？`))return;busy.value=action;statusRevision++;statusKnown.value=false;try{const r=await props.host.callApi('/run',{method:'POST',body:{action}});notify(r.ok?'success':'error',r.message)}catch(e){notify('error','启动结果未确认：'+e.message+'。请先核对后台状态。')}finally{await refresh(true);busy.value=''}}
 function toggleSchedule(key){const i=form.schedule_functions.indexOf(key);i<0?form.schedule_functions.push(key):form.schedule_functions.splice(i,1)}
 watch([rawIds,includeChildren],()=>{previewToken.value='';previewRequest.value=null;repairConfirmed.value=false;repairError.value=''}, {flush:'sync'})
 async function previewLocks(){
@@ -44,27 +50,30 @@ async function previewLocks(){
   if(repairInputError.value){repairError.value=repairInputError.value;return}
   const request={signature:repairSignature.value,previousToken:lockRepair.value.token}
   busy.value='locks-preview'
-  try{const r=await props.host.callApi('/locks/preview',{method:'POST',body:{item_ids:rawIds.value,include_children:includeChildren.value}});if(r.ok&&r.started){previewRequest.value=request;notify('success',r.message||'预览已在后台开始，请等待结果。');await refresh()}else{repairError.value=r.message||'预览未能启动，请检查配置后重试';notify('error',repairError.value)}}catch(e){repairError.value='预览启动失败：'+e.message;notify('error',repairError.value)}finally{busy.value=''}
+  statusRevision++;statusKnown.value=false
+  try{const r=await props.host.callApi('/locks/preview',{method:'POST',body:{item_ids:rawIds.value,include_children:includeChildren.value}});if(r.ok&&r.started){previewRequest.value=request;notify('success',r.message||'预览已在后台开始，请等待结果。')}else{repairError.value=r.message||'预览未能启动，请检查配置后重试';notify('error',repairError.value)}}catch(e){repairError.value='预览结果未确认：'+e.message;notify('error',repairError.value)}finally{await refresh(true);busy.value=''}
 }
 async function applyLocks(){
   if(!canApplyRepair.value)return
   if(!confirm(`将先备份，再解除预览中的 ${lockRepair.value.count} 个条目的整体锁。原有字段锁会保留；其中也可能有人工设置的整体锁。确定已逐项核对并继续？`))return
   const token=previewToken.value;previewToken.value='';repairConfirmed.value=false;repairError.value='';busy.value='locks-apply'
-  try{const r=await props.host.callApi('/locks/apply',{method:'POST',body:{token,confirmed:true}});if(r.ok&&r.started){notify('success',r.message||'修复已在后台开始，请等待执行结果。');await refresh()}else{repairError.value=r.message||'修复未能启动，请重新预览后重试';notify('error',repairError.value)}}catch(e){repairError.value='修复请求未能确认：'+e.message+'。请先查看后台结果，不要重复提交。';notify('error',repairError.value)}finally{busy.value=''}
+  statusRevision++;statusKnown.value=false
+  try{const r=await props.host.callApi('/locks/apply',{method:'POST',body:{token,confirmed:true}});if(r.ok&&r.started){notify('success',r.message||'修复已在后台开始，请等待执行结果。')}else{repairError.value=r.message||'修复未能启动，请重新预览后重试';notify('error',repairError.value)}}catch(e){repairError.value='修复请求未能确认：'+e.message+'。请先查看后台结果，不要重复提交。';notify('error',repairError.value)}finally{await refresh(true);busy.value=''}
 }
 async function downloadLockBackup(){
   if(operationBlocked.value)return
   busy.value='locks-backup';repairError.value=''
   try{const r=await props.host.callApi('/locks/backup');if(!r.ok||!r.backup)throw new Error(r.message||'还没有可下载的修复备份');const url=URL.createObjectURL(new Blob([JSON.stringify(r.backup,null,2)],{type:'application/json;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download='emby-lock-repair-backup.json';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);notify('success','备份下载已开始，请妥善保存')}catch(e){repairError.value='下载备份失败：'+e.message;notify('error',repairError.value)}finally{busy.value=''}
 }
-onMounted(load);onBeforeUnmount(()=>clearInterval(timer))
+onMounted(load);onBeforeUnmount(()=>{alive=false;clearInterval(timer)})
 </script>
 
 <template><IosSettings><div class="etb-shell">
   <header class="etb-hero">
     <div class="etb-brand"><div class="etb-mark"><svg viewBox="0 0 32 32"><path d="M8 5h11a6 6 0 0 1 0 12H8zM8 17h13a5 5 0 0 1 0 10H8z"/></svg></div><div><h1>Emby 工具箱</h1><p>把扫描、修复和刮削收进一个可观测的维护工作台。</p></div></div>
-    <div class="etb-hero-actions"><span class="etb-state" :class="{live:status.running}"><i></i>{{status.running?status.task:'就绪'}}</span><button class="etb-ghost" :disabled="operationBlocked" @click="test">{{testing?'正在连接…':'测试 Emby'}}</button><button class="etb-primary" :disabled="operationBlocked" @click="save">{{saving?'保存中…':'保存并应用'}}</button></div>
+    <div class="etb-hero-actions"><span class="etb-state" :class="{live:statusKnown&&status.running}"><i></i>{{!statusKnown?'状态未确认':status.running?status.task:'就绪'}}</span><button class="etb-ghost" :disabled="operationBlocked" @click="test">{{testing?'正在连接…':'测试 Emby'}}</button><button class="etb-primary" :disabled="operationBlocked" @click="save">{{saving?'保存中…':'保存并应用'}}</button></div>
   </header>
+  <div v-if="statusError||(!loading&&!configReady)" class="etb-status-error" role="alert"><p>{{!configReady?'配置未读取成功，请重新读取后操作。':statusError}}</p><button class="etb-ghost" :disabled="loading||refreshing||Boolean(busy)" @click="configReady?refresh():load()">{{refreshing?'正在读取…':configReady?'刷新状态':'重新读取'}}</button></div>
   <nav class="etb-tabs" :style="{ '--etb-tab-index': ['console','connection','locks','history'].indexOf(tab) }" aria-label="工具箱配置分组"><button v-for="x in [['console','维护台'],['connection','连接与策略'],['locks','误锁修复'],['history','运行记录']]" :class="{active:tab===x[0]}" @click="tab=x[0]">{{x[1]}}</button></nav>
   <main v-if="tab==='console'" class="etb-console">
     <section class="etb-rail etb-panel"><div class="etb-section-head"><div><h2>维护模块</h2></div><b>{{enabledCount}} / {{FEATURES.length}}</b></div>
@@ -115,6 +124,8 @@ h3 { font-size:16px; font-weight:650; }
 .etb-mark svg { width:25px; fill:currentColor; }
 .etb-hero p,.etb-workspace-top p,.etb-settings-title p { margin-top:5px; color:var(--ios-secondary); font-size:13px; }
 .etb-hero-actions { display:flex; align-items:center; flex-wrap:wrap; justify-content:flex-end; gap:9px; }
+.etb-status-error { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-bottom:20px; padding:16px; border-radius:12px; background:var(--ios-surface); color:var(--danger,#c73036); font-size:13px; }
+.etb-status-error p { flex:1 1 220px; overflow-wrap:anywhere; }
 .etb-state { display:inline-flex; align-items:center; gap:7px; padding:6px 10px; border-radius:9px; background:var(--ios-inset); color:var(--ios-secondary); font-size:12px; max-width:200px; overflow-wrap:anywhere; }
 .etb-state i { flex:none; width:6px; height:6px; border-radius:50%; background:var(--ios-secondary); }
 .etb-state.live { color:var(--ios-accent-text); }

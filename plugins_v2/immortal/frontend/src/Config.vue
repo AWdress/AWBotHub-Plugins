@@ -2,9 +2,13 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { createHostBridge } from './bridge.js'
 import IosSettings from '../../../_frontend/IosSettings.vue'
-const props = defineProps({ host: { type: Object, required: true } })
-const VERSION = '0.0.2'
-const tab = ref('admin')
+const props = defineProps({ host: { type: Object, required: true }, workspace: { type: Boolean, default: false } })
+const VERSION = '0.0.4'
+const workspacePaths = {admin: '/', settings: '/settings', status: '/tasks'}
+const routeTab = () => Object.keys(workspacePaths).find(key => workspacePaths[key] === props.host.route?.path) || 'admin'
+const tab = ref(props.workspace ? routeTab() : 'admin')
+watch(tab, value => { if (props.workspace && props.host.route?.path !== workspacePaths[value]) props.host.navigate(workspacePaths[value]).catch(() => props.host.toast.error('页面切换失败，请重试')) })
+watch(() => props.host.route?.path, () => { if (props.workspace) tab.value = routeTab() })
 const tabs = [{ id: 'admin', label: '管理页面' }, { id: 'settings', label: '插件设置' }, { id: 'status', label: '运行状态' }]
 const defaults = { auto_tasks: false, allow_downloads: false, notify_results: false, database_url: '' }
 const values = ref({ ...defaults })
@@ -97,7 +101,7 @@ onBeforeUnmount(() => { mounted = false; bridge?.close(); clearTimeout(connectTi
 
 <template>
   <IosSettings>
-  <section class="immortal-config">
+  <section class="immortal-config" :class="{ 'im-workspace': workspace }">
     <nav :style="{ '--im-tab-index': tabs.findIndex(item => item.id === tab) }" class="im-tabs" role="tablist" aria-label="Immortal 设置分组">
       <button v-for="(item, index) in tabs" :id="`immortal-tab-${item.id}`" :key="item.id" :ref="element => tabButtons[index] = element" role="tab" :aria-selected="tab === item.id" :aria-controls="`immortal-panel-${item.id}`" :tabindex="tab === item.id ? 0 : -1" :class="{ selected: tab === item.id }" @click="tab = item.id" @keydown="tabKey($event, index)">{{ item.label }}</button>
     </nav>
@@ -138,6 +142,7 @@ onBeforeUnmount(() => { mounted = false; bridge?.close(); clearTimeout(connectTi
 </template>
 
 <style scoped>
+.im-workspace .im-admin-frame { min-height: 70vh; }
 .immortal-config { color:var(--ios-text); min-width:0; padding-top:4px; }
 .im-tabs { position:relative; isolation:isolate; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:3px; margin-bottom:24px; padding:4px; border-radius:15px; background:var(--ios-inset); }
 .im-tabs::before { content:""; position:absolute; z-index:-1; inset:4px auto 4px 4px; width:calc((100% - 10px)/3); border-radius:11px; background:var(--ios-control); box-shadow:0 2px 6px var(--shadow-sm,rgba(0,0,0,.09)); transform:translateX(calc(var(--im-tab-index,0)*100% + var(--im-tab-index,0)*3px)); transition:transform var(--ios-duration) var(--ios-ease); }

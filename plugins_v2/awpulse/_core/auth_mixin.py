@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """认证相关 Mixin: 登录、年龄验证、状态检查"""
 
-import logging
+import logging as _logging
+logging = _logging.getLogger(__name__)
 import os
 import re
 import time
@@ -156,7 +157,7 @@ class AuthMixin:
                 logging.error(f"填写登录表单失败: {e}")
                 # 保存调试信息
                 try:
-                    debug_dir = os.path.join(base_dir, 'debug')
+                    debug_dir = os.path.join(self.data_dir, 'debug')
                     os.makedirs(debug_dir, exist_ok=True)
                     self.page.screenshot(path=os.path.join(debug_dir, 'login_form_timeout.png'))
                     with open(os.path.join(debug_dir, 'login_form_timeout.html'), 'w', encoding='utf-8') as f:
@@ -210,7 +211,7 @@ class AuthMixin:
                 logging.error("找不到登录按钮")
                 # 保存调试信息
                 try:
-                    debug_dir = os.path.join(base_dir, 'debug')
+                    debug_dir = os.path.join(self.data_dir, 'debug')
                     os.makedirs(debug_dir, exist_ok=True)
                     self.page.screenshot(path=os.path.join(debug_dir, 'login_failed.png'))
                     with open(os.path.join(debug_dir, 'login_page_debug.html'), 'w', encoding='utf-8') as f:
