@@ -230,6 +230,30 @@ class TokenSnatcher:
                 level="info", account=client,
             )
 
+    def is_reply_candidate(self, message) -> bool:
+        """Only resolve Telegram entities when this reply can affect current state.
+
+        Mirror handle_reply's failure/success precedence and copy fallbacks without
+        consuming any state. Sender ownership is still checked by handle_reply.
+        """
+        self._prune_expired()
+        reply_to_id = getattr(message, "reply_to_msg_id", None)
+        if not reply_to_id:
+            return False
+        group_id = message.chat_id
+        key = (group_id, reply_to_id)
+        text = extract_text(message)
+        if is_failure_reply(text):
+            return key in self._ocr_sent
+        if is_success_reply(text):
+            if key in self._ocr_sent or key in self._reply_cache:
+                return True
+            if self._find_cached_for_packet(group_id, reply_to_id) is not None:
+                return True
+            only = self._only_pending(group_id)
+            return only is not None and self._find_cached_for_packet(group_id, only) is not None
+        return bool(text) and key in self._pending_copy
+
     # —— 处理群内回复（缓存口令 / 失败确认 / 成功确认，合一处理）——
     async def handle_reply(self, client, message, notify: bool) -> None:
         self._prune_expired()

@@ -10,6 +10,16 @@ def _count(text,command):
     match=re.fullmatch(rf"[/\.]{{1}}{bare}(?:\s+(\d+))?\s*",text or "",re.I)
     return None if not match else int(match.group(1) or 0)
 
+async def _self_id(client):
+    # Telethon can resolve the current account from its self-entity cache.
+    me=await client.get_me(input_peer=True)
+    own_id=getattr(me,"user_id",None)
+    if own_id is None:own_id=getattr(me,"id",None)
+    if own_id is None:
+        # Keep full identity lookup for clients/results without a concrete ID.
+        own_id=(await client.get_me()).id
+    return own_id
+
 async def setup(ctx):
     @ctx.on_message(incoming=False,outgoing=True)
     async def delete_own(event):
@@ -18,10 +28,10 @@ async def setup(ctx):
         if count<=0:
             await event.edit(f"格式：{ctx.config.get('command','.dme')} 数字")
             return
-        me=await event.client.get_me(); ids=[]
+        own_id=await _self_id(event.client); ids=[]
         async for message in event.client.iter_messages(event.chat_id,limit=count+100):
             if len(ids)>=count:break
-            if message.id!=event.id and getattr(message,"sender_id",None)==me.id:ids.append(message.id)
+            if message.id!=event.id and getattr(message,"sender_id",None)==own_id:ids.append(message.id)
         if ids:await event.client.delete_messages(event.chat_id,ids)
         await event.edit(f"已删除 {len(ids)} 条消息" if ids else "没有找到要删除的消息")
         delay=max(0,int(ctx.config.get("tip_seconds",2) or 0))

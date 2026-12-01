@@ -21,13 +21,13 @@ from ._snatch import TokenSnatcher, extract_text
 __plugin__ = {
     "name": "影巢口令红包（测试）",
     "id": "yingchao_redpacket",
-    "version": "2.0.5",
+    "version": "2.0.6",
     "author": "AWdress",
     "scope": "user",
     "default_enabled": False,
     "description": "影巢口令红包（测试功能）：监控指定发包人发的口令红包，OCR识别图片口令或复制他人口令参与，含陷阱防护。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/hdhive_lottery.jpg",
-    "changelog": "v2.0.5 减少无关命令前置查询\n- 口令红包先按文案和目标本地筛选，回复监听先排除无回复编号消息\n- 保留本人回复识别、回执处理和参与缓存，不获取未使用的原回复消息\n\n"
+    "changelog": "v2.0.6 回复监听按待处理状态预筛选\n- 无红包状态的无关回复不再查询发送者与聊天实体\n- 保留 OCR 回执、复制口令确认、本人识别、过期清理、陷阱检查及去重\n\nv2.0.5 减少无关命令前置查询\n- 口令红包先按文案和目标本地筛选，回复监听先排除无回复编号消息\n- 保留本人回复识别、回执处理和参与缓存，不获取未使用的原回复消息\n\n"
                  "v1.0.4 修复内存与任务清理\n- 新增过期口令/回复缓存清理，避免长时间运行内存增长\n- 卸载时取消 OCR 超时任务\n\nv1.0.3 优化配置界面布局\n- 开关字段统一置顶，采用推荐的栅格布局\n- 参数字段添加 order 排序，提升扫描性\n- 符合 AWBotHub 插件开发规范\nv1.0.2 更新插件 Logo\n- 增加与插件功能匹配的酷炫专属图标，并同步插件卡片与市场展示",
     "config_schema": {
         "token_enabled": {
@@ -132,6 +132,8 @@ async def setup(ctx):
         if not ctx.config.get("token_enabled", False):
             return
         if not getattr(message, "reply_to_msg_id", None):
+            return
+        if not _snatcher.is_reply_candidate(message):
             return
         message._v2_sender = await event.get_sender()
         try:

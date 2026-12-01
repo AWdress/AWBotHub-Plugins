@@ -380,17 +380,23 @@ async def _custom_emoji_content(client: Any, source: Any, text: str) -> tuple[st
     except Exception:
         return text, {}
     documents_by_id = {int(getattr(document, "id", 0)): document for document in documents or []}
+    images_by_id: dict[int, Any] = {}
     assets: dict[str, Any] = {}
     replacements: list[tuple[int, int, str]] = []
     boundaries = _utf16_boundaries(text)
     for entity in entities:
-        document = documents_by_id.get(int(entity.document_id))
+        document_id = int(entity.document_id)
+        document = documents_by_id.get(document_id)
         span = _entity_python_range(text, entity, boundaries)
         if document is None or span is None:
             continue
-        image = await _emoji_document_image(client, document)
+        image = images_by_id.get(document_id)
+        if image is None:
+            image = await _emoji_document_image(client, document)
         if image is None:
             continue
+        # Repeated entities reuse successful downloads only within this command.
+        images_by_id[document_id] = image
         token = chr(0xE000 + len(assets))
         assets[token] = image
         replacements.append((span[0], span[1], token))

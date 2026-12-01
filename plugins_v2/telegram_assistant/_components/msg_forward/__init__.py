@@ -596,8 +596,33 @@ async def setup(ctx):
             cfg.get("repeat_max_times",50),
         )
         if times is None:return
-        source=await event.get_reply_message()
+        # 只计已匹配命令在本插件内的耗时；不推算 Telegram 更新抵达前或
+        # 平台分发前的排队时间。首条成功后即停止计时，不计后续复读间隔。
+        started=time.perf_counter()
+        lookup_seconds=delivery_seconds=wait_seconds=0.0
+        reported=False
+        def report(outcome):
+            nonlocal reported
+            if reported:return
+            reported=True
+            try:
+                ctx.log.info(
+                    "[Telegram 助手][命令耗时] 复读 插件内至首条结果=%.0fms，"
+                    "读取原消息=%.0fms，转发/复制流程=%.0fms，"
+                    "重试间隔=%.0fms，结果=%s（不含进入插件前等待）",
+                    (time.perf_counter()-started)*1000,lookup_seconds*1000,
+                    delivery_seconds*1000,wait_seconds*1000,outcome,
+                )
+            except Exception:pass  # 诊断日志不能改变发送、失败与取消行为。
+        try:
+            source=await event.get_reply_message()
+        except BaseException:
+            lookup_seconds=time.perf_counter()-started
+            report("读取中断")
+            raise
+        lookup_seconds=time.perf_counter()-started
         if source is None:
+            report("未提供原消息")
             await event.edit("请先回复一条要转发或复制的消息")
             return
         try:interval=max(0.0,min(float(cfg.get("repeat_interval",0.3) or 0),5.0))
@@ -607,18 +632,33 @@ async def setup(ctx):
         topic=_repeat_topic(event,source)
         completed=0
         for index in range(times):
-            if index > 0 and interval:await asyncio.sleep(interval)
+            if index > 0 and interval:
+                wait_started=time.perf_counter()
+                try:await asyncio.sleep(interval)
+                except BaseException:
+                    wait_seconds+=time.perf_counter()-wait_started
+                    report("间隔等待中断")
+                    raise
+                wait_seconds+=time.perf_counter()-wait_started
+            send_started=time.perf_counter()
             try:
                 if mode=="copy":
                     await _copy(event.client,event.chat_id,[source],reply_to=topic,log=ctx.log)
                 else:
                     await _repeat_forward(event.client,event.chat_id,source,topic)
-                completed+=1
             except asyncio.CancelledError:
+                delivery_seconds+=time.perf_counter()-send_started
+                report("发送取消")
                 raise
             except Exception as error:
+                delivery_seconds+=time.perf_counter()-send_started
                 action="复制" if mode=="copy" else "转发"
                 ctx.log.warning("[消息转发助手] 第 %d/%d 次%s失败: %r",index+1,times,action,error)
+            else:
+                delivery_seconds+=time.perf_counter()-send_started
+                completed+=1
+                report("已发出")
+        report("未发出结果")
         try:await event.delete()
         except Exception:pass
         ctx.log.info("[消息转发助手] 回复复读完成：%s/%s，模式=%s，会话=%s",completed,times,mode,event.chat_id)

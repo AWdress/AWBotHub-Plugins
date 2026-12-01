@@ -21,6 +21,7 @@ from io import BytesIO
 
 from ._engine import generate, generate_image, classify_error
 from ._images import extract_reference_image
+from ._timing import current_timing, timed_command
 from ._reply import (
     DEFAULT_EXPLAIN_REPLY_TEMPLATE, DEFAULT_REPLY_TEMPLATE, build_reply, send_reply,
 )
@@ -28,11 +29,11 @@ from ._reply import (
 __plugin__ = {
     "name": "AI 助手",
     "id": "ai",
-    "version": "2.2.2",
+    "version": "2.2.3",
     "author": "AWdress",
     "description": "私聊/群@你时 AI 人形对话，支持主动搭话、/ai 图文解释、文字及参考图生图；复用平台 AI 配置，默认原生富文本回复，非会员自动降级，支持引用、代码块、表格、完整链接与自定义回复模板。自带 Vue 配置界面。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/ai.png",
-    "changelog": "v2.2.2 人形命令前置查询优化\n- 对话与主动搭话监听先本地过滤发出消息和无关命令，避免阻塞其他命令\n- 保留解释、生图及参考图所需查询，不混淆首次反馈与模型生成耗时\n\n"
+    "changelog": "v2.2.3 参考图查询优化与分段耗时诊断\n- 带图生图命令不再读取未使用的其他回复消息\n- 解释和生图记录回复、参考图、模型调用与结果发送耗时，不记录消息正文或凭据\n- 普通文字、回复文字和参考图路径保持兼容，不增加查询或重复生成\n\nv2.2.2 人形命令前置查询优化\n- 对话与主动搭话监听先本地过滤发出消息和无关命令，避免阻塞其他命令\n- 保留解释、生图及参考图所需查询，不混淆首次反馈与模型生成耗时\n\n"
                  "v2.2.1 平台扩展接口适配\n- 新增当前实例的只读仪表盘统计，不联网、不启动业务任务、不展示敏感内容\n- 新增独立业务功能页，保留原配置和业务操作，支持宿主主题及实例命名空间\n\n"
               "v2.2.0 参考图生图\n- 回复图片发送生图命令，或在图片说明中填写命令，保留原图并关联生成结果\n- 复用平台生图权限、模型、代理及统计，无需额外配置接口和密钥；服务需支持图片编辑\n- 参考图限额下载、方向校正、等比缩小并移除元数据；失败不忽略参考图、不自动重复生成\n\nv2.1.1 iOS 风格配置页\n- 更新分组、控件与交互反馈，兼容平台透明主题与减少动态效果\n- 保留已有配置、默认值与业务接口\n\nv2.1.0 富文本回复与模板\n- 默认原生富文本，非会员或原生能力不可用时自动降级\n- 引用、代码块、表格、完整链接与自定义回复模板；长回答安全分段\n- 保留原有设置和平台 AI 路由，不新增搜索接口\n\nv1.3.6 修复 /ai 解释格式显示\n- 编辑解释消息时显式启用 Telegram HTML 解析\n- 问题与回答继续进行 HTML 转义，避免内容注入标签\n- HTML 编辑失败时使用不解析格式的纯文本降级\n\nv1.3.5 修复 /ai 空响应解析失败\n- 上游偶发返回空正文或非 JSON 时退避重试一次\n- 连续异常时返回接口地址、模型兼容性和上游状态提示\n\nv1.3.3 修复平台 AI 调用\n- 清理遗留的插件 API Key 校验，不再误报未配置 API Key\n- 对话、解释、主动搭话和生图均按平台统一 AI 能力判断\n- 清理前端与后端遗留的旧接口配置字段\n\nv1.3.2 修复插件解析失败\n- 修复版本日志中的未转义引号导致 __init__.py 语法错误\n- 插件更新后可正常重新加载\n\nv1.3.1 前端移除自带 API 配置字段\n- 删除接口分组，移除 api_key/base_url/model 配置界面\n- 移除生图模型字段和测试连接功能\n- 配置界面仅保留功能开关和业务参数\n\nv1.3.0 改为仅使用平台统一 AI\n- 移除插件自带 OpenAI 配置的回退逻辑，仅调用平台统一 AI\n- 不再需要配置 api_key/base_url/model，统一由平台管理\n- 代码精简，去除 openai 库直接依赖\n\nv1.2.0 接入平台统一 AI 能力\n- 优先使用平台统一配置的 AI 服务（管理员在「系统设置→AI 服务」配置一次，所有插件共享）\n- 平台 AI 不可用时自动回退到插件自带的 OpenAI 配置\n- 无需为每个插件重复填写服务地址和密钥\n\nv1.1.0 新增 AI 生图\n- 新增独立生图模型、尺寸与质量配置，支持任意 OpenAI 兼容生图模型\n- 新增 /生图、.生图、/draw、.draw 命令，生成后直接发送图片到当前会话\n- 兼容接口返回 base64、data URL 或普通图片 URL\n\nv1.0.7 修复异常捕获\n- 修复解析回复时未捕获 ValueError 导致偶发报错中断\n\nv1.0.6 更新插件 Logo\n- 使用 AI 助手专属图片作为插件卡片与市场图标\n\nv1.0.5 修复主动搭话定时任务\n- 未启用主动搭话时不再注册每分钟检查任务",
     "scope": "user",
@@ -224,6 +225,7 @@ async def setup(ctx):
 
     # ── 功能 0：AI 生图命令（自己发出）──
     @ctx.on_message(outgoing=True, incoming=False)
+    @timed_command(ctx.log, "image")
     async def ai_image(event):
         client, message = event.client, event.message
         text = (message.text or getattr(message, "caption", None) or "").strip()
@@ -231,12 +233,16 @@ async def setup(ctx):
         if not matched:
             return
         own_media = bool(getattr(message, "photo", None) or getattr(message, "document", None))
+        timing = current_timing()
+        timing.matched("own_media" if own_media else "reply" if event.is_reply else "plain")
 
         async def feedback(text):
+            timing.error()
             if not own_media:
-                return await _edit_autodel(message, text, 60)
+                return await timing.wait("status", _edit_autodel(message, text, 60))
             # 带图命令无论成功或失败，都不能通过状态清理删掉原图。
-            notice = await client.send_message(event.chat_id, text, reply_to=message.id, parse_mode=None)
+            notice = await timing.wait("status", client.send_message(
+                event.chat_id, text, reply_to=message.id, parse_mode=None))
             ctx.create_task(_auto_del(notice, 60), name="ai-image-notice")
 
         cfg = ctx.config
@@ -247,9 +253,11 @@ async def setup(ctx):
         prompt = (matched.group(1) or "").strip()
         if not prompt:
             return await feedback("用法：/生图 画面描述。参考图：回复图片发送 /生图 修改要求，或在图片说明中填写命令")
-        # 必须在编辑状态前读取回复与原始媒体，不能丢失图片说明中的参考图。
+        # 带图命令直接使用本条图片，引用的其他消息不参与生图，无需额外查询。
+        # 纯回复命令仍须在编辑状态前读取原消息，不能丢失参考图与回复归属。
         try:
-            reply = await event.get_reply_message() if event.is_reply else None
+            reply = (await timing.wait("reply", event.get_reply_message())
+                     if not own_media and event.is_reply else None)
         except Exception:
             return await feedback("无法读取被回复的消息，本次未调用生图，请重新回复图片发送命令")
         source = message if own_media else reply if reply and (
@@ -258,25 +266,28 @@ async def setup(ctx):
         try:
             notice = "正在根据参考图生成图片…" if source is not None else "正在生成图片…"
             if own_media:
-                status = await client.send_message(event.chat_id, notice, reply_to=message.id, parse_mode=None)
+                status = await timing.wait("status", client.send_message(
+                    event.chat_id, notice, reply_to=message.id, parse_mode=None))
             else:
-                status = await message.edit(notice)
+                status = await timing.wait("status", message.edit(notice))
         except Exception:
             pass  # 状态投递不明时不重发；也不能把参考图原消息当作可删除状态。
         try:
-            reference = await extract_reference_image(client, source) if source is not None else None
-            image = await generate_image(
+            reference = (await timing.wait("reference", extract_reference_image(client, source))
+                         if source is not None else None)
+            image = await timing.wait("model", generate_image(
                 ctx, prompt, str(cfg.get("image_size") or "1024x1024"),
                 str(cfg.get("image_quality") or "auto"), reference_image=reference,
-            )
+            ))
             output = BytesIO(image)
             output.name = "ai-generated.png"
             try:
-                await client.send_file(
+                await timing.wait("send", client.send_file(
                     event.chat_id, output,
                     caption="🎨 " + prompt.encode("utf-16-le")[:1800].decode("utf-16-le", errors="ignore"),
                     reply_to=message.id if own_media else getattr(reply, "id", None), parse_mode=None,
-                )
+                ))
+                timing.first_result()
             finally:
                 output.close()
             try:
@@ -285,14 +296,15 @@ async def setup(ctx):
             except Exception:
                 pass
         except Exception as exc:  # noqa: BLE001
+            timing.error()
             ctx.log.warning("[AI] 生图未完成（未自动重试）: %s", type(exc).__name__)
             if status is not None:
-                await _edit_autodel(status, classify_error(exc), 60)
+                await timing.wait("status", _edit_autodel(status, classify_error(exc), 60))
             else:
                 try:
-                    notice = await client.send_message(
+                    notice = await timing.wait("status", client.send_message(
                         event.chat_id, classify_error(exc), reply_to=message.id, parse_mode=None,
-                    )
+                    ))
                     ctx.create_task(_auto_del(notice, 60), name="ai-image-error")
                 except Exception:
                     pass
@@ -390,29 +402,37 @@ async def setup(ctx):
 
     # ── 功能 2：/ai 解释命令（自己发出）──
     @ctx.on_message(outgoing=True, incoming=False)
+    @timed_command(ctx.log, "explain")
     async def ai_explain(event):
         client, message = event.client, event.message
         cfg = ctx.config
         if not re.match(r"^[/\.]ai(?:\s|$)", message.text or "", re.IGNORECASE):
             return
+        timing = current_timing()
+        timing.matched("reply" if event.is_reply else "plain")
         if not cfg.get("enable_explain_command", True):
-            return await _edit_autodel(message, "/ai 解释命令未启用")
+            timing.error()
+            return await timing.wait("status", _edit_autodel(message, "/ai 解释命令未启用"))
         command_text = (message.text or "").strip()
         extra_text = re.sub(r"^[/\.]ai\s*", "", command_text, flags=re.IGNORECASE).strip()
 
         # 取被回复消息的文本/图片
         target_text, image_bytes = "", None
-        reply = await event.get_reply_message() if event.is_reply else None
+        reply = await timing.wait("reply", event.get_reply_message()) if event.is_reply else None
         if reply:
             target_text = (reply.text or getattr(reply, "caption", None) or "").strip()
-            image_bytes = await _extract_image(client, reply, ctx)
+            image_bytes = await timing.wait("reference", _extract_image(client, reply, ctx))
 
         capability = "vision" if image_bytes else "text"
         if not _ai_available(ctx, capability):
-            return await _edit_autodel(message, f"平台未配置可用的 AI {'识图' if capability == 'vision' else '文本'}模型")
+            timing.error()
+            return await timing.wait("status", _edit_autodel(
+                message, f"平台未配置可用的 AI {'识图' if capability == 'vision' else '文本'}模型"))
 
         if not target_text and not extra_text and not image_bytes:
-            return await _edit_autodel(message, "请回复要解释的消息/图片，或在 /ai 后直接带文本")
+            timing.error()
+            return await timing.wait("status", _edit_autodel(
+                message, "请回复要解释的消息/图片，或在 /ai 后直接带文本"))
 
         content = target_text or extra_text or "请解释这张图片表达的内容。"
         if cfg.get("enable_explain_prompt", False):
@@ -425,7 +445,7 @@ async def setup(ctx):
             prompt = content
 
         try:
-            code_msg = await message.edit("正在解释中...")
+            code_msg = await timing.wait("status", message.edit("正在解释中..."))
         except Exception:
             code_msg = message
 
@@ -434,13 +454,15 @@ async def setup(ctx):
             {"role": "user", "content": prompt},
         ]
         try:
-            response = await generate(ctx, messages, image_bytes=image_bytes)
+            response = await timing.wait("model", generate(ctx, messages, image_bytes=image_bytes))
         except Exception as e:  # noqa: BLE001
+            timing.error()
             ctx.log.warning("[AI] /ai 解释失败: %r", e)
-            return await _edit_autodel(code_msg, classify_error(e))
+            return await timing.wait("status", _edit_autodel(code_msg, classify_error(e)))
 
         if not response:
-            return await _edit_autodel(code_msg, "AI 未返回内容（检查模型/密钥/接口）")
+            timing.error()
+            return await timing.wait("status", _edit_autodel(code_msg, "AI 未返回内容（检查模型/密钥/接口）"))
 
         # 原生富文本只能发送新消息。确认投递成功后才删除原命令，
         # 发送结果不明确时不重发，避免同一回答重复出现。
@@ -448,21 +470,26 @@ async def setup(ctx):
 
         def cleanup_part(part):
             # 每个已确认分段立即安排清理，后续分段失败也不遗留消息。
+            timing.first_result()
             marker = id(part)
             if marker not in cleanup_scheduled:
                 cleanup_scheduled.add(marker)
                 ctx.create_task(_auto_del(part, 60), name="ai-auto-delete")
 
         try:
-            sent = await send_reply(
+            sent = await timing.wait("send", send_reply(
                 client, event.chat_id, _render_reply(cfg, response, question=content, explain=True),
                 rich=cfg.get("enable_rich_reply", True),
                 reply_to=getattr(reply, "id", None),
                 on_sent=cleanup_part,
-            )
+            ))
+            if sent:
+                timing.first_result()  # 兼容未调用 on_sent 的投递实现，仍早于状态消息删除。
         except Exception as exc:  # noqa: BLE001
+            timing.error()
             ctx.log.warning("[AI] /ai 回答投递未完成，未重发: %r", exc)
-            return await _edit_autodel(code_msg, "回答投递未完成，请检查 Telegram 连接；未自动重发")
+            return await timing.wait("status", _edit_autodel(
+                code_msg, "回答投递未完成，请检查 Telegram 连接；未自动重发"))
         try:
             await code_msg.delete()
         except Exception:  # noqa: BLE001
