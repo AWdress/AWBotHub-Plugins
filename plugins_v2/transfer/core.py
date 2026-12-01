@@ -49,7 +49,7 @@ from . import _leaderboard as lb
 __plugin__ = {
     "name": "多站点转账",
     "id": "transfer",
-    "version": "2.0.14",
+    "version": "2.0.15",
     "author": "AWdress",
     "scope": "user",
     "default_enabled": False,
@@ -61,6 +61,9 @@ __plugin__ = {
 }
 
 __plugin__["changelog"] = (
+    "v2.0.15 减少 SSD 无关回执日志\n"
+    "- 与本账号无关、没有本人转账关联的群消息静默忽略，不再误报未记账警告\n"
+    "- 保留本人回执关联异常提示，不改变成功判定、记账与防重复逻辑\n\n"
     "v2.0.12 拆分 SSD 自动确认功能\n"
     "- SSD 转账自动确认移至独立的 SSD 助手，本插件不再点击确认按钮\n"
     "- 保留原始请求、确认页实际金额缓存及成功回执记账、致谢和排行榜\n"
@@ -574,8 +577,7 @@ async def _handle_ssd_detached(ctx, store, requests, client, message, site, rank
     receipt = parse_ssd_receipt(message)
     actual_amount = parse_ssd_success_amount(message)
     if receipt is None and not reply_id:
-        if _plus_transfer_succeeded(message, site):
-            ctx.log.warning("SSD 成功回执缺少可核实的双方账号，未记账（消息 %s）", message.id)
+        # 群内广播不一定与本人有关，缺少身份和回复关联时静默忽略。
         return
     me = getattr(client, "me", None)
     if me is None:
@@ -601,7 +603,15 @@ async def _handle_ssd_detached(ctx, store, requests, client, message, site, rank
         message.chat_id, own_id, message.id, reply_id=reply_id, **identity,
     )
     if snapshot is None:
-        ctx.log.warning("SSD 独立成功回执无法唯一关联原转账，未记账（消息 %s）", message.id)
+        # 仅对已核实涉及本人、或确实引用本人缓存请求的回执告警。
+        # 此查询忽略金额，仅用于识别本人关联异常；绝不作为入账依据。
+        own_request = requests.resolve(
+            message.chat_id, own_id, message.id, reply_id=reply_id,
+        ) if receipt is None else None
+        if receipt is not None or (own_request is not None and (
+                actual_amount is not None or _plus_transfer_succeeded(
+                    message, site, request_amount=own_request["amount"]))):
+            ctx.log.warning("SSD 独立成功回执无法唯一关联原转账，未记账（消息 %s）", message.id)
         return
     actual_amount = actual_amount or snapshot["amount"]
     if actual_amount is None:
