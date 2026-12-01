@@ -43,14 +43,19 @@ async def setup(ctx):
 
     @ctx.on_message(incoming=False,outgoing=True)
     async def manage(event):
-        text=event.raw_text or "";name=await _identity(event.client)
-        if _matches(text,ctx.config.get("add_command",".avataradd")):
+        text=event.raw_text or "";cfg=ctx.config
+        if _matches(text,cfg.get("add_command",".avataradd")):action="add"
+        elif _matches(text,cfg.get("list_command",".avatarlist")):action="list"
+        elif _matches(text,cfg.get("clear_command",".avatarclear")):action="clear"
+        else:return
+        name=await _identity(event.client)
+        if action=="add":
             source=event if getattr(event,"photo",None) else await event.get_reply_message()
             if not source or not getattr(source,"photo",None):await event.edit("请回复一张图片，或发图并附加图命令");return
             target=_pool(ctx,name)/f"{source.id}.jpg";await event.client.download_media(source,file=target)
             await event.edit(f"已存入图片池（账号 {name}，共 {len(_images(ctx,name))} 张）");return
-        if _matches(text,ctx.config.get("list_command",".avatarlist")):await event.edit(f"账号 {name} 图片池：{len(_images(ctx,name))} 张");return
-        if _matches(text,ctx.config.get("clear_command",".avatarclear")):
+        if action=="list":await event.edit(f"账号 {name} 图片池：{len(_images(ctx,name))} 张");return
+        if action=="clear":
             removed=0
             for path in _images(ctx,name):
                 try:path.unlink();removed+=1

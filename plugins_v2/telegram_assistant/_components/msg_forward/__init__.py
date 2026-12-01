@@ -607,7 +607,7 @@ async def setup(ctx):
         topic=_repeat_topic(event,source)
         completed=0
         for index in range(times):
-            if interval:await asyncio.sleep(interval)
+            if index > 0 and interval:await asyncio.sleep(interval)
             try:
                 if mode=="copy":
                     await _copy(event.client,event.chat_id,[source],reply_to=topic,log=ctx.log)
