@@ -25,8 +25,14 @@ async def setup(ctx):
         if ids:await event.client.delete_messages(event.chat_id,ids)
         await event.edit(f"已删除 {len(ids)} 条消息" if ids else "没有找到要删除的消息")
         delay=max(0,int(ctx.config.get("tip_seconds",2) or 0))
-        if delay:await asyncio.sleep(delay)
-        try:await event.delete()
-        except Exception:pass
+        async def remove_tip():
+            if delay:await asyncio.sleep(delay)
+            try:await event.delete()
+            except Exception:pass
+        if delay:
+            # 提示停留不占用消息处理器；停用时由平台取消托管清理任务。
+            ctx.create_task(remove_tip(),name="self-delete-tip-cleanup")
+        else:
+            await remove_tip()
 
 async def teardown(ctx):ctx.log.info("[删除自己消息] 已停用")

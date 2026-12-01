@@ -12,12 +12,12 @@ from dataclasses import dataclass, asdict
 __plugin__ = {
     "name": "电子宠物",
     "id": "digital_pet",
-    "version": "2.1.2",
+    "version": "2.1.3",
     "author": "AWdress",
     "scope": "user",
     "description": "在 Telegram 养成你的专属电子宠物！支持领养、喂食、玩耍、清洁、成长、进化、道具、随机事件和视觉表现。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/digital_pet/logo.png",
-    "changelog": "v2.1.2 修复定时通知与卸载残留任务\n- 定时提醒改用新版平台 ctx.bot.send 接口\n- 卸载后残留的心跳回调会立即停止，不再发送通知或重复处理宠物状态\n- teardown 增加幂等保护，避免重复输出卸载日志\n\nv2.1.1 优化配置界面布局\n- 开关字段统一置顶，采用推荐的栅格布局\n- 参数字段添加 order 排序，提升扫描性\n- 符合 AWBotHub 插件开发规范\n\nv2.1.0 电子宠物终版增强更新\n- 新增全身像视觉系统、动作图、事件图、成长进化立绘\n- 支持三物种差异化成长：电子狗、像素猫、机械龙\n- 新增随机事件、升级奖励、周期播报、背包与道具体系\n- 新增 /档案、/背包、/使用 等命令\n- 新增命令冷却时间与冷却设置配置项\n- 全部命令彻底中文化，玩法说明和配置界面同步完善",
+    "changelog": "v2.1.3 优化人形命令响应\n- 无关消息先本地筛选，不再额外查询发送者\n- 提示定时清理由后台任务处理，不占用命令流程\n\nv2.1.2 修复定时通知与卸载残留任务\n- 定时提醒改用新版平台 ctx.bot.send 接口\n- 卸载后残留的心跳回调会立即停止，不再发送通知或重复处理宠物状态\n- teardown 增加幂等保护，避免重复输出卸载日志\n\nv2.1.1 优化配置界面布局\n- 开关字段统一置顶，采用推荐的栅格布局\n- 参数字段添加 order 排序，提升扫描性\n- 符合 AWBotHub 插件开发规范\n\nv2.1.0 电子宠物终版增强更新\n- 新增全身像视觉系统、动作图、事件图、成长进化立绘\n- 支持三物种差异化成长：电子狗、像素猫、机械龙\n- 新增随机事件、升级奖励、周期播报、背包与道具体系\n- 新增 /档案、/背包、/使用 等命令\n- 新增命令冷却时间与冷却设置配置项\n- 全部命令彻底中文化，玩法说明和配置界面同步完善",
     "requirements": [],
     "default_enabled": False,
     "config_schema": {
@@ -314,13 +314,20 @@ async def setup(ctx):
         expire_at = int(time.time()) + sec
         kv_set(_cd_key(uid, name), str(expire_at))
 
+    async def _delete_reply_later(message, delay, *, image=False):
+        try:
+            await asyncio.sleep(delay)
+            await message.delete()
+        except Exception as e:
+            label = "自动删除图片消息失败" if image else "自动删除消息失败"
+            ctx.log.debug(f"[电子宠物] {label}: {e!r}")
+
     async def _edit(m, t):
         try:
             edited = await m.edit(t)
             if ctx.config.get("auto_delete_replies", True):
                 d = int(ctx.config.get("delete_delay_seconds", 30) or 30)
-                await asyncio.sleep(d)
-                await edited.delete()
+                ctx.create_task(_delete_reply_later(edited, d), name="digital-pet-text-cleanup")
         except Exception as e:
             ctx.log.debug(f"[电子宠物] 自动删除消息失败: {e!r}")
 
@@ -329,8 +336,8 @@ async def setup(ctx):
         if ctx.config.get("auto_delete_replies", True):
             try:
                 d = int(ctx.config.get("delete_delay_seconds", 30) or 30)
-                await asyncio.sleep(d)
-                await sent.delete()
+                ctx.create_task(_delete_reply_later(sent, d, image=True),
+                                name="digital-pet-photo-cleanup")
             except Exception as e:
                 ctx.log.debug(f"[电子宠物] 自动删除图片消息失败: {e!r}")
         return sent
@@ -344,10 +351,17 @@ async def setup(ctx):
         if not event.raw_text:
             return
         client, message = event.client, event.message
+        text = (message.text or "").strip()
+        if not (
+            _is_cmd(text, "/领养", ".领养", "/状态", ".状态", "/档案", ".档案",
+                    "/背包", ".背包", "/喂食", ".喂食", "/玩耍", ".玩耍",
+                    "/清洁", ".清洁")
+            or text.startswith('/使用 ') or text.startswith('.使用 ')
+        ):
+            return
         sender = await event.get_sender()
         if sender is None:
             return
-        text = (message.text or "").strip()
 
         async def do_adopt():
             uid = sender.id

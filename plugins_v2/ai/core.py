@@ -28,11 +28,12 @@ from ._reply import (
 __plugin__ = {
     "name": "AI 助手",
     "id": "ai",
-    "version": "2.2.1",
+    "version": "2.2.2",
     "author": "AWdress",
     "description": "私聊/群@你时 AI 人形对话，支持主动搭话、/ai 图文解释、文字及参考图生图；复用平台 AI 配置，默认原生富文本回复，非会员自动降级，支持引用、代码块、表格、完整链接与自定义回复模板。自带 Vue 配置界面。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/ai.png",
-    "changelog": "v2.2.1 平台扩展接口适配\n- 新增当前实例的只读仪表盘统计，不联网、不启动业务任务、不展示敏感内容\n- 新增独立业务功能页，保留原配置和业务操作，支持宿主主题及实例命名空间\n\n"
+    "changelog": "v2.2.2 人形命令前置查询优化\n- 对话与主动搭话监听先本地过滤发出消息和无关命令，避免阻塞其他命令\n- 保留解释、生图及参考图所需查询，不混淆首次反馈与模型生成耗时\n\n"
+                 "v2.2.1 平台扩展接口适配\n- 新增当前实例的只读仪表盘统计，不联网、不启动业务任务、不展示敏感内容\n- 新增独立业务功能页，保留原配置和业务操作，支持宿主主题及实例命名空间\n\n"
               "v2.2.0 参考图生图\n- 回复图片发送生图命令，或在图片说明中填写命令，保留原图并关联生成结果\n- 复用平台生图权限、模型、代理及统计，无需额外配置接口和密钥；服务需支持图片编辑\n- 参考图限额下载、方向校正、等比缩小并移除元数据；失败不忽略参考图、不自动重复生成\n\nv2.1.1 iOS 风格配置页\n- 更新分组、控件与交互反馈，兼容平台透明主题与减少动态效果\n- 保留已有配置、默认值与业务接口\n\nv2.1.0 富文本回复与模板\n- 默认原生富文本，非会员或原生能力不可用时自动降级\n- 引用、代码块、表格、完整链接与自定义回复模板；长回答安全分段\n- 保留原有设置和平台 AI 路由，不新增搜索接口\n\nv1.3.6 修复 /ai 解释格式显示\n- 编辑解释消息时显式启用 Telegram HTML 解析\n- 问题与回答继续进行 HTML 转义，避免内容注入标签\n- HTML 编辑失败时使用不解析格式的纯文本降级\n\nv1.3.5 修复 /ai 空响应解析失败\n- 上游偶发返回空正文或非 JSON 时退避重试一次\n- 连续异常时返回接口地址、模型兼容性和上游状态提示\n\nv1.3.3 修复平台 AI 调用\n- 清理遗留的插件 API Key 校验，不再误报未配置 API Key\n- 对话、解释、主动搭话和生图均按平台统一 AI 能力判断\n- 清理前端与后端遗留的旧接口配置字段\n\nv1.3.2 修复插件解析失败\n- 修复版本日志中的未转义引号导致 __init__.py 语法错误\n- 插件更新后可正常重新加载\n\nv1.3.1 前端移除自带 API 配置字段\n- 删除接口分组，移除 api_key/base_url/model 配置界面\n- 移除生图模型字段和测试连接功能\n- 配置界面仅保留功能开关和业务参数\n\nv1.3.0 改为仅使用平台统一 AI\n- 移除插件自带 OpenAI 配置的回退逻辑，仅调用平台统一 AI\n- 不再需要配置 api_key/base_url/model，统一由平台管理\n- 代码精简，去除 openai 库直接依赖\n\nv1.2.0 接入平台统一 AI 能力\n- 优先使用平台统一配置的 AI 服务（管理员在「系统设置→AI 服务」配置一次，所有插件共享）\n- 平台 AI 不可用时自动回退到插件自带的 OpenAI 配置\n- 无需为每个插件重复填写服务地址和密钥\n\nv1.1.0 新增 AI 生图\n- 新增独立生图模型、尺寸与质量配置，支持任意 OpenAI 兼容生图模型\n- 新增 /生图、.生图、/draw、.draw 命令，生成后直接发送图片到当前会话\n- 兼容接口返回 base64、data URL 或普通图片 URL\n\nv1.0.7 修复异常捕获\n- 修复解析回复时未捕获 ValueError 导致偶发报错中断\n\nv1.0.6 更新插件 Logo\n- 使用 AI 助手专属图片作为插件卡片与市场图标\n\nv1.0.5 修复主动搭话定时任务\n- 未启用主动搭话时不再注册每分钟检查任务",
     "scope": "user",
     "requirements": ["Pillow>=10.0"],
@@ -301,7 +302,10 @@ async def setup(ctx):
     async def human_reply(event):
         client, message = event.client, event.message
         cfg = ctx.config
-        if not message.text:
+        # 此处理器只为收到的消息回复。先用本地方向/文本排除自己的
+        # 命令，避免在后续 .ai 等处理器前额外等待一次 get_sender RPC。
+        if (getattr(event, "out", False) or getattr(message, "out", False)
+                or not message.text or message.text.startswith(("/", "."))):
             return
         fu = await event.get_sender()
         if not fu or getattr(fu, "is_self", False) or getattr(fu, "bot", False):
@@ -471,7 +475,12 @@ async def setup(ctx):
     @ctx.on_message()
     async def record_recent(event):
         message = event.message
-        if not event.is_group:
+        if (getattr(event, "out", False) or getattr(message, "out", False)
+                or not event.is_group):
+            return
+        # 原本就在收到消息后排除空文本和命令；提前执行，无需先查询群和发送者。
+        text = (message.text or "").strip()
+        if not text or text.startswith("/") or text.startswith("."):
             return
         cfg = ctx.config
         if not cfg.get("enable_proactive", False):
@@ -483,9 +492,6 @@ async def setup(ctx):
         _chat_names[event.chat_id] = _chat_name(chat, event.chat_id)
         fu = await event.get_sender()
         if not fu or getattr(fu, "is_self", False) or getattr(fu, "bot", False):
-            return
-        text = (message.text or "").strip()
-        if not text or text.startswith("/") or text.startswith("."):
             return
         buf = _recent.setdefault(event.chat_id, deque(maxlen=_RECENT_MAX))
         buf.append({

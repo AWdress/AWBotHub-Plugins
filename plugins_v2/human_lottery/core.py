@@ -14,14 +14,15 @@ import time
 __plugin__ = {
     "name": "幸运抽奖",
     "id": "human_lottery",
-    "version": "1.1.2",
+    "version": "2.0.6",
     "author": "AWdress",
     "scope": "user",
     "default_enabled": False,
     "render_mode": "vue",
     "description": "用用户账号在群里像真人一样发起抽奖：群友发送关键词参与，到时随机开奖，支持状态、提前开奖、取消和历史记录。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/lucky_lottery.svg",
-    "changelog": "v1.1.1 简化创建格式\n- 删除重复的“每人奖励”参数，奖品即为每位中奖者获得的奖励\n- 自动发奖金额统一从奖品名称中提取\n\nv1.1.0 优化抽奖交互与清理\n- 支持按时间或人数开奖、参与提示、昵称链接、原消息链接和结束清理\n\nv1.0.2 更名并启用原创 Logo\n- 插件名称调整为「幸运抽奖」并使用原创 Logo\n\nv1.0.1 新增自动发奖\n- 开奖后回复中奖者参与消息发送奖励命令\n\nv1.0.0 初始版本\n- 支持用户账号发起、参与、开奖、取消和历史记录",
+    "changelog": "v2.0.6 抽奖命令本地快速筛选\n- 无关命令不再查询群组与发送者，只有有效创建活动才加载所需身份\n- 状态、开奖、取消和参数提示去除无用实体查询，保留原权限与业务间隔\n\n"
+                 "v1.1.1 简化创建格式\n- 删除重复的“每人奖励”参数，奖品即为每位中奖者获得的奖励\n- 自动发奖金额统一从奖品名称中提取\n\nv1.1.0 优化抽奖交互与清理\n- 支持按时间或人数开奖、参与提示、昵称链接、原消息链接和结束清理\n\nv1.0.2 更名并启用原创 Logo\n- 插件名称调整为「幸运抽奖」并使用原创 Logo\n\nv1.0.1 新增自动发奖\n- 开奖后回复中奖者参与消息发送奖励命令\n\nv1.0.0 初始版本\n- 支持用户账号发起、参与、开奖、取消和历史记录",
 }
 
 
@@ -650,10 +651,17 @@ async def setup(ctx):
         if not ctx.config.get("enabled", DEFAULTS["enabled"]):
             return
         text = str(message.raw_text or "").strip()
-        chat = await event.get_chat()
-        creator = await event.get_sender()
         cfg = {**DEFAULTS, **dict(ctx.config or {})}
         create = _parse_create(text, cfg)
+        if create is None and text not in (
+            str(cfg["status_word"]).strip(),
+            str(cfg["draw_word"]).strip(),
+            str(cfg["cancel_word"]).strip(),
+        ):
+            return
+        if create is not None and not create.get("error"):
+            chat = await event.get_chat()
+            creator = await event.get_sender()
         handled = False
         try:
             if create is not None:
@@ -696,10 +704,10 @@ async def setup(ctx):
     async def on_participation(event):
         if not event.is_group:
             return
-        client, message = event.client, event.message
-        user = await event.get_sender()
         if not ctx.config.get("enabled", DEFAULTS["enabled"]):
             return
+        client, message = event.client, event.message
+        user = await event.get_sender()
         try:
             await _manager.participate(client, message, user)
         except Exception as exc:  # noqa: BLE001

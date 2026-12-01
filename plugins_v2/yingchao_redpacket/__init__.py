@@ -5,14 +5,15 @@ from .core import setup as _native_setup, teardown as _native_teardown
 
 __plugin__ = {'name': '影巢口令红包（测试）',
  'id': 'yingchao_redpacket',
- 'version': '2.0.4',
+ 'version': "2.0.5",
  'plugin_api_version': 2,
  'author': 'AWdress',
  'scope': 'user',
  'requirements': ['Pillow>=10.0', 'ddddocr>=1.5'],
  'description': '影巢口令红包（测试功能）：监控指定发包人发的口令红包，OCR识别图片口令或复制他人口令参与，含陷阱防护。',
  'icon': 'https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/hdhive_lottery.jpg',
- 'changelog': 'v2.0.4 支持仪表盘业务卡片\n- 只读当前实例的安全状态与记录，不触发外部操作，不展示凭据和聊天正文\n- 明确统计范围，保留原有配置和业务流程\n\nv2.0.3 修复多行通知显示\n- 抢包结果按状态、详情拆分为独立表格行\n- 避免完整正文挤入单个单元格导致裁切或显示不全\n\n'
+ 'changelog': "v2.0.5 减少无关命令前置查询\n- 口令红包先按文案和目标本地筛选，回复监听先排除无回复编号消息\n- 保留本人回复识别、回执处理和参与缓存，不获取未使用的原回复消息\n\n"
+              'v2.0.4 支持仪表盘业务卡片\n- 只读当前实例的安全状态与记录，不触发外部操作，不展示凭据和聊天正文\n- 明确统计范围，保留原有配置和业务流程\n\nv2.0.3 修复多行通知显示\n- 抢包结果按状态、详情拆分为独立表格行\n- 避免完整正文挤入单个单元格导致裁切或显示不全\n\n'
               'v2.0.2 统一富文本表格通知\n- 抢包结果改为平台结构化表格\n\n'
               'v2.0.1 修复 Telethon 消息字段与回复参数\n'
               '- 使用事件 sender/chat 和 Telethon reply_to、reply_to_msg_id\n'

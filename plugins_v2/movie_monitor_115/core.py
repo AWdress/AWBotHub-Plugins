@@ -19,11 +19,11 @@ from ._tmdb import TmdbApi, emby_has_tmdb_id, get_emby_tmdb_ids
 __plugin__ = {
     "name": "115频道监控",
     "id": "movie_monitor_115",
-    "version": "1.0.16",
+    "version": "2.0.5",
     "author": "AWdress",
     "description": "通用监控频道里的 115 分享，读取/识别 TMDB 后查 Emby 媒体库，缺失的转发给 CMS 入库机器人。可选电影/电视剧，默认全部。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/family_cloud_media.png",
-    "changelog": "v1.0.16 修复 Vue 配置与测试接口\n- 配置读取和保存迁移到新版平台 host 接口\n- 状态、日志、群组名称和连接测试改用 host.callApi\n- 保留旧配置的监控开关兼容性\n\nv1.0.14 修复识别与配置缺陷\n- 修复保存配置接口误用 await req.json() 导致配置无法保存\n- 修复 TMDB 搜索调用了不存在的 multi_search（改为 search_all）\n- 修复 Emby 查重缺少 media_type 参数导致去重失效、重复入库\n\nv1.0.13 更新插件 Logo\n- 增加与插件功能匹配的酷炫专属图标，并同步插件卡片与市场展示",
+    "changelog": "v2.0.5 优化消息监听预筛选\n- 先检查监控开关、群组和分享链接，再读取聊天信息\n- 保留隐藏链接识别及原有业务流程\n\nv1.0.16 修复 Vue 配置与测试接口\n- 配置读取和保存迁移到新版平台 host 接口\n- 状态、日志、群组名称和连接测试改用 host.callApi\n- 保留旧配置的监控开关兼容性\n\nv1.0.14 修复识别与配置缺陷\n- 修复保存配置接口误用 await req.json() 导致配置无法保存\n- 修复 TMDB 搜索调用了不存在的 multi_search（改为 search_all）\n- 修复 Emby 查重缺少 media_type 参数导致去重失效、重复入库\n\nv1.0.13 更新插件 Logo\n- 增加与插件功能匹配的酷炫专属图标，并同步插件卡片与市场展示",
     "scope": "user",
     "default_enabled": False,
     "render_mode": "vue",
@@ -412,16 +412,18 @@ async def setup(ctx):
     @ctx.on_message()
     async def monitor_channels(event):
         client, message = event.client, event.message
-        try:
-            message._v2_chat = await event.get_chat()
-        except Exception:
-            message._v2_chat = None
         cfg = _effective_cfg(ctx)
         if not cfg.get("shareswitch", False):
             return
         monitor_ids = _monitor_ids(cfg)
         if monitor_ids and event.chat_id not in monitor_ids:
             return
+        if not _extract_links(message):
+            return
+        try:
+            message._v2_chat = await event.get_chat()
+        except Exception:
+            message._v2_chat = None
         try:
             await _process(client, cfg, message, ctx)
         except Exception as e:  # noqa: BLE001

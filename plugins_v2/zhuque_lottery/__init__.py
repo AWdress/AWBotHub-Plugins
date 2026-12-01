@@ -9,13 +9,14 @@ except ImportError:
 
 __plugin__ = {'name': '朱雀',
  'id': 'zhuque_lottery',
- 'version': "2.0.9",
+ 'version': "2.0.10",
  'requirements': ['httpx>=0.27', 'numpy>=1.24', 'pandas>=2.0'],
  'author': 'AWdress',
  'scope': 'user',
  'description': '朱雀PT站自动化：个人查询、大劫反击、红包雨、大转盘、转账、鳄鱼丼投注、魔法卡定时、道具卡回收、倍投计算。自带 Vue 配置界面 + 战绩/记录管理。',
  'icon': 'https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/zhuque_lottery.png',
- 'changelog': "v2.0.9 平台扩展接口适配\n- 新增当前实例的只读仪表盘统计，不联网、不启动业务任务、不展示敏感内容\n- 新增独立业务功能页，保留原配置和业务操作，支持宿主主题及实例命名空间\n\n"
+ 'changelog': "v2.0.10 命令与监听前置查询优化\n- 个人查询、转盘、倍投和道具卡命令不再加载无用身份与回复链\n- 各站点监听先检查开关、群组和已知来源，合法候选保留身份与回复链核验\n\n"
+              "v2.0.9 平台扩展接口适配\n- 新增当前实例的只读仪表盘统计，不联网、不启动业务任务、不展示敏感内容\n- 新增独立业务功能页，保留原配置和业务操作，支持宿主主题及实例命名空间\n\n"
               'v2.0.8 iOS 风格配置页\n- 更新分组、控件与交互反馈，兼容平台透明主题与减少动态效果\n- 保留已有配置、默认值与业务接口\n\nv2.0.7 适配正式存储与调度接口\n- 运行数据改用平台异步 storage 接口，定时任务改用正式 schedule_interval\n- 原生富文本排行榜不再包含会被平台过滤的用户链接\n\n'
               'v2.0.6 补齐敏感字段显示按钮\n- Cookie 与 X-Csrf-Token 默认隐藏并提供独立眼睛按钮\n- X-Csrf-Token 补充敏感字段声明，点击显示时受控读取真实值\n\n'
               'v2.0.5 修复多行通知显示\n- 转账结果按状态、详情拆分为独立表格行\n- 避免完整正文挤入单个单元格导致裁切或显示不全\n\n'

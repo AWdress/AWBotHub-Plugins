@@ -20,13 +20,13 @@ from ._snatch import find_snatch_button, is_lucky_packet
 __plugin__ = {
     "name": "拼手气红包(HDSKY)",
     "id": "hdsky_redpacket",
-    "version": "1.0.6",
+    "version": "2.0.5",
     "author": "AWdress",
     "scope": "user",
     "default_enabled": False,
     "description": "监控天空(HDSKY)群拼手气红包，自动点击「抢红包」按钮。可选 /red 占位发言应对「限最近发言人」。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/family_redpacket.png",
-    "changelog": "v1.0.5 优化配置界面布局\n- 开关字段统一置顶，采用推荐的栅格布局\n- 参数字段添加 order 排序，提升扫描性\n- 符合 AWBotHub 插件开发规范\nv1.0.4 更新插件 Logo\n- 增加与插件功能匹配的酷炫专属图标，并同步插件卡片与市场展示",
+    "changelog": "v2.0.5 优化红包监听预筛选\n- 占位命令与红包消息先检查开关、群组、标记和按钮\n- 保留官方机器人核验、业务间隔与去重\n\nv1.0.5 优化配置界面布局\n- 开关字段统一置顶，采用推荐的栅格布局\n- 参数字段添加 order 排序，提升扫描性\n- 符合 AWBotHub 插件开发规范\nv1.0.4 更新插件 Logo\n- 增加与插件功能匹配的酷炫专属图标，并同步插件卡片与市场展示",
     "config_schema": {
         "resolved_chat_names": {
             "type": "info", "label": "已识别群组名称", "order": 9, "section": "参数配置",
@@ -124,13 +124,13 @@ async def setup(ctx):
     @ctx.on_message(pattern=r"^/red(@[\w]+)?(\s|$)")
     async def on_red_command(event):
         client, message = event.client, event.message
-        chat = await event.get_chat()
         cfg = ctx.config
         if not cfg.get("button_enabled", False) or not cfg.get("button_pre_send", False):
             return
         groups = parse_groups(cfg.get("button_groups", ""))
         if groups and event.chat_id not in groups:
             return
+        chat = await event.get_chat()
         try:
             pre = cfg.get("button_pre_send_text", ".") or "."
             m = await client.send_message(event.chat_id, pre)
@@ -147,10 +147,6 @@ async def setup(ctx):
         cfg = ctx.config
         if not cfg.get("button_enabled", False):
             return
-        fu = await event.get_sender()
-        chat = await event.get_chat()
-        if not (fu and getattr(fu, "bot", False) and fu.id == _HDSKY_BOT_ID):
-            return
         groups = parse_groups(cfg.get("button_groups", ""))
         if groups and event.chat_id not in groups:
             return
@@ -159,6 +155,13 @@ async def setup(ctx):
         pos = find_snatch_button(message)
         if not pos:
             return
+        sender_id = getattr(event, "sender_id", None)
+        if sender_id and sender_id != _HDSKY_BOT_ID:
+            return
+        fu = await event.get_sender()
+        if not (fu and getattr(fu, "bot", False) and fu.id == _HDSKY_BOT_ID):
+            return
+        chat = await event.get_chat()
         if not _click_once(client, message):
             return
 

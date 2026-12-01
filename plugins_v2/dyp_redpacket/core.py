@@ -36,13 +36,14 @@ from ._snatch import (
 __plugin__ = {
     "name": "癫影积分红包",
     "id": "dyp_redpacket",
-    "version": "2.0.6",
+    "version": "2.0.8",
     "author": "AWdress",
     "scope": "user",
     "default_enabled": False,
     "description": "监控癫影小助手发的混合积分红包并逐格抢取；支持点名本账号的限时算式报名验证。发包bot/群组内置写死。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/dyp_redpacket.jpg",
-    "changelog": "v1.2.2 优化配置界面布局\n- 开关字段统一置顶，采用推荐的栅格布局\n- 参数字段添加 order 排序，提升扫描性\n- 符合 AWBotHub 插件开发规范\nv1.2.1 更新插件 Logo\n- 使用癫影专属图片作为插件卡片与市场图标",
+    "changelog": "v2.0.8 减少无关命令前置查询\n- 先用原红包文案、目标配置与已知发送者筛选无关消息\n- 保留候选红包的身份核验、报名验证、去重与防洪流程\n\n"
+                 "v1.2.2 优化配置界面布局\n- 开关字段统一置顶，采用推荐的栅格布局\n- 参数字段添加 order 排序，提升扫描性\n- 符合 AWBotHub 插件开发规范\nv1.2.1 更新插件 Logo\n- 使用癫影专属图片作为插件卡片与市场图标",
     "config_schema": {
         "dyp_enabled": {
             "type": "boolean", "default": False, "label": "启用癫影积分红包",
@@ -201,8 +202,12 @@ async def setup(ctx):
             return
         caption = extract_text(message)
         challenge_candidate = "抽奖报名验证" in caption
-        fu = await event.get_sender()
-        sender_id = getattr(event, "sender_id", None) or getattr(fu, "id", None)
+        if not challenge_candidate and "红包" not in caption:
+            return
+        sender_id = getattr(event, "sender_id", None)
+        if not sender_id:
+            fu = await event.get_sender()
+            sender_id = getattr(fu, "id", None)
         if sender_id != _DYP_BOT_ID:
             if challenge_candidate:
                 ctx.log.warning(

@@ -43,14 +43,15 @@ from . import _ydx
 __plugin__ = {
     "name": "朱雀",
     "id": "zhuque_lottery",
-    "version": "2.0.9",
+    "version": "2.0.10",
     "author": "AWdress",
     "scope": "user",
     "default_enabled": False,
     "render_mode": "vue",
     "description": "朱雀PT站自动化：个人查询、大劫反击、红包雨、大转盘、转账、鳄鱼丼投注、魔法卡定时、道具卡回收、倍投计算。自带 Vue 配置界面 + 战绩/记录管理。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/zhuque_lottery.png",
-    "changelog": "v2.0.9 平台扩展接口适配\n- 新增当前实例的只读仪表盘统计，不联网、不启动业务任务、不展示敏感内容\n- 新增独立业务功能页，保留原配置和业务操作，支持宿主主题及实例命名空间\n\n"
+    "changelog": "v2.0.10 命令与监听前置查询优化\n- 个人查询、转盘、倍投和道具卡命令不再加载无用身份与回复链\n- 各站点监听先检查开关、群组和已知来源，合法候选保留身份与回复链核验\n\n"
+                 "v2.0.9 平台扩展接口适配\n- 新增当前实例的只读仪表盘统计，不联网、不启动业务任务、不展示敏感内容\n- 新增独立业务功能页，保留原配置和业务操作，支持宿主主题及实例命名空间\n\n"
               "v1.0.8 接入平台结构化通知表格\n- 灵石转账排行榜改用 ctx.notify_table()\n- Telegram Bot 与 Premium 账号显示原生边框斑马纹表格\n- 普通账号、企业微信和 Bark 由平台自动回退分组文本\n\nv1.0.7 修复抽奖次数校验\n- 修复转盘抽奖未校验次数为正整数，非法次数现在会提示并拦截\n\nv1.0.6 更新插件 Logo\n- 增加与插件功能匹配的酷炫专属图标，并同步插件卡片与市场展示",
 }
 
@@ -131,6 +132,14 @@ async def setup(ctx):
         return bool(r and getattr(r, "_v2_sender", None)
                     and getattr(r._v2_sender, "is_self", False))
 
+    def _incoming_candidate(event, feature, groups) -> bool:
+        # 开关、群组和已知发送者 ID 都是本地信息。缺失 ID 时仍走原身份查询，
+        # 命中 ID 时也仍需 _is_zhuque_bot 检查实际 bot 身份，不能仅凭 ID 放行业务。
+        if not ctx.config.get(feature, False) or event.chat_id not in groups:
+            return False
+        sender_id = getattr(event.message, "sender_id", None)
+        return sender_id is None or sender_id == _ZHUQUE_BOT_ID
+
     async def _prepare(event):
         message = event.message
         try:
@@ -164,7 +173,8 @@ async def setup(ctx):
     # ── 命令处理（getinfo / prizewheel / betbonus）──────────────────────────
     @ctx.on_message(incoming=False, outgoing=True)
     async def on_command(event):
-        client, message = event.client, await _prepare(event)
+        # 这些自己发出的命令及其业务实现不使用发送者/回复链，无需 _prepare。
+        client, message = event.client, event.message
         text = (message.text or "").strip()
         if not text or text[0] not in "/.":
             return
@@ -189,11 +199,9 @@ async def setup(ctx):
     # ── 大劫监听/反击 ──────────────────────────────────────────────────────
     @ctx.on_message(incoming=True)
     async def on_raiding(event):
+        if not _incoming_candidate(event, "enable_raiding", _RAID_GROUPS):
+            return
         client, message = event.client, await _prepare(event)
-        if not ctx.config.get("enable_raiding", False):
-            return
-        if event.chat_id not in _RAID_GROUPS:
-            return
         if not _is_zhuque_bot(message):
             return
         try:
@@ -204,11 +212,9 @@ async def setup(ctx):
     # ── 红包雨 ──────────────────────────────────────────────────────────────
     @ctx.on_message(incoming=True)
     async def on_redpocket(event):
+        if not _incoming_candidate(event, "enable_redpocket", _REDPOCKET_GROUPS):
+            return
         client, message = event.client, await _prepare(event)
-        if not ctx.config.get("enable_redpocket", False):
-            return
-        if event.chat_id not in _REDPOCKET_GROUPS:
-            return
         if not _is_zhuque_bot(message):
             return
         try:
@@ -219,11 +225,9 @@ async def setup(ctx):
     # ── 转账记录 ──────────────────────────────────────────────────────────
     @ctx.on_message(incoming=True)
     async def on_transform(event):
+        if not _incoming_candidate(event, "enable_transform", _TRANSFORM_GROUPS):
+            return
         client, message = event.client, await _prepare(event)
-        if not ctx.config.get("enable_transform", False):
-            return
-        if event.chat_id not in _TRANSFORM_GROUPS:
-            return
         if not _is_zhuque_bot(message):
             return
         try:
@@ -234,11 +238,9 @@ async def setup(ctx):
     # ── 鳄鱼丼 YDX ────────────────────────────────────────────────────────
     @ctx.on_message(incoming=True)
     async def on_ydx(event):
+        if not _incoming_candidate(event, "enable_ydx", _YDX_GROUPS):
+            return
         client, message = event.client, await _prepare(event)
-        if not ctx.config.get("enable_ydx", False):
-            return
-        if event.chat_id not in _YDX_GROUPS:
-            return
         if not _is_zhuque_bot(message):
             return
         try:
