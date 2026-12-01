@@ -1,6 +1,7 @@
 """AWBotHub 原生消息转发助手。"""
 from __future__ import annotations
 import asyncio
+from collections import OrderedDict
 import re
 import time
 
@@ -386,6 +387,134 @@ async def _repeat_forward(client,chat_id,source,topic_id=None):
     """原样转发回复消息，并保持论坛话题位置。"""
     return await _native_forward(client,chat_id,[source],top_msg_id=topic_id)
 
+
+class _RepeatSource:
+    """服务端转发所需的最小引用；不保留消息正文、媒体或发送者。"""
+    __slots__ = ("id", "chat_id", "_input_chat", "reply_to")
+
+    def __init__(self, message_id, chat_id, input_chat, reply_to=None):
+        self.id = message_id
+        self.chat_id = chat_id
+        self._input_chat = input_chat
+        self.reply_to = reply_to
+
+
+def _positive_message_id(value):
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
+def _local_repeat_peer(event, message=None):
+    """只读 Telethon 已有 InputPeer；绝不调用异步实体/对话查询。"""
+    from telethon import utils
+    from telethon.tl.types import InputPeerChannel, InputPeerChat, InputPeerUser
+
+    chat_id = getattr(event, "chat_id", None)
+    if not isinstance(chat_id, int) or isinstance(chat_id, bool) or not chat_id:
+        return None
+    for owner in (message, event):
+        if owner is None:
+            continue
+        peer = getattr(owner, "input_chat", None) or getattr(owner, "_input_chat", None)
+        if isinstance(peer, (InputPeerChannel, InputPeerChat, InputPeerUser)):
+            if utils.get_peer_id(peer) == chat_id:
+                return peer
+    return None
+
+
+class _RepeatSourceCache:
+    """当前插件实例的有界短期引用缓存，按客户端身份和会话隔离。"""
+
+    def __init__(self, max_size=512, ttl=300, clock=time.monotonic):
+        self.max_size = max(1, int(max_size))
+        self.ttl = max(0, float(ttl))
+        self.clock = clock
+        self._items = OrderedDict()
+
+    def clear(self):
+        self._items.clear()
+
+    @staticmethod
+    def _key(event, message_id):
+        client = getattr(event, "client", None)
+        chat_id = getattr(event, "chat_id", None)
+        if client is None or not _positive_message_id(message_id):
+            return None
+        if not isinstance(chat_id, int) or isinstance(chat_id, bool) or not chat_id:
+            return None
+        return (id(client), chat_id, message_id)
+
+    def forget(self, event, message_id):
+        self._items.pop(self._key(event, message_id), None)
+
+    def remember(self, event, message=None):
+        from telethon import utils
+        from telethon.tl.types import MessageReplyHeader
+
+        message = message if message is not None else getattr(event, "message", None)
+        key = self._key(event, getattr(message, "id", None))
+        if key is None:
+            return
+        # 编辑替换旧快照；不能验证的新版本也不能继续沿用旧话题。
+        self._items.pop(key, None)
+        if getattr(message, "action", None) is not None:
+            return
+        source_chat = getattr(message, "chat_id", None)
+        if source_chat is None:
+            peer = getattr(message, "peer_id", None)
+            if peer is None:
+                return
+            try:
+                source_chat = utils.get_peer_id(peer)
+            except (TypeError, ValueError):
+                return
+        if source_chat != key[1]:
+            return
+        input_chat = _local_repeat_peer(event, message)
+        if input_chat is None:
+            return
+        header = getattr(message, "reply_to", None)
+        if header is not None and not isinstance(header, MessageReplyHeader):
+            return
+        # 仅复制决定原有 _repeat_topic 结果的元数据，不缓存引用正文。
+        topic = None if header is None else MessageReplyHeader(
+            reply_to_msg_id=header.reply_to_msg_id,
+            reply_to_top_id=header.reply_to_top_id,
+            forum_topic=header.forum_topic,
+        )
+        source = _RepeatSource(key[2], key[1], input_chat, topic)
+        self._items[key] = (event.client, self.clock(), source)
+        if len(self._items) > self.max_size:
+            self._items.popitem(last=False)
+
+    def resolve(self, event):
+        from telethon.tl.types import MessageReplyHeader
+
+        header = getattr(getattr(event, "message", None), "reply_to", None)
+        if not isinstance(header, MessageReplyHeader):
+            return None
+        if (getattr(header, "reply_to_peer_id", None) is not None
+                or getattr(header, "reply_to_scheduled", False)
+                or getattr(header, "reply_to_ephemeral", False)):
+            return None
+        key = self._key(event, header.reply_to_msg_id)
+        if key is None:
+            return None
+        entry = self._items.get(key)
+        if entry is not None:
+            client, saved_at, source = entry
+            if client is event.client and self.clock() - saved_at < self.ttl:
+                self._items.move_to_end(key)
+                return source
+            self._items.pop(key, None)
+        # 命令已有显式话题时，原逻辑始终优先采用它，无需再读取原消息
+        # 补充话题；普通 Channel 回复则必须命中上述快照或回查原消息。
+        if _repeat_topic(event, None):
+            input_chat = _local_repeat_peer(event)
+            if input_chat is not None:
+                return _RepeatSource(key[2], key[1], input_chat)
+        return None
+
+
 def _migrate_zf_config(ctx):
     """一次性吸收旧 zf 配置，并从恢复列表停用旧插件避免重复复读。"""
     settings=getattr(ctx,"settings",None)
@@ -495,6 +624,8 @@ async def setup(ctx):
     _migrate_zf_config(ctx)
     _normalize_repeat_mode(ctx)
     seen={};names={}
+    repeat_sources = _RepeatSourceCache()
+    ctx.add_cleanup(repeat_sources.clear)
     data_dir=getattr(ctx,"data_dir",None)
     ledger_path=Path(data_dir)/"forward_deliveries.sqlite3" if data_dir is not None else None
     sent = _DeliveryHistory((str(x) for x in (await ctx.storage.get("backfill_sent", []) or [])),ledger_path=ledger_path)
@@ -600,6 +731,7 @@ async def setup(ctx):
         # 平台分发前的排队时间。首条成功后即停止计时，不计后续复读间隔。
         started=time.perf_counter()
         lookup_seconds=delivery_seconds=wait_seconds=0.0
+        lookup_method="查询"
         reported=False
         def report(outcome):
             nonlocal reported
@@ -608,14 +740,21 @@ async def setup(ctx):
             try:
                 ctx.log.info(
                     "[Telegram 助手][命令耗时] 复读 插件内至首条结果=%.0fms，"
-                    "读取原消息=%.0fms，转发/复制流程=%.0fms，"
+                    f"读取原消息=%.0fms（{lookup_method}），转发/复制流程=%.0fms，"
                     "重试间隔=%.0fms，结果=%s（不含进入插件前等待）",
                     (time.perf_counter()-started)*1000,lookup_seconds*1000,
                     delivery_seconds*1000,wait_seconds*1000,outcome,
                 )
             except Exception:pass  # 诊断日志不能改变发送、失败与取消行为。
         try:
-            source=await event.get_reply_message()
+            source=repeat_sources.resolve(event)
+            source_is_reference=source is not None
+            if source_is_reference:
+                lookup_method="本地引用"
+            else:
+                source=await event.get_reply_message()
+                if source is not None:
+                    repeat_sources.remember(event, source)
         except BaseException:
             lookup_seconds=time.perf_counter()-started
             report("读取中断")
@@ -652,6 +791,30 @@ async def setup(ctx):
                 raise
             except Exception as error:
                 delivery_seconds+=time.perf_counter()-send_started
+                # 缓存命中后原消息可能被删除。只有 Telegram 明确拒绝
+                # 消息 ID 才回查以恢复原有缺失提示；绝不对超时、空回执
+                # 或断线自动重发，避免已投递却重复复制。
+                from telethon.errors import MessageIdInvalidError
+                if source_is_reference and isinstance(error, MessageIdInvalidError):
+                    repeat_sources.forget(event, source.id)
+                if (source_is_reference and index==0 and completed==0
+                        and isinstance(error, MessageIdInvalidError)):
+                    lookup_started=time.perf_counter()
+                    try:
+                        current=await event.get_reply_message()
+                    except BaseException:
+                        lookup_seconds+=time.perf_counter()-lookup_started
+                        report("读取中断")
+                        raise
+                    lookup_seconds+=time.perf_counter()-lookup_started
+                    source_is_reference=False
+                    if current is None:
+                        report("原消息已删除")
+                        await event.edit("请先回复一条要转发或复制的消息")
+                        return
+                    source=current
+                    repeat_sources.remember(event, source)
+                    topic=_repeat_topic(event,source)
                 action="复制" if mode=="copy" else "转发"
                 ctx.log.warning("[消息转发助手] 第 %d/%d 次%s失败: %r",index+1,times,action,error)
             else:
@@ -662,6 +825,18 @@ async def setup(ctx):
         try:await event.delete()
         except Exception:pass
         ctx.log.info("[消息转发助手] 回复复读完成：%s/%s，模式=%s，会话=%s",completed,times,mode,event.chat_id)
+
+    # 高频旁路仅做有界内存快照，不联网、不读写 Storage、不执行转发。
+    # 业务处理器仍走原有调度，且不改变其他插件的事件传播。
+    @ctx.on_message(incoming=True,outgoing=True,interactive=True)
+    async def observe_repeat_source(event):
+        if ctx.config.get("repeat_enabled",True):
+            repeat_sources.remember(event)
+
+    @ctx.on_edited_message(interactive=True)
+    async def observe_repeat_source_edit(event):
+        if ctx.config.get("repeat_enabled",True):
+            repeat_sources.remember(event)
 
     @ctx.action("backfill")
     async def action_backfill():
