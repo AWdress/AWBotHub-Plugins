@@ -5,7 +5,7 @@ from .core import setup as _core_setup, teardown as _core_teardown
 
 __plugin__ = {'name': 'PT站自动签到',
  'id': 'pt_multi_checkin',
- 'version': '2.8.1',
+ 'version': '2.8.2',
  'author': 'AWdress',
  'description': '多 PT 站自动签到中心，统一使用平台 Cookie 与 CloakBrowser，提供 Vue 管理界面。',
  'icon': 'https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/pt_checkin_v2.svg',
@@ -294,6 +294,15 @@ __plugin__ = {'name': 'PT站自动签到',
  'plugin_api_version': 2}
 
 __plugin__["changelog"] = "v2.8.1 适配仪表盘与独立功能页\n- 新增签到中心和只读结果卡片；独立页按任务、结果和日志分组，保留原配置入口\n\n" + __plugin__["changelog"]
+
+__plugin__["changelog"] = (
+    "v2.8.2 恢复猪猪 Cloudflare 验证流程\n"
+    "- 撤回阿里云拼图适配，恢复 Cloudflare 原生控件检测与结果等待\n"
+    "- 验证窗口加载中不再被旧互锁永久停用，保留居中弹窗与隐藏节点判断\n"
+    "- 保留账号密码登录、规则阅读确认、断线请求保护和可配置失败补签\n"
+    "- 不识图解题或代点验证；官网要求人工交互时提示处理，验证未完成不记为成功\n\n"
+    + __plugin__["changelog"]
+)
 
 async def setup(ctx):
     await _core_setup(ctx)

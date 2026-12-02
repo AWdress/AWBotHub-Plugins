@@ -9,7 +9,6 @@ import importlib
 import importlib.metadata
 from io import BytesIO
 import json
-import math
 import os
 from pathlib import Path
 import re
@@ -165,7 +164,7 @@ _CHANGELOG_V2_0_12 = (
 __plugin__ = {
     "name": "PT站自动签到",
     "id": "pt_multi_checkin",
-    "version": "2.8.1",
+    "version": "2.8.2",
     "author": "AWdress",
     "description": "多 PT 站自动签到中心，统一使用平台 Cookie 与 CloakBrowser，提供 Vue 管理界面。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/pt_checkin_v2.svg",
@@ -3043,472 +3042,13 @@ def _piggo_captcha_widget(page):
     """只取原生验证窗口内唯一可见的控件，跳过遗留的隐藏节点。"""
     candidates = page.locator(
         '.site-cap-root .ts-box, '
-        '.site-cap[role="dialog"][aria-label="人机验证"] .ts-box, '
-        '.site-cap-root .ali-box, '
-        '.site-cap[role="dialog"][aria-label="人机验证"] .ali-box'
+        '.site-cap[role="dialog"][aria-label="人机验证"] .ts-box'
     )
     visible = [candidates.nth(index) for index in range(candidates.count())
                if candidates.nth(index).is_visible()]
     return visible[0] if len(visible) == 1 else None
 
 
-def _piggo_captcha_kind(widget) -> str:
-    """只按当前原生控件分类，不将阿里云验证交给 Cloudflare 点击逻辑。"""
-    try:
-        value = widget.get_attribute("class")
-        classes = set(value.split() if isinstance(value, str) else value or ())
-        turnstile, aliyun = "ts-box" in classes, "ali-box" in classes
-        if turnstile != aliyun:
-            return "turnstile" if turnstile else "aliyun"
-    except Exception:
-        pass
-    return ""
-
-
-def _piggo_puzzle_offset(image: bytes, piece_css_width: float, board_css_width: float) -> float | None:
-    """只用当前可见截图匹配唯一拼图缺口，返回 CSS 位移；不明确时不猜测。"""
-    from io import BytesIO
-
-    try:
-        from PIL import Image, ImageFilter
-
-        if not isinstance(image, bytes) or not 0 < len(image) <= 8_000_000:
-            return None
-        if not all(math.isfinite(v) and v > 0 for v in (piece_css_width, board_css_width)):
-            return None
-        ratio = piece_css_width / board_css_width
-        if not 0.14 <= ratio <= 0.20:
-            return None
-        with Image.open(BytesIO(image)) as opened:
-            width, height = opened.size
-            if not 200 <= width <= 4096 or not 100 <= height <= 3000:
-                return None
-            if not 1.45 <= width / height <= 1.55:
-                return None
-            # 统一截图像素，返回前换算 CSS 位移，兼容 DPR 与页面缩放。
-            board = opened.convert("RGB").resize((300, 200), Image.Resampling.LANCZOS)
-        piece_width = round(300 * ratio)
-        pixels = board.load()
-
-        # 只支持已观察到的蓝灰源轮廓与白色缺口；样式变化时保守退出。
-        pending = set()
-        for y in range(200):
-            for x in range(piece_width):
-                r, g, b = pixels[x, y]
-                if 75 <= r <= 150 and 5 <= g - r <= 25 and 5 <= b - g <= 25:
-                    pending.add((x, y))
-        outlines = []
-        while pending:
-            stack = [pending.pop()]
-            component = []
-            while stack:
-                x, y = stack.pop()
-                component.append((x, y))
-                for neighbour in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
-                    if neighbour in pending:
-                        pending.remove(neighbour)
-                        stack.append(neighbour)
-            if not 0.10 * piece_width**2 <= len(component) <= 0.30 * piece_width**2:
-                continue
-            xs = [p[0] for p in component]
-            ys = [p[1] for p in component]
-            if not (min(xs) <= 4 and max(xs) >= piece_width - 5):
-                continue
-            if not 0.78 * piece_width <= max(ys) - min(ys) <= 1.10 * piece_width:
-                continue
-            if not 8 <= min(ys) < max(ys) <= 191:
-                continue
-            outlines.append(component)
-        if len(outlines) != 1:
-            return None
-
-        rows = {}
-        for x, y in outlines[0]:
-            rows.setdefault(y, []).append(x)
-        if max(rows) - min(rows) + 1 != len(rows):
-            return None
-        spans = [max(xs) - min(xs) for xs in rows.values()]
-        if max(spans) - min(spans) < 15:
-            return None  # 矩形和直线不是拼图轮廓。
-        silhouette = Image.new("L", (300, 200))
-        mask = silhouette.load()
-        for y, xs in rows.items():
-            for x in range(min(xs), max(xs) + 1):
-                mask[x, y] = 255
-        silhouette = silhouette.filter(ImageFilter.MinFilter(3))
-        mask = silhouette.load()
-
-        def inside(x, y):
-            return 0 <= x < 300 and 0 <= y < 200 and mask[x, y] != 0
-
-        pairs, interior = [], []
-        for y in range(min(rows), max(rows) + 1):
-            for x in range(piece_width):
-                if not inside(x, y):
-                    continue
-                if x % 3 == 0 and y % 3 == 0:
-                    interior.append((x, y))
-                for ax, ay in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                    if not inside(x + ax, y + ay) and inside(x - ax, y - ay):
-                        pairs.append((x - ax, y - ay, x + ax, y + ay, ax, ay))
-        if len(pairs) < 125 or len(interior) < 70:
-            return None
-        luminance = board.convert("L").load()
-        first = piece_width + 6
-        last = 298 - max(max(p[0], p[2]) for p in pairs)
-        scores = []
-        for shift in range(first, last + 1):
-            values = [
-                max(-160, min(160, luminance[ix + shift, iy] - luminance[ox + shift, oy]))
-                for ix, iy, ox, oy, _ax, _ay in pairs
-            ]
-            scores.append((sum(values) / len(values), shift))
-        if not scores:
-            return None
-        best_score, best_shift = max(scores)
-        others = [score for score, shift in scores if abs(shift - best_shift) > 8]
-        if not others:
-            return None
-        second_score = max(others)
-        if best_score < 55 or best_score - second_score < 25 or best_score < 1.8 * max(1, second_score):
-            return None
-        near_peak = [shift for score, shift in scores if score >= best_score * 0.85]
-        if max(near_peak) - min(near_peak) > 4:
-            return None  # 宽峰或多峰不能确定释放位置。
-        if sum(luminance[x + best_shift, y] >= 145 for x, y in interior) < 0.78 * len(interior):
-            return None
-        strong_axes = 0
-        for axis in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            values = [
-                luminance[ix + best_shift, iy] - luminance[ox + best_shift, oy]
-                for ix, iy, ox, oy, ax, ay in pairs if (ax, ay) == axis
-            ]
-            if len(values) < 15 or sum(values) / len(values) < 5:
-                return None
-            strong_axes += sum(values) / len(values) >= 20
-        if strong_axes < 3:
-            return None
-        lookup = {shift: score for score, shift in scores}
-        refined = float(best_shift)
-        if best_shift - 1 in lookup and best_shift + 1 in lookup:
-            left, center, right = lookup[best_shift - 1], best_score, lookup[best_shift + 1]
-            curve = left - 2 * center + right
-            if curve < -0.001:
-                refined += max(-0.5, min(0.5, 0.5 * (left - right) / curve))
-        return round(refined * board_css_width / 300, 3)
-    except (ImportError, OSError, ValueError, TypeError, OverflowError, ZeroDivisionError):
-        return None
-
-
-def _piggo_puzzle_identity(page):
-    """只读取当前可见题图的来源，防止刷新后使用旧题的位移。"""
-    background = page.locator('#aliyunCaptcha-img')
-    piece = page.locator('#aliyunCaptcha-puzzle')
-    if background.count() != 1 or piece.count() != 1 or not background.is_visible() or not piece.is_visible():
-        return None
-    return (background.get_attribute('src', timeout=250), piece.get_attribute('src', timeout=250))
-
-
-def _piggo_puzzle_box_valid(box):
-    return isinstance(box, dict) and all(isinstance(box.get(key), (int, float))
-        and not isinstance(box[key], bool) and math.isfinite(box[key]) for key in ('x', 'y', 'width', 'height')) \
-        and box['width'] > 0 and box['height'] > 0
-
-
-def _piggo_aliyun_current(page):
-    _piggo_calendar_guard(page)
-    if (urlparse(page.url).path or '/').rstrip('/').lower() != '/calendar':
-        return False
-    kind = _piggo_captcha_kind(_piggo_captcha_widget(page))
-    _piggo_calendar_guard(page)
-    return kind == 'aliyun' and (urlparse(page.url).path or '/').rstrip('/').lower() == '/calendar'
-
-
-def _piggo_drag_puzzle(page, guard, *, identity, initial_box, thumb_box, delta, deadline, board_box=None):
-    """对当前题图执行一次按住、连续移动、松开；不调用验证接口。"""
-    if not _piggo_puzzle_box_valid(initial_box) or not _piggo_puzzle_box_valid(thumb_box) \
-            or not isinstance(delta, (int, float)) or isinstance(delta, bool) or not math.isfinite(delta) \
-            or not 1 <= delta <= 300 or not isinstance(deadline, (int, float)) or not math.isfinite(deadline):
-        return False
-    guard()
-    if not _piggo_aliyun_current(page):
-        return False
-    piece = page.locator('#aliyunCaptcha-puzzle')
-    x1 = thumb_box['x'] + thumb_box['width'] / 2
-    y1 = thumb_box['y'] + thumb_box['height'] / 2
-    viewport = page.evaluate('({width:innerWidth,height:innerHeight})')
-    if not isinstance(viewport, dict) or not all(isinstance(viewport.get(key), (int, float))
-            and not isinstance(viewport[key], bool) and math.isfinite(viewport[key]) and viewport[key] > 0
-            for key in ('width', 'height')) or not (0 <= x1 < viewport['width'] and 0 <= y1 < viewport['height']):
-        return False
-    guard()
-    current_thumb = page.locator('#aliyunCaptcha-sliding-slider').bounding_box(timeout=250)
-    if not _piggo_puzzle_box_valid(current_thumb) or any(abs(current_thumb[key] - thumb_box[key]) > 1 for key in ('x', 'y', 'width', 'height')):
-        return False
-    if time.monotonic() + 3 >= deadline or _piggo_puzzle_identity(page) != identity:
-        return False
-    # CloakBrowser 会在实例上再次包装 move；每个插值点不能再展开成
-    # 一条独立的长轨迹。这里使用同一公开 Mouse.move 方法的类绑定。
-    mouse_move = type(page.mouse).move.__get__(page.mouse, type(page.mouse))
-    mouse_move(x1, y1)
-    target_x = initial_box['x'] + delta
-    pointer_x, gain, settled = x1, 1.0, 0
-    move_deadline = min(time.monotonic() + 4, deadline)
-    try:
-        guard()
-        if not _piggo_aliyun_current(page) or _piggo_puzzle_identity(page) != identity:
-            return False
-        guard()
-        if time.monotonic() + 2 >= move_deadline:
-            return False
-        page.mouse.down()
-        page.wait_for_timeout(120)
-        for _ in range(65):
-            guard()
-            if time.monotonic() >= move_deadline or not _piggo_captcha_visible(page) \
-                    or not _piggo_aliyun_current(page) or _piggo_puzzle_identity(page) != identity:
-                return False
-            if board_box is not None:
-                current_board = page.locator('#aliyunCaptcha-img-box').bounding_box(timeout=250)
-                if not _piggo_puzzle_box_valid(current_board) or any(abs(current_board[key]-board_box[key]) > 1 for key in ('x', 'y', 'width', 'height')):
-                    return False
-            box = piece.bounding_box(timeout=250)
-            if not _piggo_puzzle_box_valid(box):
-                return False
-            # DOM 查询会分发换题、跳转与配置事件，移动前再次核对。
-            if not _piggo_aliyun_current(page) or _piggo_puzzle_identity(page) != identity:
-                return False
-            guard()
-            if time.monotonic() >= move_deadline:
-                return False
-            error = target_x - box['x']
-            if abs(error) <= 0.75:
-                settled += 1
-                if settled >= 2:
-                    page.wait_for_timeout(150)
-                    if not _piggo_aliyun_current(page) or _piggo_puzzle_identity(page) != identity:
-                        return False
-                    guard()
-                    if time.monotonic() >= move_deadline:
-                        return False
-                    return True
-                page.wait_for_timeout(65)
-                continue
-            settled = 0
-            distance = max(-16.0, min(16.0, error / gain))
-            next_x = pointer_x + distance
-            if not 0 <= next_x < viewport['width'] or time.monotonic() >= move_deadline:
-                return False
-            mouse_move(next_x, y1)
-            page.wait_for_timeout(40)
-            current = piece.bounding_box(timeout=250)
-            if not _piggo_puzzle_box_valid(current):
-                return False
-            observed_gain = (current['x'] - box['x']) / distance
-            if 0.2 <= observed_gain <= 3:
-                gain = observed_gain
-            pointer_x = next_x
-        return False
-    finally:
-        page.mouse.up()
-
-
-def _piggo_aliyun_step(page, ctx, guard, state, *, deadline):
-    """处理已打开的唯一阿里云窗口；本轮最多三次，不追加签到。"""
-    if state.get('attempts', 0) >= 3 or time.monotonic() + 3 >= deadline:
-        return False
-    guard()
-    if not _piggo_aliyun_current(page):
-        return False
-    start = page.get_by_text('点击开始验证', exact=True)
-    if not state.get('started') and start.count() == 1 and start.is_visible():
-        state['started'] = True  # 点击异常也不重复触发同一验证。
-        start.click(timeout=1000)
-        return True
-    identity = _piggo_puzzle_identity(page)
-    if not identity or not all(identity) or identity == state.get('image'):
-        return False
-    board = page.locator('#aliyunCaptcha-img-box')
-    thumb = page.locator('#aliyunCaptcha-sliding-slider')
-    piece = page.locator('#aliyunCaptcha-puzzle')
-    if board.count() != 1 or thumb.count() != 1 or not board.is_visible() or not thumb.is_visible():
-        return False
-    # src 先于图片解码/淡入完成，不能把空白截图永久记为已处理的题目。
-    if page.evaluate("""() => {
-        const ids = ['aliyunCaptcha-img', 'aliyunCaptcha-puzzle'];
-        return ids.every(id => {
-            const images = document.querySelectorAll('#' + id);
-            if (images.length !== 1) return false;
-            const img = images[0];
-            if (!img.complete || img.naturalWidth <= 0 || img.naturalHeight <= 0) return false;
-            for (let node = img; node; node = node.parentElement) {
-                const style = getComputedStyle(node);
-                if (style.display === 'none' || style.visibility !== 'visible' || Number(style.opacity) < 0.99) return false;
-                if (node.classList.contains('ali-box')) return true;
-            }
-            return false;
-        });
-    }""") is not True:
-        return False
-    board_box = board.bounding_box(timeout=250)
-    thumb_box = thumb.bounding_box(timeout=250)
-    piece_box = piece.bounding_box(timeout=250)
-    if not all(_piggo_puzzle_box_valid(box) for box in (board_box, thumb_box, piece_box)) \
-            or abs(thumb_box['x'] - board_box['x']) > 2 \
-            or abs(piece_box['x'] - board_box['x']) > 2:
-        return False  # 等待官网将上一题的滑块复位。
-    image = board.screenshot(timeout=500)
-    if _piggo_puzzle_identity(page) != identity:
-        return False
-    latest_board = board.bounding_box(timeout=250)
-    if not _piggo_puzzle_box_valid(latest_board) or any(abs(latest_board[key]-board_box[key]) > 1 for key in ('x', 'y', 'width', 'height')):
-        return False
-    state['image'] = identity  # 同一题只识别、拖动一次，刷新后才有新机会。
-    delta = _piggo_puzzle_offset(image, piece_box['width'], board_box['width'])
-    if delta is None or time.monotonic() + 3 >= deadline:
-        _runtime_log(ctx, '阿里云题图不明确或剩余时间不足，未猜测拖动，等待官网结果', level='warning', site='猪猪')
-        return False
-    guard()
-    if _piggo_puzzle_identity(page) != identity:
-        return False
-    state['attempts'] = state.get('attempts', 0) + 1
-    _runtime_log(ctx, f"阿里云验证：第 {state['attempts']}/3 次拖动，失败换题后重新识别", site='猪猪')
-    return _piggo_drag_puzzle(page, guard, identity=identity, initial_box=piece_box,
-                              thumb_box=thumb_box, delta=delta, deadline=deadline, board_box=board_box)
-
-
-def _piggo_frame_in_widget(frame, widget) -> bool:
-    """官方 iframe 必须属于当前可见控件；只读 DOM，兼容 shadow host。"""
-    element = None
-    try:
-        element = frame.frame_element()
-        if not element.is_visible():
-            return False
-        return widget.evaluate("""(widget, frame) => {
-            for (let node = frame; node; node = node.parentElement || node.getRootNode()?.host) {
-                if (node === widget) return true;
-            }
-            return false;
-        }""", element) is True
-    except Exception:
-        return False
-    finally:
-        if element is not None:
-            try:
-                element.dispose()
-            except Exception:
-                pass
-
-
-def _piggo_turnstile_checkbox_point(image: bytes, width: float, height: float) -> tuple[float, float] | None:
-    """只定位已显示的空复选框；加载动画、勾选状态或不明图像不执行点击。"""
-    try:
-        from io import BytesIO
-        from math import isfinite
-        from PIL import Image
-
-        if not isinstance(image, bytes) or not image or len(image) > 2_000_000:
-            return None
-        if isinstance(width, bool) or isinstance(height, bool):
-            return None
-        width, height = float(width), float(height)
-        if not (isfinite(width) and isfinite(height)):
-            return None
-        if not (250 <= width <= 400 and 50 <= height <= 120):
-            return None
-        with Image.open(BytesIO(image)) as source:
-            pixel_width, pixel_height = source.size
-            if (
-                source.format != "PNG"
-                or pixel_width * pixel_height > 4_000_000
-                or max(pixel_width, pixel_height) > 4096
-            ):
-                return None
-            scale_x, scale_y = pixel_width / width, pixel_height / height
-            if not (0.75 <= scale_x <= 4.1 and 0.75 <= scale_y <= 4.1):
-                return None
-            if abs(scale_x - scale_y) > max(scale_x, scale_y) * 0.05:
-                return None
-            source.load()
-            if "A" in source.getbands() and source.getchannel("A").getextrema()[0] < 250:
-                return None
-            # 在 CSS 像素中判断，避免高 DPI 截图把边框或旋转点误作不同尺寸。
-            css_width, css_height = round(width), round(height)
-            normalized = source.convert("RGB").resize(
-                (css_width, css_height), Image.Resampling.BOX
-            )
-        pixels = normalized.load()
-        tones = {}
-        for y in range(css_height):
-            for x in range(min(68, css_width)):
-                r, g, b = pixels[x, y]
-                tones[x, y] = ((r + g + b) / 3, max(r, g, b) - min(r, g, b))
-
-        def outlined(points, inner_tone, polarity):
-            return sum(
-                tones[p][1] <= 24
-                and polarity * (tones[p][0] - inner_tone) >= 40
-                for p in points
-            ) >= len(points) * 0.9
-
-        background_tone = sorted(
-            tones[p][0] for p in ((4, 4), (60, 4), (4, css_height - 5), (60, css_height - 5))
-        )[2]
-        possible_boxes = set()
-        for row in range(7, css_height - 7):
-            column = 4
-            while column < 63:
-                start = column
-                while (column < 63 and tones[column, row][1] <= 24
-                       and abs(tones[column, row][0] - background_tone) >= 40):
-                    column += 1
-                length = column - start
-                # 只有真正连续的方框横边才进入完整检查；旋转点通常只有2~3像素。
-                if 12 <= length <= 28:
-                    for size in range(max(18, length - 2), 27):
-                        left = round((start + column - size) / 2)
-                        for x in range(left - 1, left + 2):
-                            for y in range(row - 2, row + 1):
-                                if 4 <= x <= 36 and 7 <= y < css_height - size - 6:
-                                    possible_boxes.add((size, x, y))
-                column += 1
-
-        candidates = []
-        for size, x, y in possible_boxes:
-            center_tone, center_chroma = tones[x + size // 2, y + size // 2]
-            if center_chroma > 16:
-                continue
-            # 四条边必须都连续可见；排除圆形 spinner 和稀疏旋转点。
-            for polarity in (-1, 1):
-                top = any(outlined([(xx, yy) for xx in range(x + 3, x + size - 3)], center_tone, polarity)
-                          for yy in range(y, y + 3))
-                if not top:
-                    continue
-                bottom = any(outlined([(xx, yy) for xx in range(x + 3, x + size - 3)], center_tone, polarity)
-                             for yy in range(y + size - 3, y + size))
-                left = any(outlined([(xx, yy) for yy in range(y + 3, y + size - 3)], center_tone, polarity)
-                           for xx in range(x, x + 3))
-                right = any(outlined([(xx, yy) for yy in range(y + 3, y + size - 3)], center_tone, polarity)
-                            for xx in range(x + size - 3, x + size))
-                if not (bottom and left and right):
-                    continue
-                # 空框内部应完全均匀。任何勾、点、色块或动画都保守等待。
-                inner = [tones[xx, yy] for yy in range(y + 3, y + size - 3)
-                         for xx in range(x + 3, x + size - 3)]
-                if any(chroma > 16 or abs(tone - center_tone) > 18 for tone, chroma in inner):
-                    continue
-                candidates.append((x + size / 2, y + size / 2))
-                break
-        if not candidates:
-            return None
-        point_x = sum(point[0] for point in candidates) / len(candidates)
-        point_y = sum(point[1] for point in candidates) / len(candidates)
-        # 不明确存在多个不同的方框时，不猜测应点击哪个目标。
-        if any(abs(x - point_x) > 2 or abs(y - point_y) > 2 for x, y in candidates):
-            return None
-        return point_x * width / css_width, point_y * height / css_height
-    except Exception:
-        return None
 
 
 def _piggo_wait_calendar_ready(page, guard, ctx=None, *, deadline=None, still_eligible=None):
@@ -3636,7 +3176,6 @@ def _piggo_calendar_checkin(page, ctx=None, *, expected_session=None, realtime=N
     needs_captcha = False
     failure_hint = ""
     attendance_requests = 0
-    attendance_started_at = None
     rejected_request = None
     retry_not_before = 0.0
     retry_attempted = False
@@ -3662,7 +3201,6 @@ def _piggo_calendar_checkin(page, ctx=None, *, expected_session=None, realtime=N
         nonlocal sent, request_pending, latest_request
         nonlocal needs_captcha, failure_hint
         nonlocal attendance_requests, rejected_request
-        nonlocal attendance_started_at
         nonlocal captcha_failure_request, finished_captcha_failure
         nonlocal captcha_failure_activity
         try:
@@ -3671,8 +3209,6 @@ def _piggo_calendar_checkin(page, ctx=None, *, expected_session=None, realtime=N
                 request_pending = True
                 latest_request = request
                 attendance_requests += 1
-                if attendance_started_at is None:
-                    attendance_started_at = time.monotonic()
                 rejected_request = None
                 needs_captcha = False
                 failure_hint = ""
@@ -3800,15 +3336,9 @@ def _piggo_calendar_checkin(page, ctx=None, *, expected_session=None, realtime=N
             _runtime_log(ctx, f"当天签到按钮点击异常（{type(exc).__name__}），仅回查签到结果，不重复提交", level="warning", site="猪猪")
         captcha_opened = False
         captcha_was_visible = False
-        captcha_native_until = 0.0
         recovery_quiet_since = None
         recovery_revision = None
-        captcha_click_attempted = False
-        aliyun_seen = False
-        aliyun_state = {}
-        aliyun_error_logged = False
-        legacy_turnstile_disabled = False
-        next_captcha_probe = 0.0
+        turnstile_observed = False
         deadline = time.monotonic() + 120
         for tick in range(240):
             guard()
@@ -3819,34 +3349,18 @@ def _piggo_calendar_checkin(page, ctx=None, *, expected_session=None, realtime=N
             visible_now = captcha_visible()
             if not captcha_was_visible and visible_now:
                 captcha_opened = True
-                # 官网可自行验证、刷新配置并重放请求。先完整保留 30 秒
-                # 原生处理窗口，避免其自动验证尚在进行时抢先操作复选框。
-                captcha_native_until = time.monotonic() + 30
+                # 官网自行验证、刷新配置并重放请求；验证尚未完成时不
+                # 刷新页面或叠加签到，也不把遮罩空壳当成永久停用信号。
                 _runtime_log(ctx, "官网人机验证窗口已打开，等待原生控件加载；提交后最多等待 120 秒", site="猪猪")
             captcha_was_visible = visible_now
-            # 阿里云只走当前题图识别与原生拖动，不能套用 Cloudflare 逻辑。
+            # 遮罩与 CF 控件可以异步出现；仅观察唯一可见的原生控件。
+            # 不识图解题、不代点验证、不读取或注入验证令牌。
             widget = _piggo_captcha_widget(page) if visible_now else None
-            kind = _piggo_captcha_kind(widget)
-            if visible_now and kind != "turnstile":
-                # 未知/加载中/多个控件都不能当成旧 Turnstile。该轮一旦
-                # 见过非唯一 TS 控件，后续切换或旧失败回执也不能恢复交互。
-                legacy_turnstile_disabled = True
-            if kind == "aliyun" and not aliyun_seen:
-                aliyun_seen = True
-                _runtime_log(ctx, "官网要求阿里云验证，加载后立即识别当前题图并拖动，本轮最多 3 次；不追加签到请求", site="猪猪")
-            if kind == 'aliyun' and attendance_started_at is not None:
-                # 换题不重置官网整轮 30 秒窗口，留出服务端接收结果的余量。
-                ali_deadline = min(deadline, captcha_native_until - 1, attendance_started_at + 29)
-                try:
-                    _piggo_aliyun_step(page, ctx, guard, aliyun_state, deadline=ali_deadline)
-                except Exception as exc:
-                    guard()  # 停用/换号/跳转不能被控件异常处理吞掉。
-                    if not aliyun_error_logged:
-                        aliyun_error_logged = True
-                        _runtime_log(ctx, f"阿里云控件操作未确认（{type(exc).__name__}），继续核对官网结果，不重复操作旧题", level='warning', site='猪猪')
+            if widget is not None and not turnstile_observed:
+                turnstile_observed = True
+                _runtime_log(ctx, "已检测到 Cloudflare 原生验证控件，等待官网验证结果与自动重放；如需人工交互，请在官网窗口完成", site="猪猪")
             revision = (captcha_failures, captcha_failure_activity, getattr(realtime, "captcha_revision", 0))
             recoverable_exit = captcha_opened and captcha_failures > 0 and not visible_now \
-                and not legacy_turnstile_disabled \
                 and not captcha_requested_in_round() \
                 and captcha_failure_request is confirmed_captcha_failure \
                 and realtime is not None and realtime.ready and not getattr(realtime, "captcha_pending", False)
@@ -3862,7 +3376,7 @@ def _piggo_calendar_checkin(page, ctx=None, *, expected_session=None, realtime=N
             # 至少 30 秒原生结果等待，不延长整轮 120 秒预算。
             recovery_ready = recoverable_exit and recovery_quiet_since is not None \
                 and time.monotonic() - recovery_quiet_since >= 35 and time.monotonic() + 45 <= deadline
-            if not legacy_turnstile_disabled and first_click_confirmed and not retry_attempted and attendance_requests == 1 and needs_captcha \
+            if first_click_confirmed and not retry_attempted and attendance_requests == 1 and needs_captcha \
                     and not captcha_requested_in_round() \
                     and rejected_request is latest_request and not request_pending and not visible_now \
                     and (not captcha_opened or recovery_ready) \
@@ -3875,21 +3389,13 @@ def _piggo_calendar_checkin(page, ctx=None, *, expected_session=None, realtime=N
                 recovering = captcha_opened
                 quiet_revision = recovery_revision
                 def retry_eligible():
-                    nonlocal aliyun_seen, legacy_turnstile_disabled
                     # DOM 查询可能分发原生重放事件，查询结束后才核对最新请求身份。
                     visible = captcha_visible()
-                    if visible:
-                        current_kind = _piggo_captcha_kind(_piggo_captcha_widget(page))
-                        if current_kind != "turnstile":
-                            legacy_turnstile_disabled = True
-                        if current_kind == "aliyun":
-                            aliyun_seen = True
-                    return not legacy_turnstile_disabled and not visible and attendance_requests == 1 and latest_request is rejected \
+                    return not visible and attendance_requests == 1 and latest_request is rejected \
                         and not captcha_requested_in_round() \
                         and rejected_request is rejected and needs_captcha and not request_pending \
                         and (not captcha_opened or (
                             recovering and captcha_failures > 0 and recovery_quiet_since is not None
-                            and not legacy_turnstile_disabled
                             and captcha_failure_request is confirmed_captcha_failure
                             and time.monotonic() - recovery_quiet_since >= 35
                             and quiet_revision == (captcha_failures, captcha_failure_activity, getattr(realtime, "captcha_revision", 0))
@@ -3915,89 +3421,6 @@ def _piggo_calendar_checkin(page, ctx=None, *, expected_session=None, realtime=N
                         retry_button.click(timeout=max(1, min(10_000, int((deadline - time.monotonic()) * 1000))))
                     except Exception as exc:
                         _runtime_log(ctx, f"第二次签到按钮操作未确认（{type(exc).__name__}），只回查结果，不再点击", level="warning", site="猪猪")
-            if not legacy_turnstile_disabled and captcha_opened and not captcha_click_attempted and _piggo_captcha_kind(widget) == "turnstile" \
-                    and captcha_native_until <= time.monotonic() < deadline \
-                    and captcha_visible() and widget is not None:
-                # 只操作官网已打开控件内的真实复选框；令牌与重放仍由官网生成。
-                for frame in getattr(page, "frames", []):
-                    try:
-                        parsed = urlparse(str(getattr(frame, "url", "") or ""))
-                        trusted_frame = parsed.scheme == "https" and parsed.hostname == "challenges.cloudflare.com" \
-                            and parsed.port in {None, 443} and parsed.username is None and parsed.password is None
-                    except ValueError:
-                        trusted_frame = False
-                    if not trusted_frame or not _piggo_frame_in_widget(frame, widget):
-                        continue
-                    try:
-                        checkbox = frame.locator('input[type="checkbox"]').first
-                        if not checkbox.count() or not checkbox.is_visible() or not checkbox.is_enabled() \
-                                or checkbox.is_checked():
-                            continue
-                        guard()
-                        if calendar_signed():
-                            return {"status": "success", "message": "签到成功"}
-                        if not captcha_visible():
-                            break
-                        if time.monotonic() >= deadline:
-                            break
-                        captcha_click_attempted = True
-                        # check 是幂等操作；官网若刚自行勾选，不会再次切换为空框。
-                        checkbox.check(timeout=3_000)
-                        _runtime_log(ctx, "已点击官网 Cloudflare 人机验证复选框一次，等待官网自动完成签到", site="猪猪")
-                    except Exception as exc:
-                        if captcha_click_attempted:
-                            _runtime_log(ctx, f"官网验证复选框操作未确认（{type(exc).__name__}），仅等待原生结果，不重复点击", level="warning", site="猪猪")
-                    if captcha_click_attempted:
-                        break
-                if not captcha_click_attempted and next_captcha_probe <= time.monotonic() < deadline:
-                    # Turnstile 可把 iframe 放入 closed shadow root，无法用常规
-                    # iframe/input 定位。截图只检查空复选框轮廓是否已经出现；
-                    # 空壳、自动验证旋转图标和已完成状态均不点击，不读写验证令牌。
-                    next_captcha_probe = time.monotonic() + 0.5
-                    box = None
-                    point = None
-                    probe_started = time.monotonic()
-                    try:
-                        candidate = widget.bounding_box(timeout=1_000)
-                        if candidate and 280 <= candidate["width"] <= 360 and 60 <= candidate["height"] <= 100 \
-                                and page.evaluate("() => typeof window.turnstile?.render === 'function'") is True:
-                            point = _piggo_turnstile_checkbox_point(widget.screenshot(timeout=1_000),
-                                                                   candidate["width"], candidate["height"])
-                            if point is not None:
-                                box = widget.bounding_box(timeout=1_000)
-                                if not box or any(abs(box[key] - candidate[key]) > 1
-                                                  for key in ("x", "y", "width", "height")):
-                                    box = None
-                    except Exception:
-                        pass  # 官网控件可能刚被原生回调关闭；下一轮继续核对当天记录。
-                    if box:
-                        _runtime_log(ctx, f"官网验证空复选框已出现，本次检查耗时 {int((time.monotonic() - probe_started) * 1000)}ms", site="猪猪")
-                        guard()
-                        if calendar_signed():
-                            return {"status": "success", "message": "签到成功"}
-                        if not captcha_visible():
-                            continue
-                        current_widget = _piggo_captcha_widget(page)
-                        if current_widget is None:
-                            continue
-                        latest_box = current_widget.bounding_box(timeout=1_000)
-                        if not latest_box or any(abs(latest_box[key] - box[key]) > 1
-                                                 for key in ("x", "y", "width", "height")):
-                            continue  # 居中弹窗仍在移动/重排时，不点击截图中的旧位置。
-                        guard()
-                        if calendar_signed():
-                            return {"status": "success", "message": "签到成功"}
-                        if not captcha_visible():
-                            continue
-                        if time.monotonic() >= deadline:
-                            break
-                        captcha_click_attempted = True
-                        click_started = time.monotonic()
-                        try:
-                            page.mouse.click(box["x"] + point[0], box["y"] + point[1])
-                            _runtime_log(ctx, f"已点击官网 Cloudflare 原生复选框一次，操作耗时 {int((time.monotonic() - click_started) * 1000)}ms，等待官网自动完成签到", site="猪猪")
-                        except Exception as exc:
-                            _runtime_log(ctx, f"官网验证控件操作未确认（{type(exc).__name__}），仅等待原生结果，不重复点击", level="warning", site="猪猪")
             if time.monotonic() >= deadline or (tick >= 80 and not retry_attempted and attendance_requests < 2
                                                and not request_pending and not captcha_opened and not needs_captcha):
                 break
@@ -4009,8 +3432,6 @@ def _piggo_calendar_checkin(page, ctx=None, *, expected_session=None, realtime=N
                     page.reload(wait_until="domcontentloaded", timeout=60_000)
         if needs_captcha:
             if captcha_opened:
-                if aliyun_seen:
-                    raise RuntimeError(f"猪猪官网阿里云验证未完成（本轮拖动 {aliyun_state.get('attempts', 0)}/3 次），今天未确认签到，本轮跳过，不再追加点击")
                 raise RuntimeError("猪猪官网人机验证尚未完成，今天未确认签到，本轮跳过，不再追加点击")
             if realtime is not None and getattr(realtime, "captcha_pending", False):
                 raise RuntimeError("猪猪官网验证配置尚未返回，今天未确认签到，本轮跳过，请检查官网实时通道")
@@ -4826,6 +4247,14 @@ async def _run(
 
 
 __plugin__["changelog"] = "v2.8.1 适配仪表盘与独立功能页\n- 新增签到中心和只读结果卡片；独立页按任务、结果和日志分组，保留原配置入口\n\n" + __plugin__["changelog"]
+__plugin__["changelog"] = (
+    "v2.8.2 恢复猪猪 Cloudflare 验证流程\n"
+    "- 撤回阿里云拼图适配，恢复 Cloudflare 原生控件检测与结果等待\n"
+    "- 验证窗口加载中不再被旧互锁永久停用，保留居中弹窗与隐藏节点判断\n"
+    "- 保留账号密码登录、规则阅读确认、断线请求保护和可配置失败补签\n"
+    "- 不识图解题或代点验证；官网要求人工交互时提示处理，验证未完成不记为成功\n\n"
+    + __plugin__["changelog"]
+)
 
 async def setup(ctx):
     global _run_lock, _active_run_task
