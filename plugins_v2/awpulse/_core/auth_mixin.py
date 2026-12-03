@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""认证相关 Mixin: 登录、年龄验证、状态检查"""
+"""认证相关 Mixin: 登录、入口确认、状态检查"""
 
 import logging as _logging
 logging = _logging.getLogger(__name__)
@@ -12,7 +12,82 @@ from .human_simulation import human_like_delay
 
 
 class AuthMixin:
-    """登录、年龄验证、登录状态检查、用户信息获取"""
+    """登录、入口确认、登录状态检查、用户信息获取"""
+
+    def _visit_confirmation_pending(self):
+        """只读取可见正文，避免把脚本或隐藏模板当成访问确认页。"""
+        text = self.page.locator("body").inner_text(timeout=5000)
+        return bool(re.search(r"您即将访问|\byou\s+are\s+about\s+to\s+visit\b", text, re.I))
+
+    def handle_visit_confirmation(self, destination=None):
+        """处理官方访问确认，不处理年龄验证或人机验证。"""
+        self._visit_confirmation_failed = False
+        try:
+            label = re.compile(r"^\s*(?:确认访问(?:\s*[/／]\s*Continue)?|Continue)\s*$", re.I)
+            deadline = time.monotonic() + 20
+            clicked = False
+            detected = False
+            restored = False
+            while time.monotonic() < deadline:
+                if getattr(self, "stop_flag", lambda: False)():
+                    self._visit_confirmation_failed = True
+                    return False
+                try:
+                    pending = self._visit_confirmation_pending()
+                except Exception as exc:
+                    # 点击后可能恰好正在跳转；在原预算内回查，不重新点击。
+                    if isinstance(exc, PlaywrightTimeout) or "execution context was destroyed" in str(exc).lower():
+                        time.sleep(0.25)
+                        continue
+                    raise
+                if not pending:
+                    if not detected:
+                        return True
+                    # 确认页可能只返回论坛首页，恢复这次原本要打开的登录/资料页。
+                    if destination and self.page.url != destination and not restored:
+                        restored = True
+                        self.page.goto(destination, wait_until="domcontentloaded", timeout=60000)
+                        # 恢复导航沿用原 60 秒超时，不能因网络较慢直接误报确认失败。
+                        # 只恢复一次，再给新页面有界的稳定/读取时间。
+                        deadline = time.monotonic() + 20
+                        continue
+                    self._visit_confirmation_failed = False
+                    logging.info("官方访问确认已完成，继续原页面流程")
+                    return True
+                self._visit_confirmation_failed = True
+                if restored:
+                    logging.error("访问确认后仍返回确认页，停止本轮，不反复点击")
+                    return False
+                if not detected:
+                    detected = True
+                    logging.info("检测到官方访问确认页，等待“确认访问 / Continue”按钮")
+                if not clicked:
+                    candidates = []
+                    for role in ("link", "button"):
+                        controls = self.page.get_by_role(role, name=label)
+                        candidates.extend(controls.nth(i) for i in range(controls.count())
+                                          if controls.nth(i).is_visible())
+                    if not candidates:
+                        # 兼容官方用普通元素绑定点击事件的确认按钮；仍严格匹配完整文案。
+                        controls = self.page.get_by_text(label)
+                        candidates = [controls.nth(i) for i in range(controls.count())
+                                      if controls.nth(i).is_visible()]
+                    if len(candidates) == 1 and candidates[0].is_enabled():
+                        if getattr(self, "stop_flag", lambda: False)():
+                            return False
+                        clicked = True  # 点击超时也只回查，不重复提交确认。
+                        try:
+                            candidates[0].click(timeout=5000)
+                        except Exception as exc:
+                            logging.warning("访问确认点击未完成（%s），仅等待页面结果", type(exc).__name__)
+                time.sleep(0.25)
+            logging.error("官方访问确认未完成，停止本轮，不点击其他链接")
+            self._visit_confirmation_failed = True
+            return False
+        except Exception as exc:
+            self._visit_confirmation_failed = True
+            logging.error("官方访问确认处理失败：%s", type(exc).__name__)
+            return False
 
     def _goto_with_retry(self, url, purpose="页面", timeout_ms=60000, retries=3):
         """更稳健的页面导航：放宽等待条件、增加超时，并在超时后重试。"""
@@ -27,7 +102,6 @@ class AuthMixin:
                     )
                     self.page.goto(url, wait_until=wait_until, timeout=timeout_ms)
                     time.sleep(2)
-                    return True
                 except PlaywrightTimeout as e:
                     last_error = e
                     logging.warning(
@@ -38,6 +112,11 @@ class AuthMixin:
                     logging.warning(
                         f"访问{purpose}失败 (第{attempt}/{retries}次, wait_until={wait_until}): {e}"
                     )
+                else:
+                    # 导航成功后单独处理入口，失败不进入网络重试而反复点击。
+                    if not self.handle_visit_confirmation(destination=url):
+                        raise RuntimeError("官方访问确认尚未完成")
+                    return True
 
             if attempt < retries:
                 time.sleep(3)
@@ -108,7 +187,8 @@ class AuthMixin:
             time.sleep(3)
             
             # 处理年龄验证
-            self.handle_age_verification()
+            if not self.handle_age_verification():
+                return False
             
             # 等待CF验证
             logging.debug("等待页面加载...")
@@ -116,6 +196,9 @@ class AuthMixin:
             start_time = time.time()
             
             while time.time() - start_time < max_wait:
+                # CF 自行放行后也可能才出现访问确认页。
+                if not self.handle_visit_confirmation(destination=login_url):
+                    return False
                 content = self.page.content()
                 
                 if "Checking your browser" in content or "Just a moment" in content:
@@ -277,6 +360,8 @@ class AuthMixin:
     def check_login_status(self):
         """检查登录状态"""
         try:
+            if not self.handle_visit_confirmation(destination=self.base_url + "home.php?mod=space&do=profile"):
+                return False
             content = self.page.content()
             
             if "member.php?mod=logging&action=logout" in content or "退出" in content:

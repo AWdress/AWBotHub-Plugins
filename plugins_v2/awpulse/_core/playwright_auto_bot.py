@@ -248,10 +248,15 @@ class PlaywrightAutoBot(BrowserMixin, AuthMixin, CheckinMixin, ReplyMixin):
                         logging.info("登录状态验证成功！无需重新登录")
                         logged_in = True
                     else:
+                        if getattr(self, '_visit_confirmation_failed', False):
+                            logging.error("官方访问确认尚未完成，保留登录状态并停止本轮")
+                            return False
                         logging.warning("登录状态已过期")
                         self._cleanup_invalid_cookies()
                 except Exception as e:
                     logging.warning(f"验证登录状态失败: {e}")
+                    if getattr(self, '_visit_confirmation_failed', False):
+                        return False
                     self._cleanup_invalid_cookies()
 
             if not logged_in:

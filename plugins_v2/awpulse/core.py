@@ -28,7 +28,7 @@ from datetime import datetime
 __plugin__ = {
     "name": "AWPulse 色花堂助手",
     "id": "awpulse",
-    "version": "2.0.11",
+    "version": "2.1.0",
     "author": "AWdress",
     "description": "色花堂论坛自动化：登录/每日签到/智能回复/平台AI回复与帖子过滤/自动发帖/消息统计。基于平台内置浏览器(headless)，定时运行+结果推送，自带 Vue 管理界面。",
     "changelog": "v2.0.10 修复缺少 HTML 解析器时运行失败\n- 页面解析改用 Python 内置 html.parser，不再依赖 lxml\n\nv1.2.1 修复验证码结束后未提交签到\n- 签到状态只读取真实按钮，避免页面统计文字干扰判断\n- 状态确认加入防缓存参数，确保读取服务端最新结果\n- 验证结束后仍明确未签到时仅受控重试一次\n\nv1.2.0 修复定时任务结束后仍显示运行中\n- 定时触发只负责投递平台托管后台任务，计划任务状态会立即正常结束\n- 通知增加 30 秒超时，任务取消时强制复位 Vue 运行状态\n\nv1.1.9 优化计划任务名称\n- 计划任务明确显示“色花堂自动化”，便于在平台任务列表中辨认\n\nv1.1.8 修复 Docker 定时任务时区\n- Cron 与每日时刻统一绑定平台的 Asia/Shanghai 时区，不再随容器 UTC 时区偏移 8 小时\n- 过滤重复时刻并严格校验小时、分钟，注册日志输出实际下次运行时间\n\nv1.1.7 提升点选验证码识别率\n- 连续中文提示按实际点击顺序拆分，不再把整句误当成一个目标\n- DOM 取不到提示时自动 OCR 验证码提示小图\n- 任一目标无法可靠匹配时放弃本轮等待新题，不再乱点全部候选消耗次数\n\nv1.1.6 加固验证码成功判定\n- 监听验证码 XHR/fetch 响应，优先采用服务端明确的验证成功或失败结果\n- 不再仅凭验证码弹窗消失判定通过，未知结果交由签到页最终状态确认\n- 验证窗口关闭但响应不可读时使用中性日志，避免误报识别成功\n\nv1.1.5 修复签到结果确认\n- 验证码通过后使用退避轮询刷新签到状态，不再盲目重复点击触发频率限制\n- 签到失败会正确向上返回，整轮运行和通知不再误报成功\n- 修复签到失败调试文件目录未定义的问题",
@@ -335,6 +335,8 @@ def _refresh_messages_sync(cfg: dict, base: str) -> dict:
                 logged = bot.check_login_status()
             except Exception:
                 logged = False
+            if getattr(bot, "_visit_confirmation_failed", False):
+                return {"ok": False, "message": "官方访问确认尚未完成，已保留原登录状态，请稍后重试"}
         if not logged and not bot.login():
             return {"ok": False, "message": "登录失败"}
         # get_messages 返回 {success, messages:[...], total, unread}（不是列表）
@@ -415,6 +417,14 @@ def _cron_specs(cfg: dict):
 
 
 __plugin__["changelog"] = "v2.0.11 适配仪表盘与独立功能页\n- 新增论坛工作台和本地统计卡片；显式隔离实例数据路径与日志，不再使用进程共享路径环境变量\n\n" + __plugin__["changelog"]
+
+__plugin__["changelog"] = (
+    "v2.1.0 适配官方访问确认页\n"
+    "- 支持“确认访问 / Continue”入口，保留原有登录和签到流程\n"
+    "- 确认后返回原登录或资料页面，兼容已保存登录状态\n"
+    "- 仅点击明确可见的确认控件，失败不误报成功或反复点击\n\n"
+    + __plugin__["changelog"]
+)
 
 async def setup(ctx):
     global _log_handler
