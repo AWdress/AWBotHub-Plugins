@@ -14,7 +14,7 @@ import requests
 __plugin__ = {
     "name": "B站每日综合签到",
     "id": "bilibili_signin",
-    "version": "0.1.5",
+    "version": "0.1.6",
     "author": "AWdress",
     "description": "使用 B 站 Cookie 完成分享、观看心跳、直播、漫画等每日签到，逐项显示结果和失败原因并推送账号状态。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/bilibili_signin/logo.png",
@@ -53,6 +53,7 @@ __plugin__ = {
     "tags": ["B站", "每日签到", "Cookie"],
     "default_enabled": False,
     "requirements": ["requests>=2.28"],
+    "cookie_domains": ["api.bilibili.com"],
     "resources": {"timeout_seconds": 600, "max_concurrency": 1, "max_background_tasks": 2},
     "config_schema": {
         "enabled": {"type": "boolean", "default": False, "label": "启用自动签到", "section": "功能开关", "order": 1},
@@ -60,7 +61,7 @@ __plugin__ = {
         "accounts": {
             "type": "list", "default": [],
             "label": "B站账号", "item_label": "账号",
-            "help": "逐个添加账号；建议使用浏览器无痕窗口登录 B 站后复制 Cookie，避免顶掉日常登录会话。Cookie 默认隐藏，可按行点击眼睛查看。",
+            "help": "逐个添加账号；默认优先使用平台已同步的同账号 Cookie，未匹配时使用这里的 Cookie。建议从浏览器无痕窗口获取完整 Cookie，包含 DedeUserID、SESSDATA、bili_jct。Cookie 默认隐藏，可按行点击眼睛查看。",
             "section": "账号", "cols": 12, "order": 10,
             "fields": {
                 "name": {"type": "string", "label": "账号名称"},
@@ -69,6 +70,7 @@ __plugin__ = {
         },
         # 旧版本/误填配置可能残留顶层 cookie；隐藏声明仅用于一次性清理，界面不展示。
         "cookie": {"type": "password", "default": "", "secret": True, "show_if": {"_legacy_cookie_visible": True}, "label": ""},
+        "prefer_synced_cookie": {"type": "boolean", "default": True, "label": "自动使用同步的登录信息", "help": "默认开启。每轮读取平台已同步的 CookieCloud 数据，仅在 DedeUserID 与所填账号相同且登录字段完整时使用；未匹配或读取失败则使用手填 Cookie。不切换账号、不覆盖手填内容。", "section": "账号", "order": 11},
         "share": {"type": "boolean", "default": True, "label": "每日分享签到", "help": "先检查今日是否完成，再提交一次分享。若 B站返回 -403，请先在官网检查账号提示与分享功能；登录有效不代表分享可用，插件不会反复提交或将拒绝记为成功。", "section": "签到项目", "order": 20},
         "heartbeat": {"type": "boolean", "default": True, "label": "每日观看签到", "section": "签到项目", "order": 21},
         "live": {"type": "boolean", "default": True, "label": "直播签到", "section": "签到项目", "order": 22},
@@ -291,6 +293,50 @@ def _cookie_jar(raw: str) -> requests.cookies.RequestsCookieJar:
     return jar
 
 
+def _account_uid(value: Any) -> str | None:
+    if type(value) not in (int, str):
+        return None
+    uid = str(value)
+    return uid if re.fullmatch(r"[1-9][0-9]{0,19}", uid) else None
+
+
+def _cookie_uid(raw: str) -> str | None:
+    # 同名但冲突的 UID 不可用于账号关联，也不按昵称或列表顺序猜测。
+    values = {part.strip().split("=", 1)[1].strip() for part in str(raw or "").split(";")
+              if "=" in part and part.strip().split("=", 1)[0].strip() == "DedeUserID"}
+    return _account_uid(next(iter(values))) if len(values) == 1 else None
+
+
+async def _accounts_with_synced_cookies(ctx, accounts: List[Dict[str, str]]) -> List[Dict[str, str]]:
+    resolved = [dict(account) for account in accounts]
+    if not ctx.config.get("prefer_synced_cookie", True) or not any(_cookie_uid(a.get("cookie", "")) for a in resolved):
+        return resolved
+    cookies = getattr(ctx, "cookies", None)
+    if not callable(getattr(cookies, "header", None)) or getattr(cookies, "available", True) is False:
+        return resolved
+    try:
+        # 只读取平台按域名/路径/有效期筛选的快照；不读取平台凭据、不自行拉取远程。
+        raw = await asyncio.wait_for(cookies.header("api.bilibili.com", path="/"), timeout=10)
+    except Exception:
+        ctx.log.warning("[B站每日综合签到] 读取平台同步 Cookie 失败，本轮使用手填 Cookie")
+        return resolved
+    if not isinstance(raw, str) or "\r" in raw or "\n" in raw:
+        return resolved
+    uid = _cookie_uid(raw)
+    fields = {c.name: c.value for c in _cookie_jar(raw)}
+    if uid is None or not fields.get("SESSDATA") or not fields.get("bili_jct"):
+        return resolved
+    matched = 0
+    for account in resolved:
+        if _cookie_uid(account.get("cookie", "")) == uid:
+            account["cookie"] = raw
+            account["_expected_uid"] = uid
+            matched += 1
+    if matched:
+        ctx.log.info("[B站每日综合签到] 本轮为 %d 个同账号匹配项使用平台同步 Cookie，不覆盖手填配置", matched)
+    return resolved
+
+
 def _daily_share_completed(session, timeout: int) -> bool | None:
     """只接受官方当天任务的布尔状态；查询失败不推断完成或未完成。"""
     try:
@@ -330,6 +376,9 @@ def _signin_one(account: Dict[str, str], enabled: Dict[str, bool], delay: int, t
             return {**result, "message": "账号校验失败：" + _response_detail(nav, nav_body)}
         if nav_data.get("isLogin") is not True:
             return {**result, "message": "Cookie 已失效或 B 站未登录，未取得登录确认"}
+        expected_uid = account.get("_expected_uid")
+        if expected_uid is not None and (_account_uid(expected_uid) is None or _account_uid(nav_data.get("mid")) != expected_uid):
+            return {**result, "message": "同步 Cookie 的实际账号与原账号不一致，未执行任何签到"}
         level_info = nav_data.get("level_info") if isinstance(nav_data.get("level_info"), dict) else {}
         level_exp = nav_data.get("level_exp") if isinstance(nav_data.get("level_exp"), dict) else {}
         result.update({"uid": nav_data.get("mid", "-"), "uname": nav_data.get("uname", name),
@@ -482,6 +531,12 @@ __plugin__["changelog"] = (
     "- 分享不再依赖观看的 cid，保留各自视频来源与单次提交保护\n"
     "- 配置和失败详情补充 -403 排查说明，官网拒绝或未完成不记为成功\n\n"
 ) + __plugin__["changelog"]
+__plugin__["changelog"] = (
+    "v0.1.6 自动使用同账号的同步登录信息\n"
+    "- 每轮优先读取平台已同步的同账号 Cookie，不再一直使用旧手填凭据\n"
+    "- 按 DedeUserID 匹配并校验官网实际登录账号，不串号、不混用新旧认证字段\n"
+    "- 同步不可用或未匹配时保留手填 Cookie，不覆盖配置、不重复提交分享\n\n"
+) + __plugin__["changelog"]
 
 async def setup(ctx):
     global _run_lock
@@ -557,6 +612,8 @@ async def setup(ctx):
             delay = _bounded_int(ctx.config.get("delay"), 10, 0, 60)
             timeout = _bounded_int(ctx.config.get("timeout"), 30, 5, 120)
             ctx.log.info("[B站每日综合签到] 开始执行，来源=%s，账号=%d", source, len(accounts))
+            if any(enabled.values()):
+                accounts = await _accounts_with_synced_cookies(ctx, accounts)
             results = await asyncio.gather(*(asyncio.to_thread(_signin_one, account, enabled, delay, timeout, ctx.log) for account in accounts))
             await save_results(results, source)
             if ctx.config.get("notify", True):
