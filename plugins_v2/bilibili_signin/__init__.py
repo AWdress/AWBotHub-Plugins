@@ -14,7 +14,7 @@ import requests
 __plugin__ = {
     "name": "B站每日综合签到",
     "id": "bilibili_signin",
-    "version": "0.1.3",
+    "version": "0.1.4",
     "author": "AWdress",
     "description": "使用 B 站 Cookie 完成分享、观看心跳、直播、漫画等每日签到，逐项显示结果和失败原因并推送账号状态。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/bilibili_signin/logo.png",
@@ -83,6 +83,7 @@ __plugin__ = {
 }
 
 API = "https://api.bilibili.com"
+DAILY_REWARD = f"{API}/x/member/web/exp/reward"
 LIVE_SIGN = "https://api.live.bilibili.com/xlive/web-ucenter/v1/sign/DoSign"
 MANGA_CLOCKIN = "https://manga.bilibili.com/twirp/activity.v1.Activity/ClockIn"
 MANGA_COUPONS = "https://manga.bilibili.com/twirp/user.v1.User/GetCoupons"
@@ -290,6 +291,23 @@ def _cookie_jar(raw: str) -> requests.cookies.RequestsCookieJar:
     return jar
 
 
+def _daily_share_completed(session, timeout: int) -> bool | None:
+    """只接受官方当天任务的布尔状态；查询失败不推断完成或未完成。"""
+    try:
+        response = session.get(DAILY_REWARD, headers={
+            "Referer": "https://account.bilibili.com/account/home",
+            "Origin": "https://account.bilibili.com",
+        }, timeout=timeout)
+        body = _json(response)
+        if not _api_ok(body, allow_duplicate=False, http_status=response.status_code):
+            return None
+        data = body.get("data")
+        state = data.get("share") if isinstance(data, dict) else None
+        return state if type(state) is bool else None
+    except Exception:
+        return None
+
+
 def _signin_one(account: Dict[str, str], enabled: Dict[str, bool], delay: int, timeout: int, log=None) -> Dict[str, Any]:
     name = account.get("name") or "默认账号"
     result: Dict[str, Any] = {"name": name, "ok": False, "actions": [], "warnings": []}
@@ -345,9 +363,14 @@ def _signin_one(account: Dict[str, str], enabled: Dict[str, bool], delay: int, t
             if delay:
                 time.sleep(delay)
 
+        share_completed = _daily_share_completed(session, timeout) if enabled.get("share") else None
+        share_pending = bool(enabled.get("share")) and share_completed is not True
+        if share_completed is True:
+            record("分享签到", "已签到", "B站今日任务已确认分享完成，未重复提交")
         bvid = ""
+        aid = None
         video_error = "Cookie 中缺少 bili_jct，请重新获取完整 Cookie"
-        if csrf and (enabled.get("share") or enabled.get("heartbeat")):
+        if csrf and (share_pending or enabled.get("heartbeat")):
             matches = []
             video_errors = []
             try:
@@ -370,17 +393,41 @@ def _signin_one(account: Dict[str, str], enabled: Dict[str, bool], delay: int, t
                     if _api_ok(view_body, allow_duplicate=False, http_status=view.status_code) and valid_cid:
                         bvid = candidate
                         result["cid"] = int(cid)
+                        video_aid = data.get("aid")
+                        if type(video_aid) in (int, str) and re.fullmatch(r"[0-9]+", str(video_aid)) and int(video_aid) > 0:
+                            aid = int(video_aid)
                         break
                     video_errors.append(_response_detail(view, view_body) if not _api_ok(
                         view_body, allow_duplicate=False, http_status=view.status_code) else "视频详情缺少有效 cid")
                 except Exception as exc:
                     video_errors.append(_request_error(exc))
             video_error = "未找到可用视频" + ("：" + "；".join(dict.fromkeys(video_errors[-2:])) if video_errors else "")
-        if enabled.get("share"):
-            if bvid:
-                perform("分享签到", lambda: session.post(f"{API}/x/web-interface/share/add", data={"bvid": bvid, "csrf": csrf}, timeout=timeout))
+        if share_pending:
+            if bvid and aid:
+                try:
+                    # 使用视频详情返回的 aid 与视频页来源，不制造/替换设备凭据。
+                    response = session.post(f"{API}/x/web-interface/share/add", data={
+                        "aid": aid, "csrf": csrf, "source": "web_normal",
+                    }, headers={"Referer": f"https://www.bilibili.com/video/{bvid}/"}, timeout=timeout)
+                    body = _json(response)
+                    if _api_ok(body, http_status=response.status_code):
+                        record("分享签到", "已签到" if _already_done(body) else "已完成", _response_detail(response, body))
+                    elif _daily_share_completed(session, timeout) is True:
+                        record("分享签到", "已签到", "B站今日任务已确认分享完成；本次请求返回：" + _response_detail(response, body))
+                    else:
+                        detail = _response_detail(response, body)
+                        if str(body.get("code")) == "-403":
+                            detail += "；B站拒绝本次分享，今日任务未确认完成，不重复提交"
+                        record("分享签到", "失败", detail)
+                except Exception as exc:
+                    if _daily_share_completed(session, timeout) is True:
+                        record("分享签到", "已签到", "B站今日任务已确认分享完成；本次请求异常：" + _request_error(exc))
+                    else:
+                        record("分享签到", "失败", _request_error(exc))
+                if delay:
+                    time.sleep(delay)
             else:
-                record("分享签到", "失败", video_error)
+                record("分享签到", "失败", "视频详情缺少有效 aid，未提交分享" if bvid else video_error)
         if enabled.get("heartbeat"):
             if bvid:
                 perform("观看签到", lambda: session.post(f"{API}/x/click-interface/web/heartbeat", data={
@@ -416,6 +463,12 @@ def _signin_one(account: Dict[str, str], enabled: Dict[str, bool], delay: int, t
 
 
 __plugin__["changelog"] = "v0.1.3 新增只读仪表盘卡片\n- 新增仪表盘签到结果卡片，展示最近成功与未成功账号数量，不包含账号信息\n\n" + __plugin__["changelog"]
+__plugin__["changelog"] = (
+    "v0.1.4 修复分享签到请求与完成核验\n"
+    "- 分享前检查今日任务，已完成不重复提交\n"
+    "- 使用视频 aid 与视频页来源提交，失败后只读复核今日状态\n"
+    "- 保留账号异常等业务失败，不重试分享且不影响其他签到\n\n"
+) + __plugin__["changelog"]
 
 async def setup(ctx):
     global _run_lock
