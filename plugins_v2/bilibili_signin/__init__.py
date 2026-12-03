@@ -14,7 +14,7 @@ import requests
 __plugin__ = {
     "name": "B站每日综合签到",
     "id": "bilibili_signin",
-    "version": "0.1.4",
+    "version": "0.1.5",
     "author": "AWdress",
     "description": "使用 B 站 Cookie 完成分享、观看心跳、直播、漫画等每日签到，逐项显示结果和失败原因并推送账号状态。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/bilibili_signin/logo.png",
@@ -69,7 +69,7 @@ __plugin__ = {
         },
         # 旧版本/误填配置可能残留顶层 cookie；隐藏声明仅用于一次性清理，界面不展示。
         "cookie": {"type": "password", "default": "", "secret": True, "show_if": {"_legacy_cookie_visible": True}, "label": ""},
-        "share": {"type": "boolean", "default": True, "label": "每日分享签到", "section": "签到项目", "order": 20},
+        "share": {"type": "boolean", "default": True, "label": "每日分享签到", "help": "先检查今日是否完成，再提交一次分享。若 B站返回 -403，请先在官网检查账号提示与分享功能；登录有效不代表分享可用，插件不会反复提交或将拒绝记为成功。", "section": "签到项目", "order": 20},
         "heartbeat": {"type": "boolean", "default": True, "label": "每日观看签到", "section": "签到项目", "order": 21},
         "live": {"type": "boolean", "default": True, "label": "直播签到", "section": "签到项目", "order": 22},
         "manga": {"type": "boolean", "default": True, "label": "漫画签到", "section": "签到项目", "order": 23},
@@ -368,6 +368,7 @@ def _signin_one(account: Dict[str, str], enabled: Dict[str, bool], delay: int, t
         if share_completed is True:
             record("分享签到", "已签到", "B站今日任务已确认分享完成，未重复提交")
         bvid = ""
+        share_bvid = ""
         aid = None
         video_error = "Cookie 中缺少 bili_jct，请重新获取完整 Cookie"
         if csrf and (share_pending or enabled.get("heartbeat")):
@@ -389,26 +390,32 @@ def _signin_one(account: Dict[str, str], enabled: Dict[str, bool], delay: int, t
                     view_body = _json(view)
                     data = view_body.get("data") if isinstance(view_body.get("data"), dict) else {}
                     cid = data.get("cid")
-                    valid_cid = type(cid) in (int, str) and str(cid).isdigit() and int(cid) > 0
-                    if _api_ok(view_body, allow_duplicate=False, http_status=view.status_code) and valid_cid:
-                        bvid = candidate
-                        result["cid"] = int(cid)
+                    valid_cid = type(cid) in (int, str) and re.fullmatch(r"[0-9]+", str(cid)) and int(cid) > 0
+                    if _api_ok(view_body, allow_duplicate=False, http_status=view.status_code):
+                        if valid_cid and not bvid:
+                            bvid = candidate
+                            result["cid"] = int(cid)
                         video_aid = data.get("aid")
-                        if type(video_aid) in (int, str) and re.fullmatch(r"[0-9]+", str(video_aid)) and int(video_aid) > 0:
+                        valid_aid = type(video_aid) in (int, str) and re.fullmatch(r"[0-9]+", str(video_aid)) and int(video_aid) > 0
+                        if share_pending and valid_aid and aid is None:
                             aid = int(video_aid)
-                        break
+                            share_bvid = candidate
+                        # 分享需要 aid，观看需要 cid；各自保留可用视频，不让另一项缺字段时提前退出。
+                        if (not share_pending or aid is not None) and (not enabled.get("heartbeat") or bvid):
+                            break
                     video_errors.append(_response_detail(view, view_body) if not _api_ok(
-                        view_body, allow_duplicate=False, http_status=view.status_code) else "视频详情缺少有效 cid")
+                        view_body, allow_duplicate=False, http_status=view.status_code) else
+                        "视频详情缺少有效 aid" if share_pending and aid is None else "视频详情缺少有效 cid")
                 except Exception as exc:
                     video_errors.append(_request_error(exc))
             video_error = "未找到可用视频" + ("：" + "；".join(dict.fromkeys(video_errors[-2:])) if video_errors else "")
         if share_pending:
-            if bvid and aid:
+            if share_bvid and aid:
                 try:
                     # 使用视频详情返回的 aid 与视频页来源，不制造/替换设备凭据。
                     response = session.post(f"{API}/x/web-interface/share/add", data={
                         "aid": aid, "csrf": csrf, "source": "web_normal",
-                    }, headers={"Referer": f"https://www.bilibili.com/video/{bvid}/"}, timeout=timeout)
+                    }, headers={"Referer": f"https://www.bilibili.com/video/{share_bvid}/"}, timeout=timeout)
                     body = _json(response)
                     if _api_ok(body, http_status=response.status_code):
                         record("分享签到", "已签到" if _already_done(body) else "已完成", _response_detail(response, body))
@@ -417,7 +424,7 @@ def _signin_one(account: Dict[str, str], enabled: Dict[str, bool], delay: int, t
                     else:
                         detail = _response_detail(response, body)
                         if str(body.get("code")) == "-403":
-                            detail += "；B站拒绝本次分享，今日任务未确认完成，不重复提交"
+                            detail += "；B站拒绝本次分享，请先在官网检查账号提示与分享功能；登录有效不代表分享可用，今日任务未确认完成，不重复提交"
                         record("分享签到", "失败", detail)
                 except Exception as exc:
                     if _daily_share_completed(session, timeout) is True:
@@ -468,6 +475,12 @@ __plugin__["changelog"] = (
     "- 分享前检查今日任务，已完成不重复提交\n"
     "- 使用视频 aid 与视频页来源提交，失败后只读复核今日状态\n"
     "- 保留账号异常等业务失败，不重试分享且不影响其他签到\n\n"
+) + __plugin__["changelog"]
+__plugin__["changelog"] = (
+    "v0.1.5 修复分享与观看的视频候选隔离\n"
+    "- 分享和观看分别选取有效 aid/cid，首个视频缺字段时继续检查后续候选\n"
+    "- 分享不再依赖观看的 cid，保留各自视频来源与单次提交保护\n"
+    "- 配置和失败详情补充 -403 排查说明，官网拒绝或未完成不记为成功\n\n"
 ) + __plugin__["changelog"]
 
 async def setup(ctx):
