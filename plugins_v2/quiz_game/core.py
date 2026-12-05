@@ -9,6 +9,7 @@
 
 import asyncio
 import random
+import re
 import unicodedata
 from collections import deque
 from datetime import datetime
@@ -20,7 +21,7 @@ from ._engine import fetch_from_ai, fetch_from_tianapi
 __plugin__ = {
     "name": "趣味答题",
     "id": "quiz_game",
-    "version": '2.0.5',
+    "version": '2.0.6',
     "author": "AWdress",
     "description": "群内答题游戏：发「开启答题」出题，群友抢答，答对自动发魔力奖励，支持连胜加成。AI或天行出题。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/quiz_game.png",
@@ -68,6 +69,7 @@ __plugin__["changelog"] = (
 )
 
 __plugin__["changelog"] = 'v2.0.5 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
+__plugin__["changelog"] = "v2.0.6 修复答题群组范围\n- 已识别群组仅显示当前配置，编辑或清空后不残留旧名称\n- 群组名单支持中英文逗号、空白和数组；非空无效配置不再误放行全部群组\n\n" + __plugin__["changelog"]
 
 # ── 配置默认值 ──
 DEFAULTS = {
@@ -153,6 +155,17 @@ def _lines(raw) -> list[str]:
     return [x.strip() for x in str(raw or "").splitlines() if x.strip()]
 
 
+def _group_ids(raw) -> set[int]:
+    items = raw if isinstance(raw, list) else re.split(r"[,，\s]+", str(raw or ""))
+    groups = set()
+    for item in items:
+        try:
+            groups.add(int(str(item).strip()))
+        except (ValueError, TypeError):
+            continue
+    return groups
+
+
 def _blacklist_tokens(raw) -> set[str]:
     values = raw if isinstance(raw, list) else str(raw or "").replace("，", ",").split(",")
     tokens = set()
@@ -174,15 +187,9 @@ def _is_blacklisted(cfg, user) -> bool:
 
 
 def _valid_group(cfg, chat_id: int) -> bool:
-    raw = cfg.get("valid_groups") or []
-    items = raw if isinstance(raw, list) else _lines(raw)
-    groups = []
-    for x in items:
-        try:
-            groups.append(int(x))
-        except (ValueError, TypeError):
-            pass
-    return True if not groups else chat_id in groups
+    raw = cfg.get("valid_groups")
+    configured = raw is not None and (bool(raw.strip()) if isinstance(raw, str) else bool(raw) if isinstance(raw, list) else True)
+    return not configured or chat_id in _group_ids(raw)
 
 
 def _chat_name(chat, fallback) -> str:
@@ -190,14 +197,7 @@ def _chat_name(chat, fallback) -> str:
 
 
 async def _chat_name_items(ctx, raw) -> list[dict]:
-    values = []
-    for item in (raw if isinstance(raw, list) else _lines(raw)):
-        try:
-            value = int(item)
-        except (ValueError, TypeError):
-            continue
-        if value not in values:
-            values.append(value)
+    values = sorted(_group_ids(raw))
     apps = list(getattr(ctx, "user_apps", None) or [])
     items = []
     for value in values:

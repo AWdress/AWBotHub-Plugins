@@ -75,6 +75,18 @@ const backfilling = ref(false)
 const startingHistory = ref(false)
 const loadError = ref('')
 const savedSnapshot = ref('')
+const resolvedRulesSnapshot = ref('')
+
+function rulesTargetKey(rules = form.forward_rules) {
+  return JSON.stringify(rules.map(rule => [String(rule.source || '').trim(), String(rule.targets || '').trim()]))
+}
+
+const resolvedChatNames = computed(() => {
+  if (!form.forward_rules.length) return '尚未识别'
+  return rulesTargetKey() === resolvedRulesSnapshot.value
+    ? form.forward_resolved_chat_names || '尚未识别'
+    : '规则已修改，保存后刷新名称'
+})
 
 function toast(type, message) {
   props.host.toast?.[type]?.(message)
@@ -196,6 +208,7 @@ async function load() {
       if (saved && Object.hasOwn(saved, key)) form[key] = saved[key]
     }
     form.forward_rules = Array.isArray(saved?.forward_rules) ? saved.forward_rules.map(normalizeRule) : []
+    resolvedRulesSnapshot.value = rulesTargetKey()
     savedSnapshot.value = snapshot()
   } catch (error) {
     loadError.value = `读取配置失败：${error.message || error}`
@@ -214,9 +227,19 @@ async function save() {
   try {
     const payload = JSON.parse(JSON.stringify(form))
     payload.forward_rules = payload.forward_rules.map(normalizeRule)
+    const targets = rulesTargetKey(payload.forward_rules)
+    if (targets !== resolvedRulesSnapshot.value) payload.forward_resolved_chat_names = ''
     normalizeNumbers(payload)
     await props.host.saveConfig(payload)
     Object.assign(form, payload)
+    resolvedRulesSnapshot.value = targets
+    // Names are derived from saved rules, not from unsaved edits or old targets.
+    try {
+      const saved = await props.host.getConfig()
+      if (Array.isArray(saved?.forward_rules) && rulesTargetKey(saved.forward_rules) === targets) {
+        form.forward_resolved_chat_names = saved.forward_resolved_chat_names || ''
+      }
+    } catch (_) { /* 名称读取失败不影响规则保存 */ }
     savedSnapshot.value = snapshot()
     toast('success', 'Telegram 助手配置已保存并应用')
   } catch (error) {
@@ -339,7 +362,7 @@ onMounted(load)
             <div class="tga-form-grid tga-three">
               <label><span>每次回查条数</span><input v-model.number="form.forward_backfill_limit" type="number" min="1" max="500"></label>
               <label><span>自动检查间隔（分钟）</span><input v-model.number="form.forward_backfill_interval_min" type="number" min="1" max="1440"></label>
-              <label class="tga-wide"><span>已识别会话</span><input :value="form.forward_resolved_chat_names || '尚未识别'" readonly></label>
+              <label class="tga-wide"><span>已识别会话</span><input :value="resolvedChatNames" readonly></label>
             </div>
           </div>
 

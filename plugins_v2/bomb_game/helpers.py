@@ -23,12 +23,12 @@ _AMOUNT_PATTERN = re.compile(r"(\d+(?:\.\d+)?)")
 
 # ─── 配置解析 ────────────────────────────────────────────────────────────────
 def _to_int_set(raw) -> set:
-    """兼容 chat 控件的 id 数组与旧多行文本，解析成 int 集合。"""
-    items = raw if isinstance(raw, list) else str(raw or "").splitlines()
+    """兼容 ID 数组、逗号和空白分隔文本，解析成 int 集合。"""
+    items = raw if isinstance(raw, list) else re.split(r"[,，\s]+", str(raw or ""))
     out = set()
     for x in items:
         try:
-            out.add(x if isinstance(x, int) else int(str(x).strip()))
+            out.add(int(str(x).strip()))
         except (ValueError, TypeError):
             pass
     return out
@@ -42,6 +42,12 @@ def parse_groups(raw) -> set:
 def group_allowed(groups: set, chat_id: int) -> bool:
     """群组是否允许。空集合表示不限制。"""
     return True if not groups else chat_id in groups
+
+
+def configured_id_allowed(raw, value: int) -> bool:
+    """仅真正留空表示不限；非空但无法解析时不放行。"""
+    configured = raw is not None and (bool(raw.strip()) if isinstance(raw, str) else bool(raw) if isinstance(raw, list) else True)
+    return not configured or value in _to_int_set(raw)
 
 
 def parse_bot_ids(raw) -> set:

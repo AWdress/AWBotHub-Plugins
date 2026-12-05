@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 __plugin__ = {
     "name": "聊天互动助手",
     "id": "keyword_auto_reply",
-    "version": "2.0.3",
+    "version": "2.0.4",
     "author": "AWdress",
     "description": "按可配置概率自动回复群消息，关键词可选，并支持追加回复、冷却、限群、自动删除及排行榜。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/family_reply.png",
@@ -96,6 +96,8 @@ __plugin__ = {
         },
     },
 }
+
+__plugin__["changelog"] = "v2.0.4 修复会话范围解析\n- 会话名单兼容中英文逗号、空白和会话数组\n- 填写无效或混合内容时不再把名单误当不限群，合法会话仍按配置生效\n\n" + __plugin__["changelog"]
 
 # 冷却记录：{(稳定账号标识, 用户id, 关键词): (最后触发时间戳, 触发日序号)}
 _user_cooldowns: dict[tuple[str, int, str], tuple[float, int]] = {}
@@ -240,15 +242,20 @@ def _restore_cooldowns(ctx) -> None:
 
 
 def _check_chat_id(chat_id: int, chat_ids) -> bool:
-    """兼容 chat 控件的 id 数组与旧的逗号分隔字符串。空=不限。"""
-    if not chat_ids:
+    """兼容会话数组与中英文逗号/空白分隔文本；仅真正留空时不限。"""
+    if (chat_ids is None
+            or isinstance(chat_ids, str) and not chat_ids.strip()
+            or isinstance(chat_ids, (list, tuple, set)) and not chat_ids):
         return True
-    items = chat_ids if isinstance(chat_ids, list) else str(chat_ids).split(",")
-    try:
-        allowed = [int(str(c).strip()) for c in items if str(c).strip()]
-        return chat_id in allowed
-    except ValueError:
-        return True
+    items = chat_ids if isinstance(chat_ids, (list, tuple, set)) else [chat_ids]
+    allowed = set()
+    for item in items:
+        for part in re.split(r"[,，\s]+", str(item if item is not None else "").strip()):
+            try:
+                allowed.add(int(part))
+            except ValueError:
+                continue
+    return chat_id in allowed
 
 
 def _parse_blacklist(raw) -> set[int]:

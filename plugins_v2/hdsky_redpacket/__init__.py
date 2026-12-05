@@ -5,7 +5,7 @@ from .core import setup as _native_setup, teardown as _native_teardown
 
 __plugin__ = {'name': '拼手气红包(HDSKY)',
  'id': 'hdsky_redpacket',
- 'version': '2.0.5',
+ 'version': '2.0.6',
  'plugin_api_version': 2,
  'author': 'AWdress',
  'scope': 'user',
@@ -78,6 +78,8 @@ __plugin__ = {'name': '拼手气红包(HDSKY)',
                                             'section': '参数配置',
                                             'show_if': {'button_enabled': True}}},
  'tags': ['天空红包', '自动领取', '动态密码']}
+__plugin__["changelog"] = "v2.0.6 修复监听群组名称残留\n- 清空会话配置或没有可用客户端时清除旧的已识别名称\n- 仅修正辅助名称显示，不改变定时、监听或转发的生效范围与权限\n\n" + __plugin__["changelog"]
+
 async def setup(ctx):
     await _native_setup(ctx)
 

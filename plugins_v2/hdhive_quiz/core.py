@@ -30,7 +30,7 @@ from ._quiz import (
 __plugin__ = {
     "name": "影巢答题红包",
     "id": "hdhive_quiz",
-    "version": "2.0.7",
+    "version": "2.0.8",
     "author": "AWdress",
     "scope": "user",
     "min_platform_version": "1.1.4.0",
@@ -51,6 +51,8 @@ __plugin__ = {
 }
 
 # ── 配置默认值（Vue 模式） ──
+__plugin__["changelog"] = "v2.0.8 修复答题群组名单\n- 已识别群组仅显示当前填写范围，移除无关或旧名称\n- 名单兼容中英文逗号、空白和数组；非空无效群组配置不再误放行\n\n" + __plugin__["changelog"]
+
 DEFAULTS = {
     "enabled": False,
     "bot_ids": "",
@@ -77,15 +79,21 @@ def _effective_cfg(ctx) -> dict:
     return {**DEFAULTS, **dict(ctx.config or {})}
 
 
-def _parse_ids(raw: str) -> set[int]:
+def _parse_ids(raw) -> set[int]:
     ids: set[int] = set()
-    for tok in re.split(r"[,，\s]+", str(raw or "").strip()):
+    items = raw if isinstance(raw, list) else re.split(r"[,，\s]+", str(raw or "").strip())
+    for tok in items:
         if tok:
             try:
-                ids.add(int(tok))
-            except ValueError:
+                ids.add(int(str(tok).strip()))
+            except (ValueError, TypeError):
                 pass
     return ids
+
+
+def _id_allowed(raw, value) -> bool:
+    configured = raw is not None and (bool(raw.strip()) if isinstance(raw, str) else bool(raw) if isinstance(raw, list) else True)
+    return not configured or value in _parse_ids(raw)
 
 
 def _chat_name(chat, fallback) -> str:
@@ -288,21 +296,21 @@ async def setup(ctx):
         cfg = _effective_cfg(ctx)
         if not cfg.get("enabled", False):
             return
-        bot_ids = _parse_ids(cfg.get("bot_ids", ""))
-        chat_ids = _parse_ids(cfg.get("chat_ids", ""))
-        if chat_ids and event.chat_id not in chat_ids:
+        bot_raw = cfg.get("bot_ids", "")
+        chat_raw = cfg.get("chat_ids", "")
+        if not _id_allowed(chat_raw, event.chat_id):
             return
 
         text = sanitize(message.text or getattr(message, "caption", None) or "")
         if not any(m in text for m in QUIZ_MARKERS):
             return
         sender_id = getattr(event, "sender_id", None)
-        if bot_ids and sender_id and sender_id not in bot_ids:
+        if sender_id and not _id_allowed(bot_raw, sender_id):
             return
         fu = await event.get_sender()
         if not (fu and getattr(fu, "bot", False)):
             return
-        if bot_ids and fu.id not in bot_ids:
+        if not _id_allowed(bot_raw, fu.id):
             return
         if not _answer_once(ctx, event.chat_id, message.id):
             return

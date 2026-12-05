@@ -1,6 +1,7 @@
 // Restored from the published unminified Config; retain all existing controls.
 import * as Vue from 'vue';
 import { useHostUi } from '../../../_frontend/hostUi.js';
+import { filterChatNames } from '../../../_frontend/chatNames.js';
 import './legacy.css';
 import './ios.css';
 
@@ -100,6 +101,9 @@ const cfg = ref({
 const tab = ref('settings');
 const saving = ref(false);
 const status = ref({});
+const resolvedGroupNames = Vue.computed(() => status.value.group_title
+  ? filterChatNames([{ id: status.value.group_id, title: status.value.group_title }], cfg.value.group_id)
+  : []);
 const topics = ref([]);
 
 let timer, alive = true;
@@ -223,8 +227,8 @@ return (_ctx, _cache) => {
                   [_vModelText, cfg.value.group_id]
                 ])
               ]),
-              (status.value.group_title)
-                ? (_openBlock(), _createElementBlock("div", _hoisted_9, "已识别：" + _toDisplayString(status.value.group_title) + " (" + _toDisplayString(cfg.value.group_id || '-') + ")", 1))
+              (resolvedGroupNames.value.length)
+                ? (_openBlock(), _createElementBlock("div", _hoisted_9, "已识别：" + _toDisplayString(resolvedGroupNames.value[0].title) + " (" + _toDisplayString(resolvedGroupNames.value[0].id) + ")", 1))
                 : _createCommentVNode("", true),
               _createElementVNode("label", _hoisted_10, [
                 _cache[16] || (_cache[16] = _createElementVNode("span", null, "管理员用户 ID", -1)),

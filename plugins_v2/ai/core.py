@@ -29,7 +29,7 @@ from ._reply import (
 __plugin__ = {
     "name": "AI 助手",
     "id": "ai",
-    "version": '2.2.4',
+    "version": '2.2.5',
     "author": "AWdress",
     "description": "私聊/群@你时 AI 人形对话，支持主动搭话、/ai 图文解释、文字及参考图生图；复用平台 AI 配置，默认原生富文本回复，非会员自动降级，支持引用、代码块、表格、完整链接与自定义回复模板。自带 Vue 配置界面。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/ai.png",
@@ -43,6 +43,7 @@ __plugin__ = {
 }
 
 __plugin__["changelog"] = 'v2.2.4 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
+__plugin__["changelog"] = "v2.2.5 修复会话范围识别\n- 各配置字段仅显示当前填写的会话，不再混入其他字段或历史会话\n- 会话名单支持中英文逗号、空白和数组；非空无效名单不再误放行，保留原有权限语义\n\n" + __plugin__["changelog"]
 
 # vue 模式无 config_schema：配置默认值集中在此，供后端读取（前端 Config.vue 用同一套默认
 # 初始化表单）。后端各处 ctx.config.get(key, 默认) 已带默认值，此处仅作文档/单点参考。
@@ -97,26 +98,34 @@ _RECENT_MAX = 50          # 每群最多缓存多少条
 _RECENT_TTL = 3600        # 只从最近 1 小时内的消息里挑，避免回复陈旧消息
 
 
-def _whitelist_ok(chat_id: int, raw: str) -> bool:
-    if not raw:
-        return True
-    try:
-        allowed = [int(c.strip()) for c in str(raw).split(",") if c.strip()]
-        return chat_id in allowed
-    except ValueError:
-        return True
+def _ids_configured(raw) -> bool:
+    """只有真正留空才表示不限，填写了无效内容不能扩大生效范围。"""
+    if raw is None:
+        return False
+    if isinstance(raw, str):
+        return bool(raw.strip())
+    if isinstance(raw, (list, tuple, set)):
+        return bool(raw)
+    return True
+
+
+def _whitelist_ok(chat_id: int, raw) -> bool:
+    return not _ids_configured(raw) or chat_id in _parse_ids(raw)
 
 
 def _parse_ids(raw) -> list[int]:
     out = []
-    for c in str(raw or "").replace("\n", ",").split(","):
-        c = c.strip()
-        if not c:
-            continue
-        try:
-            out.append(int(c))
-        except ValueError:
-            pass
+    items = raw if isinstance(raw, (list, tuple, set)) else [raw]
+    for item in items:
+        for c in re.split(r"[,，\s]+", str(item if item is not None else "").strip()):
+            if not c:
+                continue
+            try:
+                value = int(c)
+            except ValueError:
+                continue
+            if value not in out:
+                out.append(value)
     return out
 
 
@@ -133,7 +142,6 @@ async def _chat_name_items(ctx) -> list[dict]:
         for value in _parse_ids(cfg.get(key, "")):
             if value not in values:
                 values.append(value)
-    values.extend(x for x in _chat_names if x not in values)
     apps = list(getattr(ctx, "user_apps", None) or [])
     items = []
     for value in values:
@@ -343,9 +351,9 @@ async def setup(ctx):
                 return
             # 指定群组限制：留空=所有群；填了则只在这些群生效。
             # 主动搭话的群也一并放行，保证群友回复主动消息后能续聊。
-            gids = _parse_ids(cfg.get("group_chat_ids", ""))
-            if gids:
-                allowed = set(gids)
+            group_ids = cfg.get("group_chat_ids", "")
+            if _ids_configured(group_ids):
+                allowed = set(_parse_ids(group_ids))
                 if cfg.get("enable_proactive", False):
                     allowed |= set(_parse_ids(cfg.get("proactive_chat_ids", "")))
                 if chat_id not in allowed:

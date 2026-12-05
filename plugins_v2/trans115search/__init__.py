@@ -1,6 +1,8 @@
 """AWBotHub 原生 115 搜索结果转发插件。"""
 from __future__ import annotations
-__plugin__={"id":"trans115search","name":"115搜索结果转发","version":"2.0.0","author":"AWdress","scope":"user","plugin_api_version":2,"requirements":[],"render_mode":"schema","description":"监听来源会话里机器人发送的列表消息，并转发到指定目标会话。","icon":"https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/family_cloud_media.png","tags":["115资源搜索","网盘检索","列表转发"],"config_schema":{"resolved_chat_names":{"type":"info","label":"已识别会话名称","section":"基本配置","order":9},"source_chat_id":{"type":"chat","default":-1002466900287,"label":"来源会话ID","section":"基本配置","order":10,"chat_types":["group","channel"],"multi":False},"target_chat_id":{"type":"chat","default":0,"label":"转发到会话ID","section":"基本配置","order":11,"chat_types":["group","channel"],"multi":False},"keyword":{"type":"string","default":"列表","label":"触发关键词","section":"基本配置","order":12}},"changelog":"v2.0.0 原生 AWBotHub 迁移\n- 使用 Telethon 原生实体与格式实体发送\n- 保留来源、目标名称解析和机器人过滤\n- 移除旧版兼容运行层"}
+__plugin__={"id":"trans115search","name":"115搜索结果转发","version":"2.0.1","author":"AWdress","scope":"user","plugin_api_version":2,"requirements":[],"render_mode":"schema","description":"监听来源会话里机器人发送的列表消息，并转发到指定目标会话。","icon":"https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/family_cloud_media.png","tags":["115资源搜索","网盘检索","列表转发"],"config_schema":{"resolved_chat_names":{"type":"info","label":"已识别会话名称","section":"基本配置","order":9},"source_chat_id":{"type":"chat","default":-1002466900287,"label":"来源会话ID","section":"基本配置","order":10,"chat_types":["group","channel"],"multi":False},"target_chat_id":{"type":"chat","default":0,"label":"转发到会话ID","section":"基本配置","order":11,"chat_types":["group","channel"],"multi":False},"keyword":{"type":"string","default":"列表","label":"触发关键词","section":"基本配置","order":12}},"changelog":"v2.0.0 原生 AWBotHub 迁移\n- 使用 Telethon 原生实体与格式实体发送\n- 保留来源、目标名称解析和机器人过滤\n- 移除旧版兼容运行层"}
+__plugin__["changelog"] = "v2.0.1 修复来源与目标名称残留\n- 清空会话配置或没有可用客户端时清除旧的已识别名称\n- 仅修正辅助名称显示，不改变定时、监听或转发的生效范围与权限\n\n" + __plugin__["changelog"]
+
 def _peer(raw):
     value=str(raw or "").strip()
     if not value:return None
@@ -13,11 +15,11 @@ async def _name(client,value):
     except Exception:return str(value)
 async def setup(ctx):
     source=_peer(ctx.config.get("source_chat_id"));target=_peer(ctx.config.get("target_chat_id"))
+    labels=[]
     if ctx.user:
-        labels=[]
         for prefix,value in (("来源",source),("目标",target)):
             if value is not None:labels.append(f"{prefix}: {await _name(ctx.user,value)} ({value})")
-        if labels:ctx.update_config({"resolved_chat_names":"；".join(labels)})
+    ctx.update_config({"resolved_chat_names":"；".join(labels)})
     @ctx.on_message(incoming=True,outgoing=False)
     async def forward(event):
         source=_peer(ctx.config.get("source_chat_id"));target=_peer(ctx.config.get("target_chat_id"))

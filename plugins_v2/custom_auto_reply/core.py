@@ -8,7 +8,7 @@
 __plugin__ = {
     "name": "定时自动回复",
     "id": "custom_auto_reply",
-    "version": "1.0.12",
+    "version": "2.0.3",
     "author": "AWdress",
     "description": "到点自动用你的账号往指定群/会话发消息。支持多个会话，每个会话可单独设时间和内容。时间支持每天定点、每隔几小时/几分钟、或 cron 表达式。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/family_reply.png",
@@ -87,6 +87,8 @@ __plugin__ = {
 }
 
 
+__plugin__["changelog"] = "v2.0.3 修复定时会话名称残留\n- 清空会话配置或没有可用客户端时清除旧的已识别名称\n- 仅修正辅助名称显示，不改变定时、监听或转发的生效范围与权限\n\n" + __plugin__["changelog"]
+
 def _normalize_chat_id(raw):
     """目标会话：@用户名 原样返回，纯数字转 int，非法返回 None。"""
     s = str(raw or "").strip()
@@ -116,6 +118,7 @@ async def _resolve_name(client, target) -> str:
 async def _update_config_names(ctx) -> None:
     apps = list(ctx.users)
     if not apps:
+        ctx.update_config({"resolved_chat_names": ""})
         return
     values = []
     for item in (ctx.config.get("target_chat_id") or []):
@@ -124,8 +127,7 @@ async def _update_config_names(ctx) -> None:
             if value is not None and value not in values:
                 values.append(value)
     labels = [f"{await _resolve_name(apps[0], value)} ({value})" for value in values]
-    if labels:
-        ctx.update_config({"resolved_chat_names": "，".join(labels)})
+    ctx.update_config({"resolved_chat_names": "，".join(labels)})
 
 
 def _parse_timespec(raw):

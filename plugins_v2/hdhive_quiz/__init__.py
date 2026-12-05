@@ -5,7 +5,7 @@ from .core import setup as _native_setup, teardown as _native_teardown
 
 __plugin__ = {'name': '影巢答题红包',
  'id': 'hdhive_quiz',
- 'version': '2.0.7',
+ 'version': '2.0.8',
  'plugin_api_version': 2,
  'author': 'AWdress',
  'scope': 'user',
@@ -84,3 +84,5 @@ async def teardown(ctx):
     await _native_teardown(ctx)
 
 __plugin__["name"] = '影巢答题红包'
+
+__plugin__["changelog"] = "v2.0.8 修复答题群组名单\n- 已识别群组仅显示当前填写范围，移除无关或旧名称\n- 名单兼容中英文逗号、空白和数组；非空无效群组配置不再误放行\n\n" + __plugin__["changelog"]

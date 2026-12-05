@@ -15,7 +15,7 @@
         <div class="section">
           <h3>监控范围</h3>
           <label class="row"><span>监控频道/群组</span><input v-model="cfg.monitor_ids" class="inp" placeholder="留空=监控所有会话，多个 ID 用逗号分隔" /></label>
-          <div v-if="chatNames.length" class="chat-names"><span class="chat-label">已识别：</span><span v-for="item in chatNames" :key="item.id" class="chat-name">{{ item.title }} ({{ item.id }})</span></div>
+          <div v-if="configuredChatNames.length" class="chat-names"><span class="chat-label">已识别：</span><span v-for="item in configuredChatNames" :key="item.id" class="chat-name">{{ item.title }} ({{ item.id }})</span></div>
           <div class="fld">
             <span class="lbl">转存类型</span>
             <div class="chips">
@@ -86,6 +86,7 @@ import { ref, computed, onMounted } from 'vue'
 import IosSettings from '../../../_frontend/IosSettings.vue'
 import { useHostUi } from '../../../_frontend/hostUi.js'
 import HostField from '../../../_frontend/HostField.vue'
+import { filterChatNames } from '../../../_frontend/chatNames.js'
 
 const props = defineProps({ pluginId: { type: String, required: true }, host: { type: Object, required: true } })
 const { LoadingState, ErrorState, DataTable } = useHostUi(props.host)
@@ -106,6 +107,7 @@ const testing = ref(false)
 const testResult = ref(null)
 const logs = ref([])
 const chatNames = ref([])
+const configuredChatNames = computed(() => filterChatNames(chatNames.value, cfg.value.monitor_ids))
 
 const mediaTypes = computed({
   get: () => Array.isArray(cfg.value.media_types) ? cfg.value.media_types : [],

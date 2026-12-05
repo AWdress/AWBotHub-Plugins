@@ -30,7 +30,7 @@ return (_ctx, _cache) => {
 };
 const IosSettings = /*#__PURE__*/_export_sfc(_sfc_main$2, [['__scopeId',"data-v-3b88f062"]]);
 
-const {computed: computed$1,defineComponent,h,watch} = await importShared('vue');
+const {computed: computed$2,defineComponent,h,watch} = await importShared('vue');
 
 // Resolve per mounted surface: never retain a host or its dialogs across logins.
 // Older platforms keep working; current platforms render their own components.
@@ -70,10 +70,10 @@ const TableFallback = defineComponent({
     emptyTitle: { type: String, default: '暂无数据' } },
   emits: ['update:page', 'page-change', 'retry'],
   setup(props, { emit, slots }) {
-    const size = computed$1(() => Math.min(200, pageNumber(props.pageSize, 20)));
-    const total = computed$1(() => props.serverSide ? Math.max(0, Number(props.total ?? props.rows.length) || 0) : props.rows.length);
-    const pages = computed$1(() => Math.max(1, Math.ceil(total.value / size.value)));
-    const page = computed$1(() => Math.min(pages.value, pageNumber(props.page)));
+    const size = computed$2(() => Math.min(200, pageNumber(props.pageSize, 20)));
+    const total = computed$2(() => props.serverSide ? Math.max(0, Number(props.total ?? props.rows.length) || 0) : props.rows.length);
+    const pages = computed$2(() => Math.max(1, Math.ceil(total.value / size.value)));
+    const page = computed$2(() => Math.min(pages.value, pageNumber(props.page)));
     const change = next => {
       const value = Math.max(1, Math.min(pages.value, next));
       if (value === props.page) return
@@ -127,7 +127,7 @@ function useHostUi(host) {
 const {resolveDynamicComponent:_resolveDynamicComponent,openBlock:_openBlock$1,createBlock:_createBlock$1,createCommentVNode:_createCommentVNode$1,renderSlot:_renderSlot} = await importShared('vue');
 
 
-const {computed} = await importShared('vue');
+const {computed: computed$1} = await importShared('vue');
 
 
 const _sfc_main$1 = {
@@ -142,7 +142,7 @@ const _sfc_main$1 = {
 
 const props = __props;
 
-const control = computed(() => props.host.ui?.FieldInput);
+const control = computed$1(() => props.host.ui?.FieldInput);
 
 return (_ctx, _cache) => {
   return (control.value)
@@ -159,6 +159,25 @@ return (_ctx, _cache) => {
 }
 
 };
+
+// Name lookup responses may also contain other fields or historical chats.
+// They are a title dictionary, never the selected/effective scope themselves.
+function chatId(value) {
+  const text = String(value ?? '').trim();
+  if (!/^[+-]?\d+$/.test(text)) return null
+  try { return BigInt(text).toString() } catch { return null }
+}
+
+function filterChatNames(items, raw, separators = /[,，\s]+/) {
+  const names = new Map();
+  for (const item of Array.isArray(items) ? items : []) {
+    const id = chatId(item?.id);
+    if (id !== null && !names.has(id)) names.set(id, item);
+  }
+  const tokens = Array.isArray(raw) ? raw : String(raw ?? '').split(separators);
+  const selected = new Set(tokens.map(chatId).filter(id => id !== null));
+  return [...selected].filter(id => names.has(id)).map(id => names.get(id))
+}
 
 const {normalizeClass:_normalizeClass,createElementVNode:_createElementVNode,normalizeStyle:_normalizeStyle,unref:_unref,openBlock:_openBlock,createBlock:_createBlock,createCommentVNode:_createCommentVNode,vModelText:_vModelText,withDirectives:_withDirectives,renderList:_renderList,Fragment:_Fragment,createElementBlock:_createElementBlock,toDisplayString:_toDisplayString,vModelSelect:_vModelSelect,vModelCheckbox:_vModelCheckbox,vModelDynamic:_vModelDynamic,withCtx:_withCtx,createVNode:_createVNode} = await importShared('vue');
 
@@ -215,7 +234,7 @@ const _hoisted_31 = { class: "toolbar" };
 const _hoisted_32 = { class: "muted" };
 const _hoisted_33 = { class: "gold" };
 
-const {ref,onMounted} = await importShared('vue');
+const {ref,computed,onMounted} = await importShared('vue');
 
 
 const _sfc_main = {
@@ -250,6 +269,7 @@ const historyColumns = [
   { key: 'reward', label: '奖励', numeric: true },
 ];
 const chatNames = ref([]);
+const configuredChatNames = computed(() => filterChatNames(chatNames.value, cfg.value.valid_groups));
 const secretVisible = ref(false);
 
 onMounted(async () => {
@@ -383,10 +403,10 @@ return (_ctx, _cache) => {
                           [_vModelText, cfg.value.valid_groups]
                         ])
                       ]),
-                      (chatNames.value.length)
+                      (configuredChatNames.value.length)
                         ? (_openBlock(), _createElementBlock("div", _hoisted_8, [
                             _cache[19] || (_cache[19] = _createElementVNode("span", { class: "chat-label" }, "已识别：", -1)),
-                            (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(chatNames.value, (item) => {
+                            (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(configuredChatNames.value, (item) => {
                               return (_openBlock(), _createElementBlock("span", {
                                 key: item.id,
                                 class: "chat-name"
@@ -665,6 +685,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-d87e7981"]]);
+const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-e521fa27"]]);
 
 export { Config as default };

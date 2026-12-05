@@ -12,6 +12,8 @@ import asyncio
 import random
 
 from .helpers import (
+    configured_id_allowed,
+    parse_groups,
     generate_difficult_bomb_number,
     build_shrink_config,
     calc_shrink_amount,
@@ -54,15 +56,8 @@ class NumberBombGame:
             return False
         # 按群覆盖：在停用列表里的群即使总开关开着也不删
         if chat_id is not None:
-            raw = self.config.get("no_delete_groups")
-            items = raw if isinstance(raw, list) else str(raw or "").replace(",", "\n").split("\n")
-            for part in items:
-                if str(part).strip():
-                    try:
-                        if int(part) == chat_id:
-                            return False
-                    except (ValueError, TypeError):
-                        pass
+            if chat_id in parse_groups(self.config.get("no_delete_groups")):
+                return False
         return True
 
     async def _schedule_auto_delete(self, message, delay: int = 15):
@@ -172,7 +167,7 @@ class NumberBombGame:
     # ── 开始游戏 ─────────────────────────────────────────────────────────────
     async def start_game(self, client, message, admin_id: int, continuous: bool = False) -> bool:
         chat_id = message.chat_id
-        if chat_id not in self.valid_groups and self.valid_groups:
+        if not configured_id_allowed(self.config.get("valid_groups"), chat_id) or (self.valid_groups and chat_id not in self.valid_groups):
             self.log.warning("群组 %s 不在有效群组列表中", chat_id)
             return False
         sender = getattr(message, "_bomb_sender", None)
@@ -307,7 +302,7 @@ class NumberBombGame:
         if sender is None:
             return False
         user_id = sender.id
-        if chat_id not in self.valid_groups and self.valid_groups:
+        if not configured_id_allowed(self.config.get("valid_groups"), chat_id) or (self.valid_groups and chat_id not in self.valid_groups):
             return False
 
         if not self.state_manager.is_game_active(chat_id):

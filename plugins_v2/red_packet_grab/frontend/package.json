@@ -1,6 +1,6 @@
 {
   "name": "@awbothub-plugins/red_packet_grab-config",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "private": true,
   "type": "module",
   "scripts": { "dev": "vite", "build": "vite build" },

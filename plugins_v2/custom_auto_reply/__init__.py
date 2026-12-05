@@ -5,7 +5,7 @@ from .core import setup as _native_setup
 
 __plugin__ = {'name': '定时自动回复',
  'id': 'custom_auto_reply',
- 'version': '2.0.2',
+ 'version': '2.0.3',
  'plugin_api_version': 2,
  'requirements': [],
  'author': 'AWdress',
@@ -104,6 +104,8 @@ __plugin__ = {'name': '定时自动回复',
  'tags': ['定时消息', '多会话规则', '自动发送'],
  'changelog': 'v2.0.2 适配平台统一 Cron 编辑器\n- Cron 配置声明标准 format，由平台统一展示和校验\n\nv2.0.1 统一富文本表格通知\n- 定时发送成功和失败通知改为平台结构化表格\n\nv2.0.0 原生 AWBotHub 迁移\n- 使用平台原生间隔与 Cron 调度\n- 使用 Telethon 原生账号、会话及消息接口\n- 保留逐会话时间、内容和通知功能并移除旧版兼容层'}
 
+
+__plugin__["changelog"] = "v2.0.3 修复定时会话名称残留\n- 清空会话配置或没有可用客户端时清除旧的已识别名称\n- 仅修正辅助名称显示，不改变定时、监听或转发的生效范围与权限\n\n" + __plugin__["changelog"]
 
 async def setup(ctx):
     await _native_setup(ctx)

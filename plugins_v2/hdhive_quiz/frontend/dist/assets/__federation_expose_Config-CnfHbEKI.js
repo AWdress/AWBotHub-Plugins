@@ -54,7 +54,7 @@ const _hoisted_28 = { class: "tbl" };
 const _hoisted_29 = { class: "muted" };
 const _hoisted_30 = { key: 0 };
 
-const {ref,onMounted,onUnmounted} = await importShared('vue');
+const {ref,computed,onMounted,onUnmounted} = await importShared('vue');
 
 
 
@@ -76,6 +76,24 @@ const status = ref({});
 const syncing = ref(false);
 const history = ref([]);
 const chatNames = ref([]);
+// This bundle is maintained without a source frontend: filter locally, not via RPC.
+const configuredChatNames = computed(() => {
+  const normalize = value => {
+    const text = String(value ?? '').trim();
+    if (!/^[+-]?\d+$/.test(text)) return null;
+    try { return BigInt(text).toString(); } catch { return null; }
+  };
+  const raw = cfg.value.chat_ids;
+  const parts = Array.isArray(raw) ? raw : String(raw ?? '').split(/[,，\s]+/);
+  const ids = new Set(parts.map(normalize).filter(value => value !== null));
+  const seen = new Set();
+  return (Array.isArray(chatNames.value) ? chatNames.value : []).filter(item => {
+    const id = normalize(item?.id);
+    if (!ids.has(id) || seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+});
 
 let statusTimer;
 onMounted(async () => {
@@ -183,10 +201,10 @@ return (_ctx, _cache) => {
                   [_vModelText, cfg.value.chat_ids]
                 ])
               ]),
-              (chatNames.value.length)
+              (configuredChatNames.value.length)
                 ? (_openBlock(), _createElementBlock("div", _hoisted_9, [
                     _cache[15] || (_cache[15] = _createElementVNode("span", { class: "chat-label" }, "已识别：", -1)),
-                    (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(chatNames.value, (item) => {
+                    (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(configuredChatNames.value, (item) => {
                       return (_openBlock(), _createElementBlock("span", {
                         key: item.id,
                         class: "chat-name"

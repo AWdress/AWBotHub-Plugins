@@ -1,6 +1,25 @@
 import { importShared } from './__federation_fn_import-JrT3xvdd.js';
 import { u as useHostUi } from './hostUi-CgYmIcF_.js';
 
+// Name lookup responses may also contain other fields or historical chats.
+// They are a title dictionary, never the selected/effective scope themselves.
+function chatId(value) {
+  const text = String(value ?? '').trim();
+  if (!/^[+-]?\d+$/.test(text)) return null
+  try { return BigInt(text).toString() } catch { return null }
+}
+
+function filterChatNames(items, raw, separators = /[,，\s]+/) {
+  const names = new Map();
+  for (const item of Array.isArray(items) ? items : []) {
+    const id = chatId(item?.id);
+    if (id !== null && !names.has(id)) names.set(id, item);
+  }
+  const tokens = Array.isArray(raw) ? raw : String(raw ?? '').split(separators);
+  const selected = new Set(tokens.map(chatId).filter(id => id !== null));
+  return [...selected].filter(id => names.has(id)).map(id => names.get(id))
+}
+
 // Restored from the published unminified Config; retain all existing controls.
 const Vue = await importShared('vue');
 
@@ -94,6 +113,9 @@ const cfg = ref({
 const tab = ref('settings');
 const saving = ref(false);
 const status = ref({});
+const resolvedGroupNames = Vue.computed(() => status.value.group_title
+  ? filterChatNames([{ id: status.value.group_id, title: status.value.group_title }], cfg.value.group_id)
+  : []);
 const topics = ref([]);
 
 let timer, alive = true;
@@ -217,8 +239,8 @@ return (_ctx, _cache) => {
                   [_vModelText, cfg.value.group_id]
                 ])
               ]),
-              (status.value.group_title)
-                ? (_openBlock(), _createElementBlock("div", _hoisted_9, "已识别：" + _toDisplayString(status.value.group_title) + " (" + _toDisplayString(cfg.value.group_id || '-') + ")", 1))
+              (resolvedGroupNames.value.length)
+                ? (_openBlock(), _createElementBlock("div", _hoisted_9, "已识别：" + _toDisplayString(resolvedGroupNames.value[0].title) + " (" + _toDisplayString(resolvedGroupNames.value[0].id) + ")", 1))
                 : _createCommentVNode("", true),
               _createElementVNode("label", _hoisted_10, [
                 _cache[16] || (_cache[16] = _createElementVNode("span", null, "管理员用户 ID", -1)),

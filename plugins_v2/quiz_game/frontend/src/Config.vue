@@ -34,7 +34,7 @@
         <div class="section">
           <h3>群组设置</h3>
           <label class="row"><span>允许的群组</span><input v-model="cfg.valid_groups" class="inp" placeholder="留空=不限制，多个 ID 用逗号分隔" /></label>
-          <div v-if="chatNames.length" class="chat-names"><span class="chat-label">已识别：</span><span v-for="item in chatNames" :key="item.id" class="chat-name">{{ item.title }} ({{ item.id }})</span></div>
+          <div v-if="configuredChatNames.length" class="chat-names"><span class="chat-label">已识别：</span><span v-for="item in configuredChatNames" :key="item.id" class="chat-name">{{ item.title }} ({{ item.id }})</span></div>
           <label class="row row-top"><span>答题黑名单</span><textarea v-model="cfg.blacklist_users" class="inp textarea" rows="4" placeholder="用户 ID 或 @username，支持逗号或换行分隔" /></label>
           <p class="tip">黑名单用户的答案将被静默忽略，不提示、不计分，也不会发放奖励。</p>
         </div>
@@ -94,10 +94,11 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import IosSettings from '../../../_frontend/IosSettings.vue'
 import { useHostUi } from '../../../_frontend/hostUi.js'
 import HostField from '../../../_frontend/HostField.vue'
+import { filterChatNames } from '../../../_frontend/chatNames.js'
 
 const props = defineProps({
   pluginId: { type: String, required: true },
@@ -126,6 +127,7 @@ const historyColumns = [
   { key: 'reward', label: '奖励', numeric: true },
 ]
 const chatNames = ref([])
+const configuredChatNames = computed(() => filterChatNames(chatNames.value, cfg.value.valid_groups))
 const secretVisible = ref(false)
 
 onMounted(async () => {

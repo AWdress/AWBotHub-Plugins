@@ -3,7 +3,7 @@
 // 平台注入 props { pluginId, host }；host: getConfig/saveConfig/callApi/toast/token。
 // 两个页签：配置（左侧 6 分组 + 右侧明细）/ 最近推送（战绩 + 测试推送）。
 // 注：Webhook 入站地址由平台在配置弹窗底部独立展示，不在本组件内。
-import { ref, reactive, onBeforeUnmount, onMounted } from 'vue'
+import { computed, ref, reactive, onBeforeUnmount, onMounted } from 'vue'
 import IosSettings from '../../../_frontend/IosSettings.vue'
 import { useHostUi } from '../../../_frontend/hostUi.js'
 import HostField from '../../../_frontend/HostField.vue'
@@ -59,7 +59,10 @@ const saving = ref(false)
 const testing = ref(false)
 const cfg = reactive({ ...DEFAULTS })
 const secretVisible = reactive({ tmdb_api_key: false, tg_bot_token: false, wx_corp_secret: false })
-const tgChatName = ref('')
+const resolvedTgChat = ref(null)
+let chatNameRequest = 0
+const tgTargetKey = (value) => JSON.stringify(['tg_chat_id', 'tg_bot_token', 'tg_api_host'].map(key => String(value[key] || '').trim()))
+const tgChatName = computed(() => resolvedTgChat.value?.target === tgTargetKey(cfg) ? resolvedTgChat.value.label : '')
 
 const recent = ref([])
 const recentLoading = ref(false)
@@ -140,8 +143,9 @@ onMounted(load)
 async function save() {
   saving.value = true
   try {
-    await props.host.saveConfig({ ...cfg })
-    await loadChatName()
+    const values = { ...cfg }
+    await props.host.saveConfig(values)
+    await loadChatName(values)
     props.host.toast.success('配置已保存')
   } catch (e) {
     props.host.toast.error('保存失败：' + (e.message || e))
@@ -150,12 +154,17 @@ async function save() {
   }
 }
 
-async function loadChatName() {
-  tgChatName.value = ''
-  if (!cfg.tg_bot_token || !cfg.tg_chat_id) return
+async function loadChatName(values = cfg) {
+  const request = ++chatNameRequest
+  const target = tgTargetKey(values)
+  const id = String(values.tg_chat_id || '').trim()
+  resolvedTgChat.value = null
+  if (!values.tg_bot_token || !id) return
   try {
     const r = await props.host.callApi('/chat_name')
-    if (r.ok && r.title) tgChatName.value = `${r.title} (${r.id})`
+    if (alive && request === chatNameRequest && r.ok && r.title && String(r.id).trim() === id) {
+      resolvedTgChat.value = {target, label: `${r.title} (${r.id})`}
+    }
   } catch (_) { /* 名称解析失败时继续保留原 Chat ID */ }
 }
 

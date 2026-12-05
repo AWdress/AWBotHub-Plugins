@@ -19,7 +19,7 @@ from ._tmdb import TmdbApi, emby_has_tmdb_id, get_emby_tmdb_ids
 __plugin__ = {
     "name": "115频道监控",
     "id": "movie_monitor_115",
-    "version": '2.0.6',
+    "version": '2.0.7',
     "author": "AWdress",
     "description": "通用监控频道里的 115 分享，读取/识别 TMDB 后查 Emby 媒体库，缺失的转发给 CMS 入库机器人。可选电影/电视剧，默认全部。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/family_cloud_media.png",
@@ -31,6 +31,7 @@ __plugin__ = {
 }
 
 __plugin__["changelog"] = 'v2.0.6 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
+__plugin__["changelog"] = "v2.0.7 修复监控群组名称显示\n- 已识别群组仅对应当前填写的监控范围\n- 编辑或清空群组后不再显示旧名称，保留原有监控功能\n\n" + __plugin__["changelog"]
 
 # ── 配置默认值 ──
 DEFAULTS = {

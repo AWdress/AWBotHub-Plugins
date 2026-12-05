@@ -34,7 +34,7 @@ import requests
 __plugin__ = {
     "name": "AWEmbyPush",
     "id": "awembypush",
-    "version": '2.0.5',
+    "version": '2.0.6',
     "scope": "standalone",
     "author": "AWdress",
     "description": "监听 Emby/Jellyfin 入库 Webhook，经 TMDB 增强/剧集合并/去重后，通过 Telegram/企业微信/Bark 推送精美媒体通知。（自 MoviePilot 插件移植）自带 Vue 配置界面 + 最近推送/测试推送。",
@@ -47,6 +47,7 @@ __plugin__ = {
 }
 
 __plugin__["changelog"] = 'v2.0.5 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
+__plugin__["changelog"] = "v2.0.6 修复推送目标名称对应\n- 目标 ID 或推送凭据修改后不再显示原目标名称\n- 忽略过期或不匹配的名称回执，保留原有配置与推送功能\n\n" + __plugin__["changelog"]
 
 # vue 模式无 config_schema：配置默认值集中此处备查（后端 _load_config 里 c.get(k, 默认) 已带默认，
 # 前端 Config.vue 用同一套默认初始化表单）。

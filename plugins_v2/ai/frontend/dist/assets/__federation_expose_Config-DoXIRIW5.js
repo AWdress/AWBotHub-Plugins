@@ -160,6 +160,25 @@ return (_ctx, _cache) => {
 
 };
 
+// Name lookup responses may also contain other fields or historical chats.
+// They are a title dictionary, never the selected/effective scope themselves.
+function chatId(value) {
+  const text = String(value ?? '').trim();
+  if (!/^[+-]?\d+$/.test(text)) return null
+  try { return BigInt(text).toString() } catch { return null }
+}
+
+function filterChatNames(items, raw, separators = /[,，\s]+/) {
+  const names = new Map();
+  for (const item of Array.isArray(items) ? items : []) {
+    const id = chatId(item?.id);
+    if (id !== null && !names.has(id)) names.set(id, item);
+  }
+  const tokens = Array.isArray(raw) ? raw : String(raw ?? '').split(separators);
+  const selected = new Set(tokens.map(chatId).filter(id => id !== null));
+  return [...selected].filter(id => names.has(id)).map(id => names.get(id))
+}
+
 const {unref:_unref,openBlock:_openBlock,createBlock:_createBlock,createCommentVNode:_createCommentVNode,createElementVNode:_createElementVNode,createElementBlock:_createElementBlock,createTextVNode:_createTextVNode,normalizeClass:_normalizeClass,normalizeStyle:_normalizeStyle,renderList:_renderList,Fragment:_Fragment,toDisplayString:_toDisplayString,vModelCheckbox:_vModelCheckbox,withDirectives:_withDirectives,vModelSelect:_vModelSelect,vModelText:_vModelText,withCtx:_withCtx,createVNode:_createVNode,vShow:_vShow} = await importShared('vue');
 
 
@@ -198,7 +217,8 @@ const _hoisted_20 = {
 };
 const _hoisted_21 = {
   key: 1,
-  class: "ai-ios-chat-names"
+  class: "ai-ios-chat-names",
+  "aria-live": "polite"
 };
 const _hoisted_22 = { class: "ai-ios-row ai-ios-stacked" };
 const _hoisted_23 = { class: "ai-ios-host-field" };
@@ -209,7 +229,8 @@ const _hoisted_27 = { class: "ai-ios-toggle" };
 const _hoisted_28 = { class: "ai-ios-row ai-ios-stacked" };
 const _hoisted_29 = {
   key: 0,
-  class: "ai-ios-chat-names"
+  class: "ai-ios-chat-names",
+  "aria-live": "polite"
 };
 const _hoisted_30 = { class: "ai-ios-grid" };
 const _hoisted_31 = { class: "ai-ios-row" };
@@ -252,7 +273,8 @@ const _hoisted_48 = { class: "ai-ios-group" };
 const _hoisted_49 = { class: "ai-ios-row ai-ios-stacked" };
 const _hoisted_50 = {
   key: 0,
-  class: "ai-ios-chat-names"
+  class: "ai-ios-chat-names",
+  "aria-live": "polite"
 };
 const _hoisted_51 = { class: "ai-ios-savebar" };
 const _hoisted_52 = ["disabled"];
@@ -343,6 +365,9 @@ const loadError = ref('');
 const saving = ref(false);
 const cfg = reactive({ ...DEFAULTS });
 const chatNames = ref([]);
+const groupChatNames = computed(() => filterChatNames(chatNames.value, cfg.group_chat_ids));
+const proactiveChatNames = computed(() => filterChatNames(chatNames.value, cfg.proactive_chat_ids));
+const whitelistChatNames = computed(() => filterChatNames(chatNames.value, cfg.white_list_chats));
 const replyInput = ref(null);
 const explainReplyInput = ref(null);
 
@@ -710,10 +735,10 @@ return (_ctx, _cache) => {
                                       ])
                                     ]))
                                   : _createCommentVNode("", true),
-                                (chatNames.value.length)
+                                (cfg.enable_group_chat && groupChatNames.value.length)
                                   ? (_openBlock(), _createElementBlock("div", _hoisted_21, [
                                       _cache[39] || (_cache[39] = _createTextVNode("已识别：", -1)),
-                                      (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(chatNames.value, (item) => {
+                                      (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(groupChatNames.value, (item) => {
                                         return (_openBlock(), _createElementBlock("span", {
                                           key: item.id
                                         }, _toDisplayString(item.title) + " (" + _toDisplayString(item.id) + ")", 1))
@@ -798,10 +823,10 @@ return (_ctx, _cache) => {
                                             [_vModelText, cfg.proactive_chat_ids]
                                           ])
                                         ]),
-                                        (chatNames.value.length)
+                                        (proactiveChatNames.value.length)
                                           ? (_openBlock(), _createElementBlock("div", _hoisted_29, [
                                               _cache[47] || (_cache[47] = _createTextVNode("已识别：", -1)),
-                                              (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(chatNames.value, (item) => {
+                                              (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(proactiveChatNames.value, (item) => {
                                                 return (_openBlock(), _createElementBlock("span", {
                                                   key: item.id
                                                 }, _toDisplayString(item.title) + " (" + _toDisplayString(item.id) + ")", 1))
@@ -992,10 +1017,10 @@ return (_ctx, _cache) => {
                                             [_vModelText, cfg.white_list_chats]
                                           ])
                                         ]),
-                                        (chatNames.value.length)
+                                        (whitelistChatNames.value.length)
                                           ? (_openBlock(), _createElementBlock("div", _hoisted_50, [
                                               _cache[72] || (_cache[72] = _createTextVNode("已识别：", -1)),
-                                              (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(chatNames.value, (item) => {
+                                              (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(whitelistChatNames.value, (item) => {
                                                 return (_openBlock(), _createElementBlock("span", {
                                                   key: item.id
                                                 }, _toDisplayString(item.title) + " (" + _toDisplayString(item.id) + ")", 1))
@@ -1125,6 +1150,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-875105f3"]]);
+const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-0e43d672"]]);
 
 export { IosSettings as I, _export_sfc as _, Config as default };

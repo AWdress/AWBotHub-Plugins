@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'v
 import IosSettings from '../../../_frontend/IosSettings.vue'
 import { useHostUi } from '../../../_frontend/hostUi.js'
 import HostField from '../../../_frontend/HostField.vue'
+import { filterChatNames } from '../../../_frontend/chatNames.js'
 
 const props = defineProps({
   pluginId: { type: String, required: true },
@@ -58,6 +59,9 @@ const loadError = ref('')
 const saving = ref(false)
 const cfg = reactive({ ...DEFAULTS })
 const chatNames = ref([])
+const groupChatNames = computed(() => filterChatNames(chatNames.value, cfg.group_chat_ids))
+const proactiveChatNames = computed(() => filterChatNames(chatNames.value, cfg.proactive_chat_ids))
+const whitelistChatNames = computed(() => filterChatNames(chatNames.value, cfg.white_list_chats))
 const replyInput = ref(null)
 const explainReplyInput = ref(null)
 
@@ -272,7 +276,7 @@ function switchTab(value) {
               <label class="ai-ios-row ai-ios-switch"><span class="ai-ios-toggle"><input v-model="cfg.enable_private_chat" type="checkbox" role="switch" /><span class="ai-ios-toggle-track" aria-hidden="true"></span></span><span>私聊回复（私聊里直接对话）</span></label>
               <label class="ai-ios-row ai-ios-switch"><span class="ai-ios-toggle"><input v-model="cfg.enable_group_chat" type="checkbox" role="switch" /><span class="ai-ios-toggle-track" aria-hidden="true"></span></span><span>群聊回复（群里 @你 或回复你的消息时对话）</span></label>
               <label v-if="cfg.enable_group_chat" class="ai-ios-row ai-ios-stacked"><span>生效群组</span><textarea v-model="cfg.group_chat_ids" class="ai-ios-input" rows="2" placeholder="群ID逗号分隔，留空=所有群"></textarea></label>
-              <div v-if="chatNames.length" class="ai-ios-chat-names">已识别：<span v-for="item in chatNames" :key="item.id">{{ item.title }} ({{ item.id }})</span></div>
+              <div v-if="cfg.enable_group_chat && groupChatNames.length" class="ai-ios-chat-names" aria-live="polite">已识别：<span v-for="item in groupChatNames" :key="item.id">{{ item.title }} ({{ item.id }})</span></div>
               <label class="ai-ios-row ai-ios-stacked"><span>人设</span><textarea v-model="cfg.system_prompt" class="ai-ios-input" rows="8" placeholder="系统提示词"></textarea></label>
               <div class="ai-ios-host-field"><HostField :host="host" name="max_history" :spec="{ type: 'number', label: '记忆条数', min: 0, max: 40, help: '每会话保留多少条历史，0 表示不记忆。' }" :value="cfg.max_history" @update="cfg.max_history = $event"><label class="ai-ios-row"><span>记忆条数</span><input v-model.number="cfg.max_history" class="ai-ios-input ai-ios-small" type="number" min="0" max="40" /><span class="ai-ios-hint">每会话保留多少条历史，0=不记忆</span></label></HostField></div>
             </section>
@@ -284,7 +288,7 @@ function switchTab(value) {
               <p class="ai-ios-tip">在下方群组里每隔随机时间挑一条群友近期消息主动接话开启话题；群友回复你后走人形对话续聊（需“群聊回复”开着）。开启后请重载或重新启用插件。</p>
               <template v-if="cfg.enable_proactive">
                 <label class="ai-ios-row ai-ios-stacked"><span>搭话群组</span><textarea v-model="cfg.proactive_chat_ids" class="ai-ios-input" rows="2" placeholder="群ID逗号分隔，必填"></textarea></label>
-                <div v-if="chatNames.length" class="ai-ios-chat-names">已识别：<span v-for="item in chatNames" :key="item.id">{{ item.title }} ({{ item.id }})</span></div>
+                <div v-if="proactiveChatNames.length" class="ai-ios-chat-names" aria-live="polite">已识别：<span v-for="item in proactiveChatNames" :key="item.id">{{ item.title }} ({{ item.id }})</span></div>
                 <div class="ai-ios-grid">
                   <label class="ai-ios-row"><span>间隔最小</span><input v-model.number="cfg.proactive_min_minutes" class="ai-ios-input ai-ios-small" type="number" min="5" max="720" /><span class="ai-ios-hint">分钟</span></label>
                   <label class="ai-ios-row"><span>间隔最大</span><input v-model.number="cfg.proactive_max_minutes" class="ai-ios-input ai-ios-small" type="number" min="5" max="1440" /><span class="ai-ios-hint">分钟</span></label>
@@ -322,7 +326,7 @@ function switchTab(value) {
             <h3 class="ai-ios-title">生效范围</h3>
             <section class="ai-ios-group">
               <label class="ai-ios-row ai-ios-stacked"><span>会话白名单</span><textarea v-model="cfg.white_list_chats" class="ai-ios-input" rows="2" placeholder="会话ID逗号分隔，留空=所有会话"></textarea></label>
-              <div v-if="chatNames.length" class="ai-ios-chat-names">已识别：<span v-for="item in chatNames" :key="item.id">{{ item.title }} ({{ item.id }})</span></div>
+              <div v-if="whitelistChatNames.length" class="ai-ios-chat-names" aria-live="polite">已识别：<span v-for="item in whitelistChatNames" :key="item.id">{{ item.title }} ({{ item.id }})</span></div>
             </section>
           </template>
           <div class="ai-ios-savebar"><button type="button" class="ai-ios-button ai-ios-primary ai-ios-large" :disabled="saving || !configReady" @click="save">{{ saving ? '保存中…' : '保存配置' }}</button></div>

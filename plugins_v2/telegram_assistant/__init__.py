@@ -8,7 +8,7 @@ from ._components import auto_avatar, auto_changename, getmsg, id as id_plugin, 
 __plugin__ = {
     "id": "telegram_assistant",
     "name": "Telegram 助手",
-    "version": '0.1.1',
+    "version": '0.1.2',
     "author": "AWdress",
     "scope": "user",
     "plugin_api_version": 2,
@@ -74,6 +74,7 @@ __plugin__ = {
 
 __plugin__["changelog"] = 'v0.1.0 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
 __plugin__["changelog"] = 'v0.1.1 修正消息贴图气泡布局\n- 气泡增加连贯的弧形小尾巴，头像改为左下底对齐\n- 保留透明 WebP、原生贴纸及昵称／正文 Emoji\n\n' + __plugin__["changelog"]
+__plugin__["changelog"] = "v0.1.2 修复转发会话名称缓存\n- 转发来源或目标修改、清空后不再展示旧会话名称\n- 保存规则后刷新识别结果，无有效名称时清除残留，不改变转发行为\n\n" + __plugin__["changelog"]
 
 
 class _ConfigView(dict):

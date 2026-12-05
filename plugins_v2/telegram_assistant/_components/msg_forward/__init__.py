@@ -686,12 +686,13 @@ async def setup(ctx):
             if count or trigger!="定时":ctx.log.info("[消息转发助手] %s",message)
             else:ctx.log.debug("[消息转发助手] %s",message)
             return count,skipped
+    labels=[]
     if ctx.user:
         values=[]
         for rule in ctx.config.get("rules") or []:
             if isinstance(rule,dict):values.extend([p for key in ("source","targets") for p in (_peer(x) for x in _split(rule.get(key))) if p is not None])
         labels=[f"{await resolve(ctx.user,value)} ({value})" for value in dict.fromkeys(values)]
-        if labels:ctx.update_config({"resolved_chat_names":", ".join(labels)})
+    ctx.update_config({"resolved_chat_names":", ".join(labels)})
 
     @ctx.on_message(incoming=True,outgoing=False)
     async def relay(event):

@@ -160,6 +160,25 @@ return (_ctx, _cache) => {
 
 };
 
+// Name lookup responses may also contain other fields or historical chats.
+// They are a title dictionary, never the selected/effective scope themselves.
+function chatId(value) {
+  const text = String(value ?? '').trim();
+  if (!/^[+-]?\d+$/.test(text)) return null
+  try { return BigInt(text).toString() } catch { return null }
+}
+
+function filterChatNames(items, raw, separators = /[,，\s]+/) {
+  const names = new Map();
+  for (const item of Array.isArray(items) ? items : []) {
+    const id = chatId(item?.id);
+    if (id !== null && !names.has(id)) names.set(id, item);
+  }
+  const tokens = Array.isArray(raw) ? raw : String(raw ?? '').split(separators);
+  const selected = new Set(tokens.map(chatId).filter(id => id !== null));
+  return [...selected].filter(id => names.has(id)).map(id => names.get(id))
+}
+
 const {unref:_unref,openBlock:_openBlock,createBlock:_createBlock,createCommentVNode:_createCommentVNode,normalizeClass:_normalizeClass,createElementVNode:_createElementVNode,normalizeStyle:_normalizeStyle,vModelText:_vModelText,withDirectives:_withDirectives,renderList:_renderList,Fragment:_Fragment,createElementBlock:_createElementBlock,toDisplayString:_toDisplayString,createTextVNode:_createTextVNode,vModelCheckbox:_vModelCheckbox,vModelDynamic:_vModelDynamic,withCtx:_withCtx,createVNode:_createVNode} = await importShared('vue');
 
 
@@ -248,6 +267,7 @@ const testing = ref(false);
 const testResult = ref(null);
 const logs = ref([]);
 const chatNames = ref([]);
+const configuredChatNames = computed(() => filterChatNames(chatNames.value, cfg.value.monitor_ids));
 
 const mediaTypes = computed({
   get: () => Array.isArray(cfg.value.media_types) ? cfg.value.media_types : [],
@@ -375,10 +395,10 @@ return (_ctx, _cache) => {
                               [_vModelText, cfg.value.monitor_ids]
                             ])
                           ]),
-                          (chatNames.value.length)
+                          (configuredChatNames.value.length)
                             ? (_openBlock(), _createElementBlock("div", _hoisted_9, [
                                 _cache[22] || (_cache[22] = _createElementVNode("span", { class: "chat-label" }, "已识别：", -1)),
-                                (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(chatNames.value, (item) => {
+                                (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(configuredChatNames.value, (item) => {
                                   return (_openBlock(), _createElementBlock("span", {
                                     key: item.id,
                                     class: "chat-name"
@@ -669,6 +689,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-89b0b41a"]]);
+const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-f804ae0a"]]);
 
 export { Config as default };

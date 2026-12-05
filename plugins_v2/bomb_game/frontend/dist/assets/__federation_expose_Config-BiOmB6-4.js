@@ -21,10 +21,6 @@ const _hoisted_4 = {
 const _hoisted_5 = { class: "section" };
 const _hoisted_6 = { class: "row" };
 const _hoisted_7 = { class: "row" };
-const _hoisted_8 = {
-  key: 0,
-  class: "chat-names"
-};
 const _hoisted_9 = { class: "section" };
 const _hoisted_10 = { class: "row" };
 const _hoisted_11 = { class: "row" };
@@ -66,7 +62,36 @@ const _hoisted_34 = { class: "muted" };
 const _hoisted_35 = { class: "gold" };
 const _hoisted_36 = { key: 0 };
 
-const {ref,onMounted} = await importShared('vue');
+const {ref,computed,onMounted} = await importShared('vue');
+
+// Keep labels scoped to the current field, even before saving the configuration.
+function filterConfiguredChatNames(items, raw) {
+  const normalize = value => {
+    const text = String(value ?? '').trim();
+    if (!/^[+-]?\d+$/.test(text)) return null;
+    try { return BigInt(text).toString(); } catch { return null; }
+  };
+  const parts = Array.isArray(raw) ? raw : String(raw ?? '').split(/[,，\s]+/);
+  const ids = new Set(parts.map(normalize).filter(value => value !== null));
+  const seen = new Set();
+  return (Array.isArray(items) ? items : []).filter(item => {
+    const id = normalize(item?.id);
+    if (!ids.has(id) || seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+}
+
+function renderChatNames(items, key) {
+  return items.length
+    ? (_openBlock(), _createElementBlock('div', { key, class: 'chat-names' }, [
+        _createElementVNode('span', { class: 'chat-label' }, '已识别：'),
+        (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(items, item =>
+          (_openBlock(), _createElementBlock('span', { key: item.id, class: 'chat-name' }, _toDisplayString(item.title) + ' (' + _toDisplayString(item.id) + ')', 1))
+        ), 128))
+      ]))
+    : _createCommentVNode('', true);
+}
 
 
 
@@ -87,6 +112,9 @@ const tab = ref('settings');
 const saving = ref(false);
 const games = ref([]);
 const chatNames = ref([]);
+const validChatNames = computed(() => filterConfiguredChatNames(chatNames.value, cfg.value.valid_groups));
+const disabledChatNames = computed(() => filterConfiguredChatNames(chatNames.value, cfg.value.monitor_disabled_groups));
+const noDeleteChatNames = computed(() => filterConfiguredChatNames(chatNames.value, cfg.value.no_delete_groups));
 
 onMounted(async () => {
   try { Object.assign(cfg.value, await props.host.getConfig() || {}); }
@@ -148,6 +176,7 @@ return (_ctx, _cache) => {
                   [_vModelText, cfg.value.valid_groups]
                 ])
               ]),
+              renderChatNames(validChatNames.value, 'valid-groups'),
               _createElementVNode("label", _hoisted_7, [
                 _cache[21] || (_cache[21] = _createElementVNode("span", null, "临时停用的群", -1)),
                 _withDirectives(_createElementVNode("input", {
@@ -158,17 +187,7 @@ return (_ctx, _cache) => {
                   [_vModelText, cfg.value.monitor_disabled_groups]
                 ])
               ]),
-              (chatNames.value.length)
-                ? (_openBlock(), _createElementBlock("div", _hoisted_8, [
-                    _cache[22] || (_cache[22] = _createElementVNode("span", { class: "chat-label" }, "已识别：", -1)),
-                    (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(chatNames.value, (item) => {
-                      return (_openBlock(), _createElementBlock("span", {
-                        key: item.id,
-                        class: "chat-name"
-                      }, _toDisplayString(item.title) + " (" + _toDisplayString(item.id) + ")", 1))
-                    }), 128))
-                  ]))
-                : _createCommentVNode("", true)
+              renderChatNames(disabledChatNames.value, 'disabled-groups')
             ]),
             _createElementVNode("div", _hoisted_9, [
               _cache[27] || (_cache[27] = _createElementVNode("h3", null, "奖池设置", -1)),
@@ -385,7 +404,8 @@ return (_ctx, _cache) => {
                       [_vModelText, cfg.value.no_delete_groups]
                     ])
                   ]))
-                : _createCommentVNode("", true)
+                : _createCommentVNode("", true),
+              cfg.value.auto_delete_enabled ? renderChatNames(noDeleteChatNames.value, 'no-delete-groups') : _createCommentVNode('', true)
             ]),
             _createElementVNode("div", _hoisted_26, [
               _cache[43] || (_cache[43] = _createElementVNode("h3", null, "其他", -1)),

@@ -5,13 +5,13 @@ from collections import deque
 from datetime import datetime
 
 from .game import NumberBombGame
-from .helpers import (extract_amount, group_allowed, is_continuous_command,
-                      is_end_command, is_start_command, parse_bot_ids,
+from .helpers import (configured_id_allowed, extract_amount, is_continuous_command,
+                      is_end_command, is_start_command,
                       parse_groups, parse_guess, parse_plus_amount, text_of)
 from .state import GameStateManager
 
 __plugin__ = {
-    "id": "bomb_game", "name": "数字炸弹", "version": "2.0.1",
+    "id": "bomb_game", "name": "数字炸弹", "version": "2.0.2",
     "author": "AWdress", "scope": "user", "plugin_api_version": 2,
     "description": "群内数字炸弹竞猜：开启后群友回复+金额参与组奖池，轮流猜数字，猜中/范围耗尽即爆炸，中奖者按比例分奖池。",
     "requirements": [],
@@ -21,6 +21,8 @@ __plugin__ = {
     "resources": {"timeout_seconds": 120, "max_concurrency": 16, "max_background_tasks": 64},
     "changelog": "v2.0.1 iOS 风格配置页\n- 更新分组、控件与交互反馈，兼容平台透明主题与减少动态效果\n- 保留已有配置、默认值与业务接口\n\nv2.0.0 原生 AWBotHub 迁移\n- 移除旧版兼容运行层与 Pyrogram 模拟层\n- 使用 Telethon 原生事件和交互快速通道\n- 活跃游戏迁移到平台会话运行时，关键状态使用异步存储检查点\n- 后台等待与自动删除任务纳入平台生命周期管理",
 }
+
+__plugin__["changelog"] = "v2.0.2 修复群组名单显示与范围\n- 生效群、免删群和停用监控群分别显示各自选择的名称\n- 群组名单兼容中英文逗号、空白和数组；非空无效限制不再误放行\n\n" + __plugin__["changelog"]
 
 DEFAULTS = {
     "valid_groups": "", "entry_fee": 888, "pool_ratio": 50, "wait_time": 30,
@@ -41,9 +43,10 @@ async def _prepare_event(ctx, state, event):
         return None
     chat_id = int(event.chat_id)
     cfg = _cfg(ctx)
-    valid = parse_groups(cfg.get("valid_groups", ""))
+    valid_raw = cfg.get("valid_groups", "")
+    valid = parse_groups(valid_raw)
     disabled = parse_groups(cfg.get("monitor_disabled_groups", ""))
-    if (valid and not group_allowed(valid, chat_id)) or group_allowed(disabled, chat_id):
+    if not configured_id_allowed(valid_raw, chat_id) or chat_id in disabled:
         return None
     await state.ensure_session(chat_id)
     sender = await event.get_sender()
@@ -148,8 +151,7 @@ async def setup(ctx):
                     await state.checkpoint(chat_id)
                 return
         if cfg.get("require_transfer_confirm", False) and sender and getattr(sender, "bot", False):
-            bot_ids = parse_bot_ids(cfg.get("transfer_bot_ids", ""))
-            if not bot_ids or sender.id in bot_ids:
+            if configured_id_allowed(cfg.get("transfer_bot_ids", ""), sender.id):
                 amount = extract_amount(text)
                 if amount is not None: await transfer_confirm(event, amount, chat_id)
 

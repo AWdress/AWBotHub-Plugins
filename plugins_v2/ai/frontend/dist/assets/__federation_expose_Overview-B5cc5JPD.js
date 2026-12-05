@@ -1,5 +1,5 @@
 import { importShared } from './__federation_fn_import-JrT3xvdd.js';
-import Config, { _ as _export_sfc, I as IosSettings } from './__federation_expose_Config-BefwEvv4.js';
+import Config, { _ as _export_sfc, I as IosSettings } from './__federation_expose_Config-DoXIRIW5.js';
 
 const {createCommentVNode:_createCommentVNode,createElementVNode:_createElementVNode,createVNode:_createVNode,withCtx:_withCtx,openBlock:_openBlock,createBlock:_createBlock} = await importShared('vue');
 

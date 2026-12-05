@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import IosSettings from '../../../_frontend/IosSettings.vue'
 import { useHostUi } from '../../../_frontend/hostUi.js'
 import HostField from '../../../_frontend/HostField.vue'
+import { filterChatNames } from '../../../_frontend/chatNames.js'
 
 const props = defineProps({
   pluginId: { type: String, required: true },
@@ -48,6 +49,7 @@ const saveMessage = ref('')
 const saveError = ref(false)
 const history = ref([])
 const chatNames = ref([])
+const configuredChatNames = computed(() => filterChatNames(chatNames.value, cfg.target_groups, /[,\s]+/))
 const status = ref({ ocr_available: false, active_count: 0 })
 const groupsText = computed({
   get: () => Array.isArray(cfg.target_groups) ? cfg.target_groups.join('\n') : String(cfg.target_groups || ''),
@@ -181,7 +183,7 @@ function nameOf(id) {
               <p class="tip indent">验证码图片说明含任一关键词才尝试参与；正文拼手气红包按固定格式自动识别。</p>
               <label class="rpg-row top"><span>发包人白名单</span><textarea v-model="cfg.target_senders" class="inp" rows="4" placeholder="一行一个：用户ID 备注；留空不限" /></label>
               <label class="rpg-row top"><span>群组白名单</span><textarea v-model="groupsText" class="inp" rows="4" placeholder="一行一个群ID；留空不限" /></label>
-              <div v-if="chatNames.length" class="chat-names"><span class="chat-label">已识别：</span><span v-for="item in chatNames" :key="item.id" class="chat-name">{{ item.title }} ({{ item.id }})</span></div>
+              <div v-if="configuredChatNames.length" class="chat-names"><span class="chat-label">已识别：</span><span v-for="item in configuredChatNames" :key="item.id" class="chat-name">{{ item.title }} ({{ item.id }})</span></div>
             </section>
           </template>
           <template v-else-if="group === 'recognize'">

@@ -30,7 +30,7 @@ return (_ctx, _cache) => {
 };
 const IosSettings = /*#__PURE__*/_export_sfc(_sfc_main$2, [['__scopeId',"data-v-3b88f062"]]);
 
-const {computed: computed$1,defineComponent,h,watch} = await importShared('vue');
+const {computed: computed$2,defineComponent,h,watch} = await importShared('vue');
 
 // Resolve per mounted surface: never retain a host or its dialogs across logins.
 // Older platforms keep working; current platforms render their own components.
@@ -70,10 +70,10 @@ const TableFallback = defineComponent({
     emptyTitle: { type: String, default: '暂无数据' } },
   emits: ['update:page', 'page-change', 'retry'],
   setup(props, { emit, slots }) {
-    const size = computed$1(() => Math.min(200, pageNumber(props.pageSize, 20)));
-    const total = computed$1(() => props.serverSide ? Math.max(0, Number(props.total ?? props.rows.length) || 0) : props.rows.length);
-    const pages = computed$1(() => Math.max(1, Math.ceil(total.value / size.value)));
-    const page = computed$1(() => Math.min(pages.value, pageNumber(props.page)));
+    const size = computed$2(() => Math.min(200, pageNumber(props.pageSize, 20)));
+    const total = computed$2(() => props.serverSide ? Math.max(0, Number(props.total ?? props.rows.length) || 0) : props.rows.length);
+    const pages = computed$2(() => Math.max(1, Math.ceil(total.value / size.value)));
+    const page = computed$2(() => Math.min(pages.value, pageNumber(props.page)));
     const change = next => {
       const value = Math.max(1, Math.min(pages.value, next));
       if (value === props.page) return
@@ -127,7 +127,7 @@ function useHostUi(host) {
 const {resolveDynamicComponent:_resolveDynamicComponent,openBlock:_openBlock$1,createBlock:_createBlock$1,createCommentVNode:_createCommentVNode$1,renderSlot:_renderSlot} = await importShared('vue');
 
 
-const {computed} = await importShared('vue');
+const {computed: computed$1} = await importShared('vue');
 
 
 const _sfc_main$1 = {
@@ -142,7 +142,7 @@ const _sfc_main$1 = {
 
 const props = __props;
 
-const control = computed(() => props.host.ui?.FieldInput);
+const control = computed$1(() => props.host.ui?.FieldInput);
 
 return (_ctx, _cache) => {
   return (control.value)
@@ -252,7 +252,7 @@ const _hoisted_71 = { class: "ep-ios-rtag" };
 const _hoisted_72 = { class: "ep-ios-rch" };
 const _hoisted_73 = { class: "ep-ios-rtime" };
 
-const {ref,reactive,onBeforeUnmount,onMounted} = await importShared('vue');
+const {computed,ref,reactive,onBeforeUnmount,onMounted} = await importShared('vue');
 
 const TPL_VARS = '{{server_name}} {{status_text}} {{item_name}} {{episode_text}} {{genres}} {{cast}} {{rating}} {{release_date}} {{overview}} {{play_url}} {{tmdb_url}}';
 
@@ -315,7 +315,10 @@ const saving = ref(false);
 const testing = ref(false);
 const cfg = reactive({ ...DEFAULTS });
 const secretVisible = reactive({ tmdb_api_key: false, tg_bot_token: false, wx_corp_secret: false });
-const tgChatName = ref('');
+const resolvedTgChat = ref(null);
+let chatNameRequest = 0;
+const tgTargetKey = (value) => JSON.stringify(['tg_chat_id', 'tg_bot_token', 'tg_api_host'].map(key => String(value[key] || '').trim()));
+const tgChatName = computed(() => resolvedTgChat.value?.target === tgTargetKey(cfg) ? resolvedTgChat.value.label : '');
 
 const recent = ref([]);
 const recentLoading = ref(false);
@@ -396,8 +399,9 @@ onMounted(load);
 async function save() {
   saving.value = true;
   try {
-    await props.host.saveConfig({ ...cfg });
-    await loadChatName();
+    const values = { ...cfg };
+    await props.host.saveConfig(values);
+    await loadChatName(values);
     props.host.toast.success('配置已保存');
   } catch (e) {
     props.host.toast.error('保存失败：' + (e.message || e));
@@ -406,12 +410,17 @@ async function save() {
   }
 }
 
-async function loadChatName() {
-  tgChatName.value = '';
-  if (!cfg.tg_bot_token || !cfg.tg_chat_id) return
+async function loadChatName(values = cfg) {
+  const request = ++chatNameRequest;
+  const target = tgTargetKey(values);
+  const id = String(values.tg_chat_id || '').trim();
+  resolvedTgChat.value = null;
+  if (!values.tg_bot_token || !id) return
   try {
     const r = await props.host.callApi('/chat_name');
-    if (r.ok && r.title) tgChatName.value = `${r.title} (${r.id})`;
+    if (alive && request === chatNameRequest && r.ok && r.title && String(r.id).trim() === id) {
+      resolvedTgChat.value = {target, label: `${r.title} (${r.id})`};
+    }
   } catch (_) { /* 名称解析失败时继续保留原 Chat ID */ }
 }
 
@@ -1068,6 +1077,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-46e6f523"]]);
+const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-53d854b6"]]);
 
 export { Config as default };

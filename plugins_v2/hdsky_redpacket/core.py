@@ -20,7 +20,7 @@ from ._snatch import find_snatch_button, is_lucky_packet
 __plugin__ = {
     "name": "拼手气红包(HDSKY)",
     "id": "hdsky_redpacket",
-    "version": "2.0.5",
+    "version": "2.0.6",
     "author": "AWdress",
     "scope": "user",
     "default_enabled": False,
@@ -75,6 +75,8 @@ _CLICKED_TTL = 3600
 _HDSKY_BOT_ID = 8907007783      # 天空小秘 HDSKY（拼手气红包）
 
 
+__plugin__["changelog"] = "v2.0.6 修复监听群组名称残留\n- 清空会话配置或没有可用客户端时清除旧的已识别名称\n- 仅修正辅助名称显示，不改变定时、监听或转发的生效范围与权限\n\n" + __plugin__["changelog"]
+
 def _prune_clicked() -> None:
     now = _time.time()
     for k in [k for k, ts in _clicked.items() if now - ts > _CLICKED_TTL]:
@@ -88,6 +90,7 @@ def _chat_name(chat, fallback) -> str:
 async def _update_config_names(ctx) -> None:
     apps = list(getattr(ctx, "user_apps", None) or [])
     if not apps:
+        ctx.update_config({"resolved_chat_names": ""})
         return
     groups = parse_groups(ctx.config.get("button_groups", ""))
     labels = []
@@ -98,8 +101,7 @@ async def _update_config_names(ctx) -> None:
         except Exception:  # noqa: BLE001
             name = str(value)
         labels.append(f"{name} ({value})")
-    if labels:
-        ctx.update_config({"resolved_chat_names": "，".join(labels)})
+    ctx.update_config({"resolved_chat_names": "，".join(labels)})
 
 
 def _click_once(client, message) -> bool:

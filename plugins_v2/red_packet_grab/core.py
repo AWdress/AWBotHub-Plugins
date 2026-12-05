@@ -17,7 +17,7 @@ from ._records import Records, parse_targets, parse_group_ids, parse_keywords, t
 from . import _ocr
 
 __plugin__ = {
-    "name": "自动抢红包", "id": "red_packet_grab", "version": '2.1.0',
+    "name": "自动抢红包", "id": "red_packet_grab", "version": '2.1.1',
     "author": "AWdress", "scope": "user", "default_enabled": False,
     "description": "自动参与口令红包，核对发起人与实际发送者，跳过身份不符的红包；支持正文口令、图片财富密码、OCR 识别、中奖确认复制兜底和 Vue 配置页。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/family_redpacket.png",
@@ -27,6 +27,7 @@ __plugin__ = {
 }
 
 __plugin__["changelog"] = 'v2.1.0 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
+__plugin__["changelog"] = "v2.1.1 修复群组名单显示\n- 已识别群组仅显示当前白名单，历史记录中的群组不再混入\n- 修改群组输入后同步过滤名称，保留原有抢包和历史记录功能\n\n" + __plugin__["changelog"]
 
 DEFAULTS = {
     "enabled": False,
