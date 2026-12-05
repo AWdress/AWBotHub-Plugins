@@ -22,15 +22,17 @@
 # =============================================================================
 
 import asyncio
+import copy
 import shutil
 import tempfile
 from datetime import datetime
 from pathlib import Path
+from ._command_runtime import CommandTasks
 
 __plugin__ = {
     "name": "插件开发探针",
     "id": "probe",
-    "version": "1.0.12",
+    "version": "2.0.2",
     "author": "AWdress",
     "description": "开发插件时采集消息/会话/按钮/回调的完整信息：回复消息发 .probe 导出带访问路径的字段速查 + 原始结构；.cbprobe 抓 Bot 收到的回调。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/family_utility.png",
@@ -62,7 +64,7 @@ __plugin__ = {
 }
 
 __plugin__.update(
-    version="1.0.12",
+    version="2.0.2",
     changelog=(
         "v1.0.12 完成 Telethon 原生字段迁移\n"
         "- 修复回复、媒体组、按钮、回调与文件投递接口\n"
@@ -70,6 +72,9 @@ __plugin__.update(
         + __plugin__["changelog"]
     ),
 )
+
+__plugin__["min_platform_version"] = "2.0.4.3"
+__plugin__["changelog"] = "v2.0.2 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
 
 _CB_FLAG_KEY = "capture_cb"
 
@@ -82,7 +87,8 @@ def _bare(command: str, fallback: str) -> str:
 
 
 def _matches(text: str, bare: str) -> bool:
-    head = text.split(maxsplit=1)[0].lower() if text else ""
+    parts = (text or "").split(maxsplit=1)
+    head = parts[0].lower() if parts else ""
     return head in (f"/{bare}", f".{bare}")
 
 
@@ -339,57 +345,71 @@ async def _deliver(ctx, client, content: str, name_hint: str) -> str:
 # setup
 # --------------------------------------------------------------------------- #
 async def setup(ctx):
+    commands = CommandTasks(ctx)
 
-    @ctx.on_message(outgoing=True, incoming=False)
+    def command_pattern(text):
+        return (_matches(text, _bare(ctx.config.get("command", ".probe"), "probe"))
+                or _matches(text, _bare(ctx.config.get("cb_command", ".cbprobe"), "cbprobe")))
+
+    @ctx.on_message(pattern=command_pattern, outgoing=True, incoming=False,
+                    interactive=True, priority=100)
     async def on_probe(event):
         client, message = event.client, event.message
         text = message.text or ""
-        cfg = ctx.config
+        cfg = dict(ctx.config)
         probe_bare = _bare(cfg.get("command", ".probe"), "probe")
         cb_bare = _bare(cfg.get("cb_command", ".cbprobe"), "cbprobe")
-
-        # --- 回调抓取开关 ---
-        if _matches(text, cb_bare):
-            arg = text.split(maxsplit=1)[1].strip().lower() if len(text.split(maxsplit=1)) > 1 else ""
-            if arg in ("on", "1", "开"):
-                await ctx.storage.set(_CB_FLAG_KEY, "1")
-                tip = "回调抓取已开启 ✓ 现在去点 Bot 的内联按钮，结构会被导出。再发「命令 off」关闭。"
-            elif arg in ("off", "0", "关"):
-                await ctx.storage.delete(_CB_FLAG_KEY)
-                tip = "回调抓取已关闭 ✓"
-            else:
-                state = "开启" if await ctx.storage.get(_CB_FLAG_KEY) else "关闭"
-                tip = f"当前回调抓取：{state}。用法：{cfg.get('cb_command', '.cbprobe')} on / off"
-            try:
-                await message.edit(tip)
-            except Exception:
-                pass
+        is_callback_command = _matches(text, cb_bare)
+        if not is_callback_command and not _matches(text, probe_bare):
             return
-
-        if not _matches(text, probe_bare):
+        operation = "command:cbprobe" if is_callback_command else "command:probe"
+        if not commands.claim(event, operation):
             return
-
-        # --- 消息/会话探测 ---
+        # Keep the report target intact when the first status edits the command.
+        original = copy.copy(message)
+        arg = text.split(maxsplit=1)[1].strip().lower() if len(text.split(maxsplit=1)) > 1 else ""
         try:
             limit = int(cfg.get("max_value_len", 300) or 300)
         except (TypeError, ValueError):
             limit = 300
+        status = await commands.status(event, "处理中…")
+        if status is None:
+            return
 
-        reply = await event.get_reply_message()
-        if reply:
-            target, source = reply, "回复的消息"
-        else:
-            target, source = message, "当前会话 + 命令消息自身（未回复任何消息）"
+        async def work():
+            # Callback flag storage is SQLite-backed; do not read/write it in the short entry.
+            if is_callback_command:
+                if arg in ("on", "1", "开"):
+                    await ctx.storage.set(_CB_FLAG_KEY, "1")
+                    tip = "回调抓取已开启 ✓ 现在去点 Bot 的内联按钮，结构会被导出。再发「命令 off」关闭。"
+                elif arg in ("off", "0", "关"):
+                    await ctx.storage.delete(_CB_FLAG_KEY)
+                    tip = "回调抓取已关闭 ✓"
+                else:
+                    state = "开启" if await ctx.storage.get(_CB_FLAG_KEY) else "关闭"
+                    tip = f"当前回调抓取：{state}。用法：{cfg.get('cb_command', '.cbprobe')} on / off"
+                await commands.update(status, tip)
+                return
 
-        try:
+            reply = await original.get_reply_message()
+            commands.ensure_active()
+            if reply:
+                target, source = reply, "回复的消息"
+            else:
+                target, source = original, "当前会话 + 命令消息自身（未回复任何消息）"
+
             chat = await event.get_chat()
+            commands.ensure_active()
             sender = await target.get_sender() if hasattr(target, "get_sender") else await event.get_sender()
+            commands.ensure_active()
             target_reply = await target.get_reply_message() if hasattr(target, "get_reply_message") else None
+            commands.ensure_active()
             report = _build_report(
                 target, source, limit, chat=chat, sender=sender, reply=target_reply,
             )
             hint = getattr(target, "raw_text", None) or "probe"
             sent_to = await _deliver(ctx, client, report, hint)
+            commands.ensure_active()
 
             try:
                 n_btn = sum(len(row) for row in (target.buttons or []))
@@ -399,28 +419,26 @@ async def setup(ctx):
                 f"已导出到{sent_to} ✓ chat.id={getattr(target, 'chat_id', '?')} "
                 f"msg.id={getattr(target, 'id', '?')} 按钮={n_btn}"
             )
-            try:
-                await message.edit(summary)
-            except Exception:
-                pass
+            await commands.update(status, summary)
 
             if cfg.get("delete_command", True) and not reply:
                 # 未回复时命令消息本身就是被探测对象，保留反馈不删
                 pass
             elif cfg.get("delete_command", True):
-                async def _cleanup(m=message):
+                async def _cleanup(m=status):
                     await asyncio.sleep(4)
+                    if not commands.active:
+                        return
                     try:
                         await m.delete()
                     except Exception:
                         pass
-                ctx.create_task(_cleanup(), name="probe-cleanup")
-        except Exception as e:  # noqa: BLE001
-            ctx.log.error("[probe] 导出失败: %r", e)
-            try:
-                await message.edit(f"导出失败: {e.__class__.__name__}: {e}")
-            except Exception:
-                pass
+                try:
+                    commands.schedule(_cleanup(), name="probe-cleanup")
+                except Exception as error:
+                    ctx.log.debug("[probe] 自动清理未安排（%s）", type(error).__name__)
+
+        await commands.submit(operation, work, status, name="probe-command")
 
     @ctx.on_callback()
     async def on_cb(callback_query):
@@ -439,4 +457,6 @@ async def setup(ctx):
 
 
 async def teardown(ctx):
-    pass
+    commands = getattr(ctx, "_media_command_tasks", None)
+    if isinstance(commands, CommandTasks):
+        await commands.close()

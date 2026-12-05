@@ -15,11 +15,12 @@ from collections import deque
 from datetime import datetime
 
 from ._tmdb import TmdbApi, emby_has_tmdb_id, get_emby_tmdb_ids
+from ._command_runtime import CommandTasks
 
 __plugin__ = {
     "name": "115频道监控",
     "id": "movie_monitor_115",
-    "version": '2.0.7',
+    "version": "2.0.8",
     "author": "AWdress",
     "description": "通用监控频道里的 115 分享，读取/识别 TMDB 后查 Emby 媒体库，缺失的转发给 CMS 入库机器人。可选电影/电视剧，默认全部。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/family_cloud_media.png",
@@ -32,6 +33,9 @@ __plugin__ = {
 
 __plugin__["changelog"] = 'v2.0.6 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
 __plugin__["changelog"] = "v2.0.7 修复监控群组名称显示\n- 已识别群组仅对应当前填写的监控范围\n- 编辑或清空群组后不再显示旧名称，保留原有监控功能\n\n" + __plugin__["changelog"]
+
+__plugin__["min_platform_version"] = "2.0.4.3"
+__plugin__["changelog"] = "v2.0.8 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
 
 # ── 配置默认值 ──
 DEFAULTS = {
@@ -298,8 +302,8 @@ async def _process(client, cfg, message, ctx):
     _logs.append({"time": datetime.now().strftime("%H:%M:%S"), "chat_id": message.chat_id, "chat_title": _chat_name(chat, message.chat_id), "title": text[:30], "tmdb_id": tmdb_id, "action": "转发"})
 
 
-async def _cmd_getmedia(client, message, ctx):
-    text = message.text or ""
+async def _cmd_getmedia(client, message, ctx, *, command_text=None):
+    text = (message.text or "") if command_text is None else command_text
     parts = text.split(maxsplit=2)
     if len(parts) < 2:
         return
@@ -312,22 +316,18 @@ async def _cmd_getmedia(client, message, ctx):
     try:
         result = await api.search_all(query, year)
         summary = _fmt_getmedia(result, query, year)
-    except Exception as e:  # noqa: BLE001
-        summary = f"❌ 查询失败：{e}"
+    except Exception:  # noqa: BLE001
+        summary = "查询失败，请检查配置或网络后重试"
     try:
         await message.edit(f"```\n{summary}\n```")
     except Exception:
         pass
-    await asyncio.sleep(_GETMEDIA_TTL)
-    try:
-        await message.delete()
-    except Exception:
-        pass
+    _cleanup_result(ctx, message)
 
 
-async def _cmd_find(client, message, ctx):
-    text = message.text or ""
-    m = re.search(r"/find\s+(\d+)", text, re.IGNORECASE)
+async def _cmd_find(client, message, ctx, *, command_text=None):
+    text = (message.text or "") if command_text is None else command_text
+    m = re.match(r"^[/\.]find\s+(\d+)", text, re.IGNORECASE)
     if not m:
         return
     tmdb_id = int(m.group(1))
@@ -339,20 +339,35 @@ async def _cmd_find(client, message, ctx):
     try:
         has = await emby_has_tmdb_id(emby_url, emby_key, tmdb_id)
         reply = f"✅ Emby 有 TMDB {tmdb_id}" if has else f"❌ Emby 无 TMDB {tmdb_id}"
-    except Exception as e:  # noqa: BLE001
-        reply = f"❌ 查询失败：{e}"
+    except Exception:  # noqa: BLE001
+        reply = "查询失败，请检查配置或网络后重试"
     try:
         await message.edit(reply)
     except Exception:
         pass
-    await asyncio.sleep(_GETMEDIA_TTL)
+    _cleanup_result(ctx, message)
+
+
+def _cleanup_result(ctx, message):
+    async def remove():
+        await asyncio.sleep(_GETMEDIA_TTL)
+        try:
+            await message.delete()
+        except Exception:
+            pass
+    work = remove()
     try:
-        await message.delete()
+        ctx.create_task(work, name="media-command-cleanup")
+    except asyncio.CancelledError:
+        work.close()
+        raise
     except Exception:
-        pass
+        work.close()
+        ctx.log.debug("[115监控] 查询结果自动清理未安排")
 
 
 async def setup(ctx):
+    command_tasks = CommandTasks(ctx)
     from .extensions import register
     register(ctx, _logs)
     # ───────── Vue 模式后端 API ─────────
@@ -433,14 +448,30 @@ async def setup(ctx):
             ctx.log.error("[115监控] 处理消息异常: %r", e)
 
     # ───────── 命令：/getmedia 和 /find ─────────
-    @ctx.on_message(outgoing=True, incoming=False)
+    @ctx.on_message(pattern=r"(?i)^[/\.](?:getmedia|find)(?=\s|$)",
+                    outgoing=True, incoming=False, interactive=True, priority=100)
     async def commands(event):
         client, message = event.client, event.message
         text = message.text or ""
         if re.match(r"^[/\.]getmedia(?:\s|$)", text, re.IGNORECASE):
-            await _cmd_getmedia(client, message, ctx)
+            handler, operation = _cmd_getmedia, "command:getmedia"
+            if len(text.split(maxsplit=2)) < 2 or not _effective_cfg(ctx).get("tmdb_api_key"):
+                return
         elif re.match(r"^[/\.]find(?:\s|$)", text, re.IGNORECASE):
-            await _cmd_find(client, message, ctx)
+            handler, operation = _cmd_find, "command:find"
+            cfg = _effective_cfg(ctx)
+            if not re.match(r"^[/\.]find\s+\d+", text, re.IGNORECASE) or not (cfg.get("emby_url") and cfg.get("emby_api_key")):
+                return
+        else:
+            return
+        if not command_tasks.claim(event, operation):
+            return
+        # Preserve the input before edit; never replace or delete attached media.
+        own_media = bool(getattr(message, "media", None) or getattr(message, "photo", None) or getattr(message, "document", None))
+        status = await message.reply("处理中…") if own_media else (await message.edit("处理中…") or message)
+        async def work():
+            await handler(client, status, ctx, command_text=text)
+        await command_tasks.submit(operation, work, name="media-query-command", on_failure=status.edit)
 
 
 async def teardown(ctx):

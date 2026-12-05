@@ -5,7 +5,7 @@ from .core import setup as _native_setup, teardown as _native_teardown
 
 __plugin__ = {'name': 'U2送糖',
  'id': 'u2_dmhy',
- 'version': '2.0.2',
+ 'version': "2.0.3",
  'plugin_api_version': 2,
  'requirements': ['httpx>=0.27', 'beautifulsoup4>=4.12'],
  'author': 'AWdress',
@@ -76,6 +76,9 @@ _active_context = None
 
 
 __plugin__["changelog"] = "v2.0.2 新增只读仪表盘卡片\n- 新增只读赠送尝试和冷却卡片，明确尝试时间不等于站点确认成功\n\n" + __plugin__["changelog"]
+
+__plugin__["min_platform_version"] = "2.0.4.3"
+__plugin__["changelog"] = "v2.0.3 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
 
 async def setup(ctx):
     global _active_context

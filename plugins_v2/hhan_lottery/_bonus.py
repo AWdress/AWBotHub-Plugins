@@ -318,7 +318,9 @@ def _plain_result(users: list[str], amount: int, note: str,
 
 async def setup(ctx):
     global _gift_lock
-    _gift_lock = asyncio.Lock()
+    from ._command_runtime import CommandTasks, MemoryBusy, command_pattern
+    commands = CommandTasks(ctx)
+    _gift_lock = gift_busy = MemoryBusy()
 
     async def _wait_cooldown():
         try:
@@ -334,17 +336,7 @@ async def setup(ctx):
         _storage.set(ctx, _KV_LAST, time.time())
 
     def _schedule_delete(message, delay: int):
-        if not message or delay <= 0:
-            return
-
-        async def worker():
-            await asyncio.sleep(delay)
-            try:
-                await message.delete()
-            except Exception:
-                pass
-
-        ctx.create_task(worker(), name="憨憨赠豆结果清理")
+        commands.cleanup_later(message, delay)
 
     async def _cookie_error_notify(detail: str):
         if ctx.config.get("notify_cookie_error", True) and "Cookie" in detail:
@@ -362,17 +354,23 @@ async def setup(ctx):
     async def api_cookie_check(_request=None):
         return await test_cookie()
 
-    @ctx.on_message(incoming=False, outgoing=True)
+    @ctx.on_message(
+        pattern=lambda text: re.match(command_pattern([
+            _bare(ctx.config.get("single_command", ".hh"), "hh"),
+            _bare(ctx.config.get("batch_command", ".hhs"), "hhs"),
+        ], bare=True), text or ""),
+        incoming=False, outgoing=True, interactive=True, priority=100,
+    )
     async def gift_command(event):
         client, message = event.client, event.message
-        cfg = ctx.config
-        if not cfg.get("bonus_enabled", cfg.get("enabled", True)):
+        cfg = dict(ctx.config)
+        if not cfg.get("bonus_enabled", cfg.get("enabled", True)) or not getattr(event, "out", True):
             return
         text = (message.raw_text or "").strip()
         head = _head(text)
         single = _bare(cfg.get("single_command", ".hh"), "hh")
         batch = _bare(cfg.get("batch_command", ".hhs"), "hhs")
-        if head not in {single, batch}:
+        if head not in {single, batch} or not commands.claim(event, "command:gift"):
             return
 
         try:
@@ -382,7 +380,7 @@ async def setup(ctx):
         if head == single:
             parts = text.split(maxsplit=3)
             if len(parts) < 4 or _amount(parts[2]) is None:
-                edited = await message.edit(
+                edited = await commands.feedback(event,
                     "⚠️ 格式不正确\n\n用法：.hh 用户名 数量 留言\n示例：.hh Alice 100 感谢分享"
                 )
                 _schedule_delete(edited, 20)
@@ -393,7 +391,7 @@ async def setup(ctx):
         else:
             parts = text.split()
             if len(parts) < 4 or _amount(parts[-2]) is None:
-                edited = await message.edit(
+                edited = await commands.feedback(event,
                     "⚠️ 格式不正确\n\n用法：.hhs 用户1 用户2 ... 数量 留言\n示例：.hhs Alice Bob 100 感谢"
                 )
                 _schedule_delete(edited, 20)
@@ -403,41 +401,45 @@ async def setup(ctx):
             note = parts[-1]
 
         if len(users) > 50:
-            edited = await message.edit("⚠️ 单次批量最多赠送 50 位用户，请拆分后重试。")
+            edited = await commands.feedback(event, "⚠️ 单次批量最多赠送 50 位用户，请拆分后重试。")
             _schedule_delete(edited, 20)
             return
 
         if not users or not note:
-            edited = await message.edit("⚠️ 用户名、赠送数量和留言均不能为空。")
+            edited = await commands.feedback(event, "⚠️ 用户名、赠送数量和留言均不能为空。")
             _schedule_delete(edited, 20)
             return
-        if _gift_lock and _gift_lock.locked():
-            edited = await message.edit("⏳ 已有赠豆任务正在执行，请稍后再试。")
+        if gift_busy.locked():
+            edited = await commands.feedback(event, "⏳ 已有赠豆任务正在执行，请稍后再试。")
             _schedule_delete(edited, 20)
             return
 
-        status = await message.edit("🫘 憨豆正在打包发送，请稍候…")
-        result_rows: list[tuple[str, bool, str]] = []
-        async with _gift_lock:
-            for username in users:
-                await _wait_cooldown()
-                ok, detail = await _gift(ctx, username, amount, note)
-                _mark_gift()
-                ctx.log.info(
-                    "[憨憨赠豆] user=%s amount=%s ok=%s detail=%s",
-                    username, amount, ok, detail,
-                )
-                result_rows.append((username, ok, detail))
-                if not ok:
-                    await _cookie_error_notify(detail)
+        status = await commands.feedback(event, "🫘 憨豆正在打包发送，请稍候…")
+        if status is None:
+            return
 
-        plain = _plain_result(users, amount, note, result_rows)
-        try:
-            sent = await status.edit(plain)
-        except Exception as exc:  # noqa: BLE001
-            ctx.log.warning("[憨憨赠豆] 结果编辑失败：%r", exc)
-            sent = status
-        _schedule_delete(sent, delete_after)
+        async def give():
+            if not gift_busy.claim():
+                await status.edit("⏳ 已有赠豆任务正在执行，请稍后再试。")
+                _schedule_delete(status, 20)
+                return
+            try:
+                result_rows: list[tuple[str, bool, str]] = []
+                for username in users:
+                    await _wait_cooldown()
+                    ok, detail = await _gift(ctx, username, amount, note)
+                    _mark_gift()
+                    ctx.log.info("[憨憨赠豆] user=%s amount=%s ok=%s detail=%s", username, amount, ok, detail)
+                    result_rows.append((username, ok, detail))
+                    if not ok:
+                        await _cookie_error_notify(detail)
+                plain = _plain_result(users, amount, note, result_rows)
+                await status.edit(plain)
+                _schedule_delete(status, delete_after)
+            finally:
+                gift_busy.release()
+
+        await commands.submit("command:gift", give, name="hhan-gift-command", on_failure=status.edit)
 
     @ctx.on_message(incoming=True)
     async def auto_confirm_transfer(event):
@@ -476,7 +478,9 @@ async def setup(ctx):
             ctx.log.warning("[憨憨赠豆] 自动确认转赠失败：msg=%s error=%r", message.id, exc)
 
 async def teardown(ctx):
-    pass
+    commands = getattr(ctx, "_plugin_command_tasks", None)
+    if commands is not None:
+        commands.close()
 
 
 async def self_check(ctx):

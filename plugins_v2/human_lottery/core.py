@@ -3,18 +3,20 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 from datetime import datetime
 import html
 import random
 import re
 import time
+from ._command_runtime import CommandTasks
 
 
 
 __plugin__ = {
     "name": "幸运抽奖",
     "id": "human_lottery",
-    "version": "2.0.6",
+    "version": "2.0.7",
     "author": "AWdress",
     "scope": "user",
     "default_enabled": False,
@@ -24,6 +26,9 @@ __plugin__ = {
     "changelog": "v2.0.6 抽奖命令本地快速筛选\n- 无关命令不再查询群组与发送者，只有有效创建活动才加载所需身份\n- 状态、开奖、取消和参数提示去除无用实体查询，保留原权限与业务间隔\n\n"
                  "v1.1.1 简化创建格式\n- 删除重复的“每人奖励”参数，奖品即为每位中奖者获得的奖励\n- 自动发奖金额统一从奖品名称中提取\n\nv1.1.0 优化抽奖交互与清理\n- 支持按时间或人数开奖、参与提示、昵称链接、原消息链接和结束清理\n\nv1.0.2 更名并启用原创 Logo\n- 插件名称调整为「幸运抽奖」并使用原创 Logo\n\nv1.0.1 新增自动发奖\n- 开奖后回复中奖者参与消息发送奖励命令\n\nv1.0.0 初始版本\n- 支持用户账号发起、参与、开奖、取消和历史记录",
 }
+
+__plugin__["min_platform_version"] = "2.0.4.3"
+__plugin__["changelog"] = "v2.0.7 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
 
 
 DEFAULTS = {
@@ -193,6 +198,7 @@ class LotteryManager:
         self.active: dict[str, dict] = {}
         self.tasks: dict[str, asyncio.Task] = {}
         self.locks: dict[str, asyncio.Lock] = {}
+        self._creating: set[str] = set()
         self._history: list = []
 
     def _cfg(self, key, default=None):
@@ -214,10 +220,18 @@ class LotteryManager:
 
     async def create(self, client, message, chat, creator, params: dict) -> bool:
         key = _activity_key(client, message.chat_id)
-        if key in self.active:
+        if key in self.active or key in self._creating:
             await client.send_message(message.chat_id, "这个群已经有一场抽奖在进行了，先开奖或取消再创建吧～")
             return False
+        # Reserve in memory before the first await, without holding a lock over
+        # human delay or Telegram. Different chats remain independent.
+        self._creating.add(key)
+        try:
+            return await self._create_activity(client, message, chat, creator, params, key)
+        finally:
+            self._creating.discard(key)
 
+    async def _create_activity(self, client, message, chat, creator, params, key):
         await self._human_delay(
             self._cfg("announce_delay_min", 1),
             self._cfg("announce_delay_max", 3),
@@ -270,7 +284,7 @@ class LotteryManager:
         self.active[key] = activity
         self.locks[key] = asyncio.Lock()
         if params["draw_mode"] == "time":
-            self.tasks[key] = self.ctx.create_task(self._wait_and_draw(key), name=f"human-lottery-{key}")
+            self.tasks[key] = self.ctx.create_task(self._wait_and_draw(key), name="human-lottery-draw-timer")
             self.tasks[key].add_done_callback(lambda _task, k=key: self.tasks.pop(k, None))
         self.ctx.log.info(
             "群 %s (%s) 创建抽奖 #%s：%s，%s 人，模式=%s，关键词=%s",
@@ -288,7 +302,7 @@ class LotteryManager:
             await asyncio.sleep(max(0, activity["draw_at"] - time.time()))
             await self.draw(key, reason="到时开奖")
         except asyncio.CancelledError:
-            pass
+            raise
         except Exception as exc:  # noqa: BLE001
             self.ctx.log.error("自动开奖失败：%r", exc)
 
@@ -352,7 +366,7 @@ class LotteryManager:
             and count >= activity["participant_target"]
             and activity["status"] == "进行中"
         ):
-            self.ctx.create_task(self.draw(key, reason="人数已满开奖"), name=f"human-lottery-draw-{key}")
+            self.ctx.create_task(self.draw(key, reason="人数已满开奖"), name="human-lottery-draw")
         return True
 
     @staticmethod
@@ -503,16 +517,24 @@ class LotteryManager:
 
     async def cancel(self, key: str, reason: str = "手动取消") -> bool:
         activity = self.active.get(key)
-        if not activity:
+        if not activity or activity["status"] != "进行中":
             return False
+        # Draw and cancel may now arrive through separate owned tasks. Claim
+        # cancellation atomically before Telegram so they cannot both finish.
+        activity["status"] = "取消中"
         task = self.tasks.get(key)
         if task and task is not asyncio.current_task() and not task.done():
             task.cancel()
-        cancel_message = await activity["client"].send_message(
-            activity["chat_id"],
-            f"抽奖 #{activity['lottery_id']} 已取消，大家不用再发参与关键词啦～",
-            reply_to=activity["announcement_id"],
-        )
+        try:
+            cancel_message = await activity["client"].send_message(
+                activity["chat_id"],
+                f"抽奖 #{activity['lottery_id']} 已取消，大家不用再发参与关键词啦～",
+                reply_to=activity["announcement_id"],
+            )
+        except (Exception, asyncio.CancelledError):
+            if self.active.get(key) is activity and activity["status"] == "取消中":
+                activity["status"] = "进行中"
+            raise
         if cancel_message:
             activity["message_ids"].add(cancel_message.id)
         self._finish(
@@ -625,10 +647,12 @@ class LotteryManager:
 
 async def setup(ctx):
     global _manager
+    commands = CommandTasks(ctx)
     _manager = LotteryManager(ctx)
     saved = await ctx.storage.get(_manager.HISTORY_KEY, [])
     _manager._history = saved if isinstance(saved, list) else []
     _manager._seq = await ctx.storage.get("lottery_seq", 0)
+    manager = _manager
 
     if hasattr(ctx, "dashboard"):
         @ctx.dashboard.register("overview", title="幸运抽奖活动", refresh_interval=60)
@@ -643,7 +667,17 @@ async def setup(ctx):
                 "message": f"历史统计仅覆盖保留的最近 {len(history)} 场；不展示参与者、口令或中奖名单。",
             }
 
-    @ctx.on_message(incoming=False, outgoing=True)
+    def owner_pattern(text):
+        if not ctx.config.get("enabled", DEFAULTS["enabled"]):
+            return False
+        cfg = {**DEFAULTS, **dict(ctx.config or {})}
+        raw = str(text or "").strip()
+        return _parse_create(raw, cfg) is not None or raw in (
+            str(cfg["status_word"]).strip(), str(cfg["draw_word"]).strip(),
+            str(cfg["cancel_word"]).strip(),
+        )
+
+    @ctx.on_message(pattern=owner_pattern,incoming=False,outgoing=True,interactive=True,priority=100)
     async def on_owner_command(event):
         if not event.is_group:
             return
@@ -659,46 +693,40 @@ async def setup(ctx):
             str(cfg["cancel_word"]).strip(),
         ):
             return
-        if create is not None and not create.get("error"):
-            chat = await event.get_chat()
-            creator = await event.get_sender()
-        handled = False
-        try:
+        if not commands.claim(event,"command:lottery"):return
+        original=copy.copy(message)
+        has_media=bool(getattr(message,"media",None))
+        if create is not None and create.get("error"):
+            reply=await client.send_message(event.chat_id,create["error"])
+            if reply and cfg.get("delete_commands",True):
+                delay=_to_int(cfg.get("participation_reply_delete",5),5,0,86400)
+                try:ctx.create_task(manager._delete_later(client,event.chat_id,[reply.id],delay),name="human-lottery-error-delete")
+                except Exception as error:ctx.log.debug("抽奖提示清理未安排：%s",type(error).__name__)
+            if cfg.get("delete_commands",True) and not has_media:await _safe_delete(message)
+            return
+        status=await message.reply("处理中…") if has_media else message
+        if not has_media:await status.edit("处理中…")
+        async def fail(text):
+            if commands.active:await status.edit(text)
+        async def work():
             if create is not None:
-                handled = True
-                if create.get("error"):
-                    reply = await client.send_message(event.chat_id, create["error"])
-                    # 参数错误提示也属于命令反馈，按同一清理策略自动删除，
-                    # 避免群里长期堆积“参数不足/过多”的提示消息。
-                    if reply and cfg.get("delete_commands", True):
-                        delay = _to_int(
-                            cfg.get("participation_reply_delete", 5), 5, 0, 86400,
-                        )
-                        ctx.create_task(
-                            _manager._delete_later(client, event.chat_id, [reply.id], delay),
-                            name="human-lottery-error-delete",
-                        )
-                else:
-                    await _manager.create(client, message, chat, creator, create)
+                chat=await event.get_chat()
+                creator=await event.get_sender()
+                await manager.create(client,original,chat,creator,create)
             elif text == str(cfg["status_word"]).strip():
-                handled = True
-                await _manager.status(client, event.chat_id)
+                await manager.status(client,event.chat_id)
             elif text == str(cfg["draw_word"]).strip():
-                handled = True
                 key = _activity_key(client, event.chat_id)
-                if not await _manager.draw(key, reason="命令提前开奖"):
+                if not await manager.draw(key, reason="命令提前开奖"):
                     await client.send_message(event.chat_id, "这个群没有可以开奖的活动～")
             elif text == str(cfg["cancel_word"]).strip():
-                handled = True
                 key = _activity_key(client, event.chat_id)
-                if not await _manager.cancel(key):
+                if not await manager.cancel(key):
                     await client.send_message(event.chat_id, "这个群没有可以取消的抽奖～")
-        except Exception as exc:  # noqa: BLE001
-            ctx.log.error("处理抽奖命令失败：%r", exc)
-            await client.send_message(event.chat_id, f"抽奖操作失败：{exc}")
-        finally:
-            if handled and cfg.get("delete_commands", True):
-                await _safe_delete(message)
+            if commands.active:
+                if cfg.get("delete_commands",True):await _safe_delete(status)
+                else:await status.edit("抽奖操作已完成")
+        await commands.submit("command:lottery",work,name="human-lottery-command",on_failure=fail)
 
     @ctx.on_message(incoming=True)
     async def on_participation(event):

@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from collections import deque
 from datetime import datetime
+import re
+from ._command_runtime import CommandTasks
 
 from .game import NumberBombGame
 from .helpers import (configured_id_allowed, extract_amount, is_continuous_command,
@@ -11,7 +13,7 @@ from .helpers import (configured_id_allowed, extract_amount, is_continuous_comma
 from .state import GameStateManager
 
 __plugin__ = {
-    "id": "bomb_game", "name": "数字炸弹", "version": "2.0.2",
+    "id": "bomb_game", "name": "数字炸弹", "version": "2.0.3",
     "author": "AWdress", "scope": "user", "plugin_api_version": 2,
     "description": "群内数字炸弹竞猜：开启后群友回复+金额参与组奖池，轮流猜数字，猜中/范围耗尽即爆炸，中奖者按比例分奖池。",
     "requirements": [],
@@ -23,6 +25,9 @@ __plugin__ = {
 }
 
 __plugin__["changelog"] = "v2.0.2 修复群组名单显示与范围\n- 生效群、免删群和停用监控群分别显示各自选择的名称\n- 群组名单兼容中英文逗号、空白和数组；非空无效限制不再误放行\n\n" + __plugin__["changelog"]
+
+__plugin__["min_platform_version"] = "2.0.4.3"
+__plugin__["changelog"] = "v2.0.3 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
 
 DEFAULTS = {
     "valid_groups": "", "entry_fee": 888, "pool_ratio": 50, "wait_time": 30,
@@ -36,7 +41,14 @@ DEFAULTS = {
 def _cfg(ctx) -> dict:
     return {**DEFAULTS, **dict(ctx.config or {})}
 
-async def _prepare_event(ctx, state, event):
+def _command_pattern(text):
+    text = str(text or "").strip()
+    # Keep the original register/keyword combination, including suffix text.
+    return bool(re.match(r"(?:开启|开始|持续|连续|结束|停止|关闭).*数字炸弹", text)) and (
+        is_start_command(text) or is_continuous_command(text) or is_end_command(text)
+    )
+
+def _event_scope(ctx,event):
     if not getattr(event, "is_group", False):
         return None
     if ctx.user is not None and event.client is not ctx.user:
@@ -48,15 +60,23 @@ async def _prepare_event(ctx, state, event):
     disabled = parse_groups(cfg.get("monitor_disabled_groups", ""))
     if not configured_id_allowed(valid_raw, chat_id) or chat_id in disabled:
         return None
+    return chat_id,cfg,valid
+
+async def _prepare_event(ctx, state, event):
+    scope=_event_scope(ctx,event)
+    if scope is None:return None
+    chat_id,cfg,valid=scope
     await state.ensure_session(chat_id)
     sender = await event.get_sender()
     setattr(event, "_bomb_sender", sender)
     return chat_id, sender, cfg, valid
 
 async def setup(ctx):
+    commands=CommandTasks(ctx)
     state = GameStateManager(ctx)
     await state.initialize()
     game = NumberBombGame(ctx, state, parse_groups(_cfg(ctx).get("valid_groups", "")))
+    owner_busy = set()
     history = deque(maxlen=50)
     ctx.add_cleanup(game.cancel_all_tasks)
 
@@ -103,24 +123,50 @@ async def setup(ctx):
         await game.confirm_participation_logic(event.client, event, amount, chat_id, user_id, retry=False)
         await state.checkpoint(chat_id)
 
-    @ctx.on_message(pattern=r"(?:开启|开始|持续|连续|结束|停止|关闭).*数字炸弹", incoming=False, outgoing=True)
+    @ctx.on_message(pattern=_command_pattern,incoming=False,outgoing=True,interactive=True,priority=100)
     async def game_command(event):
-        prepared = await _prepare_event(ctx, state, event)
-        if not prepared: return
-        chat_id, sender, cfg, valid = prepared
         text = text_of(event)
-        game.valid_groups = valid
-        admin_id = sender.id if sender else 0
-        if is_start_command(text) or is_continuous_command(text):
-            if not state.is_game_active(chat_id) and await game.start_game(event.client, event, admin_id, is_continuous_command(text)):
-                chat = await event.get_chat()
-                history.append({"time": datetime.now().strftime("%H:%M:%S"), "group_name": getattr(chat, "title", str(chat_id)), "players": 0, "pool": 0, "winner": None, "status": "进行中"})
-            return
-        if is_end_command(text) and state.is_game_active(chat_id):
-            info = state.get_game_info(chat_id) or {}
-            if await game.end_game(event.client, event, info.get("admin_id", admin_id)):
-                if history: history[-1]["status"] = "取消"
-                await state.checkpoint(chat_id)
+        if not _command_pattern(text):return
+        if _event_scope(ctx,event) is None:return
+        if not commands.claim(event,"command:bomb"):return
+        message=getattr(event,"message",event)
+        status=await message.reply("处理中…") if getattr(message,"media",None) else message
+        if status is message:await status.edit("处理中…")
+        async def fail(text):
+            if commands.active:await status.edit(text)
+        async def game_work():
+            prepared = await _prepare_event(ctx, state, event)
+            if not prepared:await fail("当前会话不在允许范围内");return
+            chat_id, sender, cfg, valid = prepared
+            game.valid_groups = valid
+            admin_id = sender.id if sender else 0
+            if is_start_command(text) or is_continuous_command(text):
+                if state.is_game_active(chat_id):await fail("数字炸弹已在进行中");return
+                if await game.start_game(event.client,event,admin_id,is_continuous_command(text)):
+                    chat=await event.get_chat()
+                    history.append({"time":datetime.now().strftime("%H:%M:%S"),"group_name":getattr(chat,"title",str(chat_id)),"players":0,"pool":0,"winner":None,"status":"进行中"})
+                    await fail("数字炸弹已开启")
+                else:await fail("数字炸弹未能开启，请检查配置和权限")
+                return
+            if is_end_command(text) and state.is_game_active(chat_id):
+                info=state.get_game_info(chat_id) or {}
+                if await game.end_game(event.client,event,info.get("admin_id",admin_id)):
+                    if history:history[-1]["status"]="取消"
+                    await state.checkpoint(chat_id)
+                    await fail("数字炸弹已结束")
+                else:await fail("当前账号无法结束这场数字炸弹")
+            else:await fail("当前没有正在进行的数字炸弹")
+        async def work():
+            key = (id(event.client), event.chat_id)
+            if key in owner_busy:
+                await fail("当前会话已有数字炸弹操作正在处理，请稍后重试")
+                return
+            owner_busy.add(key)
+            try:
+                await game_work()
+            finally:
+                owner_busy.discard(key)
+        await commands.submit("command:bomb",work,name="bomb-game-command",on_failure=fail)
 
     @ctx.on_message(pattern=r"^\s*我猜是\s*\d{1,3}\s*$", incoming=True, outgoing=True, interactive=True)
     async def guess(event):

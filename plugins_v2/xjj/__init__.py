@@ -5,9 +5,10 @@ import math
 from uuid import uuid4
 
 from ._video import API_URL, VideoError, api_url, download_video, video_url
+from ._command_runtime import CommandTasks
 
 __plugin__ = {
-    "id": "xjj", "name": "小姐姐视频", "version": "2.0.1",
+    "id": "xjj", "name": "小姐姐视频", "version": "2.0.2",
     "author": "AWdress", "scope": "user", "plugin_api_version": 2,
     "requirements": [], "render_mode": "schema",
     "description": "发送 /xjj 或 .xjj 获取一条随机短视频。",
@@ -47,6 +48,9 @@ __plugin__ = {
     ),
 }
 
+__plugin__["min_platform_version"] = "2.0.4.3"
+__plugin__["changelog"] = "v2.0.2 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
+
 
 def _matches(text, command):
     bare = str(command or "xjj").lstrip("/.").strip().lower() or "xjj"
@@ -72,6 +76,7 @@ def _timeout(value):
 
 
 async def setup(ctx):
+    commands = CommandTasks(ctx)
     configured = ctx.config.get("api_url")
     selected = api_url(configured)
     if selected != configured:
@@ -79,42 +84,49 @@ async def setup(ctx):
         if callable(update):
             update({"api_url": selected})
 
-    @ctx.on_message(incoming=False, outgoing=True)
+    @ctx.on_message(pattern=lambda text: _matches(text, ctx.config.get("command", ".xjj")),
+                    incoming=False, outgoing=True, interactive=True, priority=100)
     async def send_video(event):
         if not _matches(event.raw_text or "", ctx.config.get("command", ".xjj")):
             return
-        path = ctx.data_dir / f"{uuid4().hex}.mp4"
-        try:
-            await event.edit("正在获取视频…")
-            await download_video(
-                ctx, ctx.config.get("api_url"),
-                str(ctx.config.get("video_key") or "url"),
-                _timeout(ctx.config.get("timeout", 60)), path,
-            )
-            await event.client.send_file(
-                event.chat_id, path, supports_streaming=True,
-                reply_to=event.reply_to_msg_id,
-            )
+        if not commands.claim(event, "command:xjj"):
+            return
+        cfg = dict(ctx.config)
+        chat_id, reply_id = event.chat_id, event.reply_to_msg_id
+        status = await commands.status(event, "正在获取视频…")
+        if status is None:
+            return
+
+        async def work():
+            path = ctx.data_dir / f"{uuid4().hex}.mp4"
             try:
-                await event.delete()
-            except Exception:
-                ctx.log.debug("[小姐姐视频] 视频已发送，清理命令消息失败")
-        except Exception as error:
-            ctx.log.warning("[小姐姐视频] 获取或发送失败（%s）", type(error).__name__)
-            reason = str(error) if isinstance(error, VideoError) else (
-                "获取视频超时，请稍后重试" if isinstance(error, TimeoutError)
-                else "获取或发送失败，请稍后重试"
-            )
-            try:
-                await event.edit(reason, parse_mode=None)
-            except Exception:
-                ctx.log.debug("[小姐姐视频] 无法更新失败提示")
-        finally:
-            try:
-                path.unlink(missing_ok=True)
-            except OSError:
-                pass
+                await download_video(ctx, cfg.get("api_url"), str(cfg.get("video_key") or "url"),
+                                     _timeout(cfg.get("timeout", 60)), path)
+                commands.ensure_active()
+                await event.client.send_file(chat_id, path, supports_streaming=True, reply_to=reply_id)
+                commands.ensure_active()
+                try:
+                    await status.delete()
+                except Exception:
+                    ctx.log.debug("[小姐姐视频] 视频已发送，清理命令消息失败")
+            except Exception as error:
+                ctx.log.warning("[小姐姐视频] 获取或发送失败（%s）", type(error).__name__)
+                # VideoError contains only the downloader's fixed, safe hints.
+                reason = str(error) if isinstance(error, VideoError) else (
+                    "获取视频超时，请稍后重试" if isinstance(error, TimeoutError)
+                    else "获取或发送失败，请稍后重试")
+                await commands.update(status, reason)
+            finally:
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+
+        await commands.submit("command:xjj", work, status, name="xjj-command")
 
 
 async def teardown(ctx):
+    commands = getattr(ctx, "_media_command_tasks", None)
+    if isinstance(commands, CommandTasks):
+        await commands.close()
     ctx.log.info("[小姐姐视频] 已停用")

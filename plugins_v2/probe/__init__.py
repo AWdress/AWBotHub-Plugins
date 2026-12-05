@@ -5,7 +5,7 @@ from .core import setup as _native_setup, teardown as _native_teardown
 
 __plugin__ = {'name': '插件开发探针',
  'id': 'probe',
- 'version': '2.0.1',
+ 'version': "2.0.2",
  'plugin_api_version': 2,
  'author': 'AWdress',
  'description': '开发插件时采集消息/会话/按钮/回调的完整信息：回复消息发 .probe 导出带访问路径的字段速查 + 原始结构；.cbprobe 抓 Bot 收到的回调。',
@@ -58,6 +58,9 @@ __plugin__ = {'name': '插件开发探针',
                                      'section': '输出设置',
                                      'help': '速查区里文本类字段超过该长度会截断（原始结构区不截断）。'}},
  'tags': ['网络探测', '延迟测试', '服务监控']}
+
+__plugin__["min_platform_version"] = "2.0.4.3"
+__plugin__["changelog"] = "v2.0.2 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
 async def setup(ctx):
     await _native_setup(ctx)
 

@@ -41,6 +41,7 @@ from ._ssd_receipt import (
     parse_ssd_receipt, parse_ssd_confirmation_amount, parse_ssd_success_amount,
 )
 from . import _leaderboard as lb
+from ._command_runtime import CommandTasks
 
 # 站点（群组ID/转账bot/货币/解析方式）全部内置写死在 _sites.py 的 _BUILTIN_SITES，
 # 用户只通过 Vue 界面（frontend/src/Config.vue）的每站点开关决定是否监听/致谢/上榜。
@@ -49,7 +50,7 @@ from . import _leaderboard as lb
 __plugin__ = {
     "name": "多站点转账",
     "id": "transfer",
-    "version": '2.1.0',
+    "version": "2.1.1",
     "author": "AWdress",
     "scope": "user",
     "default_enabled": False,
@@ -60,6 +61,9 @@ __plugin__ = {
 }
 
 __plugin__["changelog"] = 'v2.1.0 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
+
+__plugin__["min_platform_version"] = "2.0.4.3"
+__plugin__["changelog"] = "v2.1.1 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
 
 # vue 模式无 config_schema：配置默认值集中此处备查（后端各处 ctx.config.get(k, 默认) 已带默认，
 # 前端 Config.vue 用同一套默认初始化表单）。站点默认标签见 _sites._BUILTIN_SITES 的 default_on。
@@ -79,6 +83,7 @@ DEFAULTS = {
 
 
 async def setup(ctx):
+    command_tasks = CommandTasks(ctx)
     cfg = ctx.config
     store = RecordStore(ctx)
     await store.initialize()
@@ -288,7 +293,10 @@ async def setup(ctx):
     ctx.on_edited_message()(on_transfer_bot)
 
     # ── handler 3：排行榜命令（自己发出的 .<命令词>）────────────────────────────
-    @ctx.on_message(incoming=False, outgoing=True)
+    @ctx.on_message(
+        pattern=lambda text: bool(re.match(r"^[./]\s*" + re.escape((ctx.config.get("rank_command") or "转账排行").strip()) + r"(?=\s|$)", (text or "").strip())),
+        incoming=False, outgoing=True, interactive=True, priority=100,
+    )
     async def rank_command(event):
         message = event.message
         try:
@@ -300,9 +308,17 @@ async def setup(ctx):
             parts = body.split()
             if not parts or parts[0] != cmd_word:
                 return
-            await _do_rank_command(ctx, store, message, parts[1:], _rank_size)
+            if not command_tasks.claim(event, "command:rank"):
+                return
+            args = parts[1:]
+            own_media = bool(getattr(message, "media", None) or getattr(message, "photo", None) or getattr(message, "document", None))
+            status = await message.reply("处理中…") if own_media else (await message.edit("处理中…") or message)
+            await command_tasks.submit(
+                "command:rank", lambda: _do_rank_command(ctx, store, status, args, _rank_size),
+                name="transfer-rank-command", on_failure=status.edit,
+            )
         except Exception as e:
-            ctx.log.error("处理排行榜命令出错: %s", e)
+            ctx.log.error("处理排行榜命令出错: %s", type(e).__name__)
 
     # ── 前端(Config.vue)用的后端接口 ──
     @ctx.on_api("/sites", methods=["GET"])

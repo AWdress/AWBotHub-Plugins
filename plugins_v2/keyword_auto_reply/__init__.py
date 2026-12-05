@@ -5,7 +5,7 @@ from .core import setup as _core_setup, teardown as _core_teardown
 
 __plugin__ = {'name': '聊天互动助手',
  'id': 'keyword_auto_reply',
- 'version': '2.0.4',
+ 'version': "2.0.5",
  'author': 'AWdress',
  'description': '按可配置概率自动回复群消息，关键词可选，并支持追加回复、冷却、限群、自动删除及排行榜。',
  'icon': 'https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/family_reply.png',
@@ -128,3 +128,6 @@ async def teardown(ctx):
 __plugin__["name"] = '聊天互动助手'
 
 __plugin__["changelog"] = "v2.0.4 修复会话范围解析\n- 会话名单兼容中英文逗号、空白和会话数组\n- 填写无效或混合内容时不再把名单误当不限群，合法会话仍按配置生效\n\n" + __plugin__["changelog"]
+
+__plugin__["min_platform_version"] = "2.0.4.3"
+__plugin__["changelog"] = "v2.0.5 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")

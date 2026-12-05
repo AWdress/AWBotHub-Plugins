@@ -8,11 +8,13 @@ import json
 import asyncio
 from pathlib import Path
 from dataclasses import dataclass, asdict
+from telethon.errors import RPCError, RandomIdDuplicateError
+from ._command_runtime import CommandTasks
 
 __plugin__ = {
     "name": "电子宠物",
     "id": "digital_pet",
-    "version": "2.1.3",
+    "version": "2.1.4",
     "author": "AWdress",
     "scope": "user",
     "description": "在 Telegram 养成你的专属电子宠物！支持领养、喂食、玩耍、清洁、成长、进化、道具、随机事件和视觉表现。",
@@ -38,6 +40,9 @@ __plugin__ = {
         "info": {"type": "info", "label": "玩法说明", "order": 30, "section": "命令说明", "text": "先发送 /领养 名字 或 .领养 名字 来领养宠物；领养后可用 /状态、/喂食、/玩耍、/清洁 与它互动。用 /档案 查看成长档案，用 /背包 查看道具，用 /使用 道具名 来使用道具。"}
     },
 }
+
+__plugin__["min_platform_version"] = "2.0.4.3"
+__plugin__["changelog"] = "v2.1.4 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
 
 
 DEFAULT_INVENTORY = {"零食": 0, "玩具球": 0, "泡泡浴球": 0, "能量核心": 0}
@@ -86,6 +91,7 @@ class Pet:
 
 
 async def setup(ctx):
+    commands = CommandTasks(ctx)
     context_id = id(ctx)
     _ACTIVE_CONTEXTS.add(context_id)
     base_dir = Path(__file__).resolve().parent
@@ -94,13 +100,13 @@ async def setup(ctx):
 
     def kv_set(key, value):
         state[key] = value
-        task = ctx.create_task(ctx.storage.set(key, value), name=f"digital-pet-storage:{key}")
+        task = ctx.create_task(ctx.storage.set(key, value), name="digital-pet-storage")
         writes.add(task)
         task.add_done_callback(writes.discard)
 
     def kv_delete(key):
         state.pop(key, None)
-        task = ctx.create_task(ctx.storage.delete(key), name=f"digital-pet-storage-delete:{key}")
+        task = ctx.create_task(ctx.storage.delete(key), name="digital-pet-storage-delete")
         writes.add(task)
         task.add_done_callback(writes.discard)
 
@@ -342,26 +348,32 @@ async def setup(ctx):
                 ctx.log.debug(f"[电子宠物] 自动删除图片消息失败: {e!r}")
         return sent
 
+    def _photo_rejected(error):
+        # A missing local asset or explicit Telegram rejection is safe to render
+        # as text. A timeout/disconnect can mean the photo already arrived.
+        return isinstance(error, FileNotFoundError) or (
+            isinstance(error, RPCError) and not isinstance(error, RandomIdDuplicateError)
+            and 0 < getattr(error, "code", 0) < 500
+        )
+
     def _is_cmd(text, *names):
         head = text.split(maxsplit=1)[0].strip() if text else ""
         return head in names
 
-    @ctx.on_message(incoming=False, outgoing=True)
-    async def pet_commands(event):
-        if not event.raw_text:
-            return
-        client, message = event.client, event.message
-        text = (message.text or "").strip()
-        if not (
+    def command_pattern(text):
+        text=str(text or "").strip()
+        return (
             _is_cmd(text, "/领养", ".领养", "/状态", ".状态", "/档案", ".档案",
                     "/背包", ".背包", "/喂食", ".喂食", "/玩耍", ".玩耍",
                     "/清洁", ".清洁")
             or text.startswith('/使用 ') or text.startswith('.使用 ')
-        ):
-            return
+        )
+
+    async def pet_work(event,text,message):
+        client=event.client
         sender = await event.get_sender()
         if sender is None:
-            return
+            return await _edit(message,"无法取得当前账号信息，请稍后重试")
 
         async def do_adopt():
             uid = sender.id
@@ -405,6 +417,8 @@ async def setup(ctx):
                         pass
                     return
                 except Exception as e:
+                    if not _photo_rejected(e):
+                        raise
                     ctx.log.warning(f"[电子宠物] 发送状态图片失败，回退文字: {e!r}")
             await _edit(message, st)
 
@@ -423,7 +437,9 @@ async def setup(ctx):
                     await message.delete()
                 except Exception:
                     pass
-            except Exception:
+            except Exception as error:
+                if not _photo_rejected(error):
+                    raise
                 await _edit(message, text_out)
 
         async def do_inventory():
@@ -504,18 +520,8 @@ async def setup(ctx):
             event_text = _maybe_random_event(p)
             extra = f"\n\n**突发事件**\n{event_text}" if event_text else ""
             preferred = _event_image_name(event_text) or _action_image_name(p, action)
-            if preferred:
-                try:
-                    await _send_photo_and_autodelete(client, event.chat_id, base_dir / preferred, f"{reply_text} (XP +{xp_gain}){extra}")
-                    try:
-                        await message.delete()
-                    except Exception:
-                        pass
-                except Exception:
-                    await _edit(message, f"{reply_text} (XP +{xp_gain}){extra}")
-            else:
-                await _edit(message, f"{reply_text} (XP +{xp_gain}){extra}")
-            if p.xp >= p.level * 100:
+            leveled_up = p.xp >= p.level * 100
+            if leveled_up:
                 p.level += 1
                 p.xp = 0
                 p.happiness = min(100, p.happiness + 20)
@@ -526,9 +532,26 @@ async def setup(ctx):
                     p.cleanliness = max(0, p.cleanliness - 8)
                 elif p.species == '机械龙 🐉':
                     p.xp += 15
+            # Publish the complete in-memory mutation before output yields.
+            # Concurrent actions then read this state instead of overwriting it
+            # from an older JSON snapshot. No network/database lock is needed.
+            save_pet(uid, p)
+            if preferred:
+                try:
+                    await _send_photo_and_autodelete(client, event.chat_id, base_dir / preferred, f"{reply_text} (XP +{xp_gain}){extra}")
+                    try:
+                        await message.delete()
+                    except Exception:
+                        pass
+                except Exception as error:
+                    if not _photo_rejected(error):
+                        raise
+                    await _edit(message, f"{reply_text} (XP +{xp_gain}){extra}")
+            else:
+                await _edit(message, f"{reply_text} (XP +{xp_gain}){extra}")
+            if leveled_up:
                 await asyncio.sleep(1)
                 await _edit(message, f"🎉 **升级了！** 你的 {p.name} 升到了 **{p.level}** 级！\n**升级奖励**：{bonus}")
-            save_pet(uid, p)
 
         if _is_cmd(text, "/领养", ".领养"):
             return await do_adopt()
@@ -546,6 +569,18 @@ async def setup(ctx):
             return await do_interact('play')
         if _is_cmd(text, "/清洁", ".清洁"):
             return await do_interact('clean')
+
+    @ctx.on_message(pattern=command_pattern,incoming=False,outgoing=True,interactive=True,priority=100)
+    async def pet_commands(event):
+        text=str(getattr(event.message,"text",None) or event.raw_text or "").strip()
+        if not command_pattern(text):return
+        if not commands.claim(event,"command:pet"):return
+        message=event.message
+        status=await message.reply("处理中…") if getattr(message,"media",None) else message
+        if status is message:await status.edit("处理中…")
+        async def fail(text):
+            if commands.active:await status.edit(text)
+        await commands.submit("command:pet",lambda:pet_work(event,text,status),name="digital-pet-command",on_failure=fail)
 
     async def pet_heartbeat():
         if context_id not in _ACTIVE_CONTEXTS:

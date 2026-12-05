@@ -19,14 +19,14 @@ from ._auth import cookie_header
 __plugin__ = {
     "name": "憨憨小助手",
     "id": "hhan_lottery",
-    "version": '2.0.8',
+    "version": "2.0.9",
     "author": "AWdress",
     "description": "HHanClub 综合助手：赠豆、官方红包与抽奖自动参与、幸运转盘及消息管理。",
     "icon": "https://hhanclub.net/favicon.ico",
     "changelog": "v2.0.7 平台扩展接口适配\n- 新增当前实例的只读仪表盘统计，不联网、不启动业务任务、不展示敏感内容\n- 新增独立业务功能页，保留原配置和业务操作，支持宿主主题及实例命名空间\n\n"
               "v2.0.6 修复 HHCLUB 缺少解析器导致访问失败\n- 转盘余额、赠豆回执及消息管理统一使用 Python 内置 HTML 解析器，不再依赖 lxml\n- 保留原有 Cookie 检查、站内跳转限制与操作次数，不自动重发赠豆或抽奖请求\n\nv2.0.5 iOS 风格配置页\n- 更新分组、控件与交互反馈，兼容平台透明主题与减少动态效果\n- 保留已有配置、默认值与业务接口\n\nv2.0.4 新增官方抽奖自动参与并完善红包识别\n- 自动提取进行中抽奖的参与口令并发送\n- 普通红包兼容“每份金额”文案，不再要求正文包含总额\n- 同时支持官方机器人直接消息和 Telegram 原生转发消息\n- 抢红包与抽奖独立为配置分类，两个开关默认关闭",
     "scope": "user",
-    "min_platform_version": "1.1.4.0",
+    "min_platform_version": "2.0.4.3",
     "plugin_api_version": 1,
     "cookie_domains": ["hhanclub.net", "*.hhanclub.net"],
     "default_enabled": False,
@@ -42,6 +42,8 @@ __plugin__ = {
 }
 
 __plugin__["changelog"] = 'v2.0.8 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
+
+__plugin__["changelog"] = "v2.0.9 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
 
 
 DEFAULTS = {
@@ -496,6 +498,8 @@ async def _run_delete(ctx):
 
 
 async def setup(ctx):
+    from ._command_runtime import require_priority
+    require_priority(ctx)
     await _storage.initialize(ctx)
     from ._surfaces import register, number, records
     async def dashboard_overview():

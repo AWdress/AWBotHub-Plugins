@@ -17,11 +17,12 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 from ._engine import fetch_from_ai, fetch_from_tianapi
+from ._command_runtime import CommandTasks
 
 __plugin__ = {
     "name": "趣味答题",
     "id": "quiz_game",
-    "version": '2.0.6',
+    "version": "2.0.7",
     "author": "AWdress",
     "description": "群内答题游戏：发「开启答题」出题，群友抢答，答对自动发魔力奖励，支持连胜加成。AI或天行出题。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/quiz_game.png",
@@ -70,6 +71,9 @@ __plugin__["changelog"] = (
 
 __plugin__["changelog"] = 'v2.0.5 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
 __plugin__["changelog"] = "v2.0.6 修复答题群组范围\n- 已识别群组仅显示当前配置，编辑或清空后不残留旧名称\n- 群组名单支持中英文逗号、空白和数组；非空无效配置不再误放行全部群组\n\n" + __plugin__["changelog"]
+
+__plugin__["min_platform_version"] = "2.0.4.3"
+__plugin__["changelog"] = "v2.0.7 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
 
 # ── 配置默认值 ──
 DEFAULTS = {
@@ -239,6 +243,7 @@ async def _edit_message(message, text):
 
 async def setup(ctx):
     global _runtime_ctx
+    commands = CommandTasks(ctx)
     _runtime_ctx = ctx
     from ._surfaces import register, number
     async def dashboard_overview():
@@ -467,13 +472,13 @@ async def setup(ctx):
         timeout = int(cfg.get("timeout", 60) or 60)
         reward = int(cfg.get("base_reward", 500) or 500)
         rounds = max(1, min(20, int(cfg.get("question_count", 5) or 5)))
-        await _edit_message(
-            message,
-            "🎯 趣味答题 · 准备中\n\n"
-            f"正在为本场生成 {rounds} 道题目\n"
-            "题库会自动避开近期重复内容，请稍候…",
-        )
         try:
+            await _edit_message(
+                message,
+                "🎯 趣味答题 · 准备中\n\n"
+                f"正在为本场生成 {rounds} 道题目\n"
+                "题库会自动避开近期重复内容，请稍候…",
+            )
             pool = await _fetch_pool(cfg, rounds)
             if chat_id in _cancelled_starts:
                 await _delete_message(message)
@@ -508,6 +513,9 @@ async def setup(ctx):
 
             _recent_questions.extend(item["q"] for item in pool)
             await ctx.storage.set(_QUESTION_HISTORY_KEY, list(_recent_questions))
+            if chat_id in _cancelled_starts:
+                await _delete_message(message)
+                return
 
             first = pool[0]
             _active[chat_id] = {
@@ -539,6 +547,9 @@ async def setup(ctx):
                 _active[chat_id]["messages"].append(msg)
                 await _delete_message(message)
             _active[chat_id]["task"] = _schedule_timeout(client, chat_id, timeout)
+        except asyncio.CancelledError:
+            _active.pop(chat_id,None)
+            raise
         except Exception as e:  # noqa: BLE001
             ctx.log.error("[答题] 启动失败: %r", e)
             _active.pop(chat_id, None)
@@ -671,43 +682,38 @@ async def setup(ctx):
         return {"items": await _chat_name_items(ctx, _effective_cfg(ctx).get("valid_groups", ""))}
 
     # ───────── 消息监听 ─────────
-    @ctx.on_message()
-    async def on_group_message(event):
+    @ctx.on_message(pattern=r"^\s*(?:开启|开始|结束|停止)答题\s*$",incoming=False,outgoing=True,interactive=True,priority=100)
+    async def on_owner_command(event):
         client, message = event.client, event.message
         cfg = _effective_cfg(ctx)
         chat_id = event.chat_id
+        text=str(message.text or "").strip()
+        if not event.is_group or not _valid_group(cfg,chat_id):return
+        if not getattr(message,"out",getattr(event,"out",False)):return
+        if text not in {"开启答题","开始答题","结束答题","停止答题"}:return
+        if not commands.claim(event,"command:quiz"):return
+        status=await message.reply("处理中…") if getattr(message,"media",None) else message
+        if status is message:await status.edit("处理中…")
+        async def fail(text):
+            if commands.active:await status.edit(text)
+        async def work():
+            if text in {"开启答题","开始答题"}:
+                await _start(client,chat_id,status)
+            else:
+                stopped=await _stop(client,chat_id)
+                notice=("✅ 趣味答题已结束\n\n本场题目与奖励消息已清理。" if stopped else "ℹ️ 当前没有正在进行的答题。")
+                await _edit_message(status,notice)
+                _track(ctx.create_task(_auto_del(status,5),name="quiz-command-cleanup"))
+        await commands.submit("command:quiz",work,name="quiz-game-command",on_failure=fail)
 
-        if not event.is_group:
-            return
-
-        if not _valid_group(cfg, chat_id):
-            return
-
-        text = (message.text or "").strip()
-        is_outgoing = bool(message.out)
-
-        if text in ["开启答题", "开始答题"]:
-            if not is_outgoing:
-                return
-            await _start(client, chat_id, message)
-            return
-
-        if text in ["结束答题", "停止答题"]:
-            if not is_outgoing:
-                return
-            stopped = await _stop(client, chat_id)
-            notice = (
-                "✅ 趣味答题已结束\n\n本场题目与奖励消息已清理。"
-                if stopped else
-                "ℹ️ 当前没有正在进行的答题。"
-            )
-            await _edit_message(message, notice)
-            _track(_runtime_ctx.create_task(_auto_del(message, 5)))
-            return
-
-        # 开局账号只负责发起/结束，不参与自己的答题。
-        if is_outgoing:
-            return
+    @ctx.on_message(incoming=True,outgoing=False)
+    async def on_group_message(event):
+        client,message=event.client,event.message
+        cfg=_effective_cfg(ctx)
+        if not event.is_group or not _valid_group(cfg,event.chat_id):return
+        text=str(message.text or "").strip()
+        # Other users cannot start/stop a game or answer with its owner commands.
+        if getattr(message,"out",False) or text in {"开启答题","开始答题","结束答题","停止答题"}:return
         await _handle_answer(client, message, await event.get_sender(), await event.get_chat())
 
 

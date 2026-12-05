@@ -14,13 +14,13 @@ from datetime import datetime, timedelta
 __plugin__ = {
     "name": "聊天互动助手",
     "id": "keyword_auto_reply",
-    "version": "2.0.4",
+    "version": "2.0.5",
     "author": "AWdress",
     "description": "按可配置概率自动回复群消息，关键词可选，并支持追加回复、冷却、限群、自动删除及排行榜。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/family_reply.png",
     "changelog": "v2.0.3 优化人形命令预筛选\n- 无关发出消息在身份查询前返回\n- 保留自定义榜单命令及主人身份核验\n\nv2.2.2 修正追加回复与随机数复用\n- 趣味文字命中时不再发送追加回复\n- 追加文案支持 {number}，复用标准回复生成的第一个随机数\n- 默认追加文案展示实际掉落茉莉数量\n\nv2.2.1 新增可选追加回复\n- 每条规则可在标准回复后再单独发送一条消息\n- 追加回复支持开关、自定义文案、模板变量和随机数\n- 追加消息沿用回复自动删除设置\n\nv2.2.0 支持无关键词概率触发\n- 关键词改为可选，留空时匹配任意群消息\n- 每条规则可独立设置触发概率\n- 插件更名为‘聊天互动助手’\n\nv2.1.1 支持多行趣味回复\n- 趣味文案按完整段落发送并保留原有换行\n- 多条随机文案改用单独一行 --- 分隔\n\nv2.1.0 新增逐规则榜单统计与趣味回复\n- 每条规则可独立选择是否计入薅羊毛排行榜\n- 支持设置趣味文字出现概率，并从多条文案中随机回复\n- 未命中趣味概率时继续发送原标准回复\n\nv2.0.2 恢复逐规则零点重置\n- 冷却计算方式移入每条规则，可选滚动小时或每日零点重置\n- 旧版全局零点重置设置自动迁移到已有规则\n\nv2.0.1 新增逐规则触发方式\n- 每条规则可选择普通关键词或仅在回复我的消息时触发\n- 旧规则默认保持普通关键词触发，不改变现有行为\n\nv2.0.0 Vue 规则编辑器与独立规则策略\n- 新增 Vue 配置页，规则支持展开编辑、排序和复制\n- 每条规则独立设置匹配方式、冷却时间和冷却提示\n- 旧版全局匹配与冷却配置自动迁移到已有规则\n- 完善空状态、保存校验、移动端布局与键盘焦点\n\nv1.1.1 调整插件定位与名称\n- 更名为‘关键词互动助手’，突出关键词自动回复核心能力\n- 薅羊毛排行榜保留为可选附加功能\n- 配置说明覆盖提示、互动和福利等用途\n\nv1.1.0 新增薅羊毛排行榜\n- 成功发放福利后按账号、群组和用户持久化累计次数\n- 群内发送可配置命令查看当前群薅羊毛排行榜\n\nv1.0.9 持久化关键词冷却\n- 冷却记录写入插件专属 ctx.kv，平台或容器重启后继续生效\n- 插件更新、停用重启后自动恢复有效记录，并清理过期数据\n\nv1.0.8 适配平台后台任务治理\n- 回复与冷却提示的延迟删除任务改由 ctx.create_task 托管\n- 插件停用或重载时不再遗留等待中的删除任务\n\nv1.0.6 优化配置界面布局\n- 开关字段统一置顶，采用推荐的栅格布局\n- 参数字段添加 order 排序，提升扫描性\n- 符合 AWBotHub 插件开发规范\n\nv1.0.5 更新插件 Logo\n- 增加与插件功能匹配的酷炫专属图标，并同步插件卡片与市场展示\n\nv1.0.4 恢复冷却提示回复\n- 每条关键词规则重新提供“冷却时提示”开关，现有规则默认开启\n- 冷却命中时回复剩余小时、分钟或秒数，零点重置模式显示距零点时间\n- 冷却提示沿用回复自动删除时间\n\nv1.0.3 优化规则配置\n- 关键词规则改用列表控件，群组范围改用会话选择器",
     "scope": "user",
-    "min_platform_version": "1.1.4.0",
+    "min_platform_version": "2.0.4.3",
     "plugin_api_version": 2,
     "default_enabled": False,
     "render_mode": "vue",
@@ -98,6 +98,8 @@ __plugin__ = {
 }
 
 __plugin__["changelog"] = "v2.0.4 修复会话范围解析\n- 会话名单兼容中英文逗号、空白和会话数组\n- 填写无效或混合内容时不再把名单误当不限群，合法会话仍按配置生效\n\n" + __plugin__["changelog"]
+
+__plugin__["changelog"] = "v2.0.5 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
 
 # 冷却记录：{(稳定账号标识, 用户id, 关键词): (最后触发时间戳, 触发日序号)}
 _user_cooldowns: dict[tuple[str, int, str], tuple[float, int]] = {}
@@ -471,6 +473,8 @@ def _fmt_remaining(seconds: float) -> str:
 
 
 async def setup(ctx):
+    from ._command_runtime import CommandTasks
+    command_tasks = CommandTasks(ctx)
     _storage_state.clear()
     _storage_state.update(dict(await ctx.storage.items()))
     async def flush_storage():
@@ -481,8 +485,56 @@ async def setup(ctx):
     _restore_cooldowns(ctx)
     ctx.log.info("[关键词回复] 已恢复 %d 条有效冷却记录", len(_user_cooldowns))
 
-    @ctx.on_message(incoming=True, outgoing=True)
+    async def publish_leaderboard(client, message, cfg, account_id, chat_id):
+        await _refresh_leaderboard_names(ctx, client, account_id, chat_id)
+        try:
+            limit = int(cfg.get("leaderboard_size", 10) or 10)
+        except (TypeError, ValueError):
+            limit = 10
+        try:
+            delete_after = int(cfg.get("delete_after", 0) or 0)
+        except (TypeError, ValueError):
+            delete_after = 0
+        sent = await client.send_message(
+            chat_id, _leaderboard_text(ctx, account_id, chat_id, limit), reply_to=message.id,
+        )
+        _schedule_delete(ctx, sent, delete_after)
+
+    def leaderboard_pattern(text):
+        command = str(ctx.config.get("leaderboard_command", ".羊毛榜") or ".羊毛榜").strip()
+        return bool(command and (text or "").strip() == command)
+
+    @ctx.on_message(pattern=leaderboard_pattern, incoming=False, outgoing=True, interactive=True, priority=100)
+    async def leaderboard_command(event):
+        message, client = event.message, event.client
+        cfg = dict(ctx.config)
+        if (not event.is_group or not cfg.get("enabled", True)
+                or not cfg.get("leaderboard_enabled", True)
+                or not _check_chat_id(event.chat_id, cfg.get("chat_ids", ""))
+                or not leaderboard_pattern(message.raw_text or "")):
+            return
+        if not command_tasks.claim(event, "command:leaderboard"):
+            return
+        own_media = bool(getattr(message, "media", None) or getattr(message, "photo", None) or getattr(message, "document", None))
+        status = await message.reply("处理中…") if own_media else (await message.edit("处理中…") or message)
+        async def work():
+            sender = await event.get_sender()
+            me = getattr(client, "me", None)
+            if me is None:
+                me = await client.get_me()
+            own_id = int(getattr(me, "id", 0) or 0)
+            if not own_id or int(getattr(sender, "id", 0) or 0) != own_id:
+                await status.edit("未确认本人身份，未执行查询")
+                return
+            await publish_leaderboard(client, message, cfg, str(own_id), event.chat_id)
+            await status.delete()
+        await command_tasks.submit("command:leaderboard", work, name="keyword-rank-command", on_failure=status.edit)
+
+    @ctx.on_message(incoming=True, outgoing=False)
     async def keyword_listener(event):
+        # Own commands have an independent short priority entry; never run twice.
+        if getattr(event.message, "out", False):
+            return
         if not event.is_group:
             return
         client = event.client
@@ -523,19 +575,7 @@ async def setup(ctx):
             own_id = int(getattr(me, "id", 0) or 0)
             if not cfg.get("leaderboard_enabled", True) or not own_id or sender_id != own_id:
                 return
-            await _refresh_leaderboard_names(ctx, client, account_id, chat_id)
-            try:
-                limit = int(cfg.get("leaderboard_size", 10) or 10)
-            except (TypeError, ValueError):
-                limit = 10
-            try:
-                leaderboard_delete_after = int(cfg.get("delete_after", 0) or 0)
-            except (TypeError, ValueError):
-                leaderboard_delete_after = 0
-            sent = await client.send_message(
-                chat_id, _leaderboard_text(ctx, account_id, chat_id, limit), reply_to=message.id,
-            )
-            _schedule_delete(ctx, sent, leaderboard_delete_after)
+            await publish_leaderboard(client, message, cfg, account_id, chat_id)
             try:
                 await message.delete()
             except Exception as exc:  # noqa: BLE001 - 无删除权限不影响榜单发送

@@ -16,13 +16,13 @@ from bs4 import BeautifulSoup
 __plugin__ = {
     "name": "猫站赠粮",
     "id": "pterclub_bonus",
-    "version": "2.0.4",
+    "version": "2.0.6",
     "author": "AWdress",
     "description": "使用平台同步的 PTerClub Cookie，通过用户账号命令单人或批量赠送猫粮。",
     "icon": "https://pterclub.net/favicon.ico",
     "changelog": "v2.0.4 修复缺少 lxml 导致赠粮结果解析失败\n- 登录检查和赠粮回执改用 Python 内置 HTML 解析器，不再需要 lxml 原生依赖\n- 保留现有命令、赠送数量、冷却和结果处理，不自动重发赠粮请求\n\nv1.0.0 初始版本\n- 支持 .pm 单人赠粮与 .pms 批量赠粮\n- Cookie 统一从平台 Cookie 同步读取，不在插件配置中保存\n- 按猫站规则校验每份 25–50,000 猫粮并显示 10% 税后到账\n- 支持登录检查、持久化冷却、安全站内跳转和赠送结果解析",
     "scope": "user",
-    "min_platform_version": "1.1.4.0",
+    "min_platform_version": "2.0.4.3",
     "plugin_api_version": 1,
     "cookie_domains": ["pterclub.net", "*.pterclub.net"],
     "default_enabled": False,
@@ -78,6 +78,8 @@ __plugin__ = {
         },
     },
 }
+
+__plugin__["changelog"] = "v2.0.6 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
 
 
 _PAGE_URL = "https://pterclub.net/mybonus.php"
@@ -337,7 +339,9 @@ def _plain_result(users: list[str], amount: int, note: str,
 
 async def setup(ctx):
     global _gift_lock
-    _gift_lock = asyncio.Lock()
+    from ._command_runtime import CommandTasks, MemoryBusy, command_pattern
+    commands = CommandTasks(ctx)
+    _gift_lock = gift_busy = MemoryBusy()
 
     if hasattr(ctx, "dashboard"):
         @ctx.dashboard.register("overview", title="猫站赠粮结果", refresh_interval=120)
@@ -367,17 +371,7 @@ async def setup(ctx):
             await asyncio.sleep(remaining)
 
     def _schedule_delete(message, delay: int):
-        if not message or delay <= 0:
-            return
-
-        async def worker():
-            await asyncio.sleep(delay)
-            try:
-                await message.delete()
-            except Exception:
-                pass
-
-        ctx.create_task(worker(), name="猫站赠粮结果清理")
+        commands.cleanup_later(message, delay)
 
     async def _cookie_error_notify(detail: str):
         if ctx.config.get("notify_cookie_error", True) and "Cookie" in detail:
@@ -391,24 +385,30 @@ async def setup(ctx):
         ok, message = await _check_login(ctx)
         return {"ok": ok, "message": message}
 
-    @ctx.on_message(outgoing=True, incoming=False)
+    @ctx.on_message(
+        pattern=lambda text: re.match(command_pattern([
+            _bare(ctx.config.get("single_command", ".pm"), "pm"),
+            _bare(ctx.config.get("batch_command", ".pms"), "pms"),
+        ], bare=True), text or ""),
+        outgoing=True, incoming=False, interactive=True, priority=100,
+    )
     async def gift_command(event):
         client, message = event.client, event.message
-        cfg = ctx.config
-        if not cfg.get("enabled", True):
+        cfg = dict(ctx.config)
+        if not cfg.get("enabled", True) or not getattr(event, "out", True):
             return
         text = (message.text or "").strip()
         head = _head(text)
         single = _bare(cfg.get("single_command", ".pm"), "pm")
         batch = _bare(cfg.get("batch_command", ".pms"), "pms")
-        if head not in {single, batch}:
+        if head not in {single, batch} or not commands.claim(event, "command:gift"):
             return
 
         delete_after = max(10, _safe_int(cfg.get("result_delete"), 90))
         if head == single:
             parts = text.split(maxsplit=3)
             if len(parts) < 4 or _amount(parts[2]) is None:
-                edited = await message.edit(
+                edited = await commands.feedback(event,
                     "⚠️ 格式不正确\n\n用法：.pm 用户名 数量 留言\n"
                     "数量需为 25–50,000，例如：.pm Alice 1000 感谢分享"
                 )
@@ -418,7 +418,7 @@ async def setup(ctx):
         else:
             parts = text.split()
             if len(parts) < 4 or _amount(parts[-2]) is None:
-                edited = await message.edit(
+                edited = await commands.feedback(event,
                     "⚠️ 格式不正确\n\n用法：.pms 用户1 用户2 ... 数量 留言\n"
                     "数量需为 25–50,000，例如：.pms Alice Bob 1000 感谢"
                 )
@@ -427,55 +427,63 @@ async def setup(ctx):
             users, amount, note = parts[1:-2], _amount(parts[-2]) or 0, parts[-1]
 
         if len(users) > 50:
-            edited = await message.edit("⚠️ 单次批量最多赠送 50 位用户，请拆分后重试。")
+            edited = await commands.feedback(event, "⚠️ 单次批量最多赠送 50 位用户，请拆分后重试。")
             _schedule_delete(edited, 20)
             return
         if not users or not note:
-            edited = await message.edit("⚠️ 用户名、赠送数量和留言均不能为空。")
+            edited = await commands.feedback(event, "⚠️ 用户名、赠送数量和留言均不能为空。")
             _schedule_delete(edited, 20)
             return
-        if _gift_lock and _gift_lock.locked():
-            edited = await message.edit("⏳ 已有猫站赠粮任务正在执行，请稍后再试。")
+        if gift_busy.locked():
+            edited = await commands.feedback(event, "⏳ 已有猫站赠粮任务正在执行，请稍后再试。")
             _schedule_delete(edited, 20)
             return
 
-        status = await message.edit("🐱 猫粮正在打包发送，请稍候…")
-        rows: list[tuple[str, bool, str]] = []
-        async with _gift_lock:
-            for username in users:
-                await _wait_cooldown()
-                ok, detail = await _gift(ctx, username, amount, note)
-                await ctx.storage.set(_KV_LAST, time.time())
-                ctx.log.info(
-                    "[猫站赠粮] user=%s amount=%s ok=%s detail=%s",
-                    username, amount, ok, detail,
-                )
-                rows.append((username, ok, detail))
-                if not ok:
-                    await _cookie_error_notify(detail)
+        status = await commands.feedback(event, "🐱 猫粮正在打包发送，请稍候…")
+        if status is None:
+            return
 
-        try:
-            await ctx.storage.set("dashboard_summary", {
-                "success": sum(ok for _, ok, _ in rows),
-                "failed": sum(not ok for _, ok, _ in rows),
-            })
-        except Exception:  # 只读展示的快照失败不能改变已经执行的赠粮结果。
-            ctx.log.warning("[猫站赠粮] 仪表盘结果保存失败，请以本次赠粮回执为准")
+        async def give():
+            if not gift_busy.claim():
+                await status.edit("⏳ 已有猫站赠粮任务正在执行，请稍后再试。")
+                _schedule_delete(status, 20)
+                return
+            try:
+                rows: list[tuple[str, bool, str]] = []
+                for username in users:
+                    await _wait_cooldown()
+                    ok, detail = await _gift(ctx, username, amount, note)
+                    await ctx.storage.set(_KV_LAST, time.time())
+                    ctx.log.info("[猫站赠粮] user=%s amount=%s ok=%s detail=%s", username, amount, ok, detail)
+                    rows.append((username, ok, detail))
+                    if not ok:
+                        await _cookie_error_notify(detail)
 
-        rich = _rich_result(users, amount, note, rows)
-        plain = _plain_result(users, amount, note, rows)
-        sent = None
-        try:
-            supports_rich = bool(ctx.user and await ctx.user.supports_native_rich())
-            if supports_rich:
-                sent = await ctx.user.send_rich(message.chat_id, rich, format="html")
-                await status.delete()
-            else:
-                sent = await status.edit(plain)
-        except Exception as exc:  # noqa: BLE001
-            ctx.log.warning("[猫站赠粮] 富文本结果发送失败，回退普通文本：%r", exc)
-            sent = await status.edit(plain)
-        _schedule_delete(sent, delete_after)
+                try:
+                    await ctx.storage.set("dashboard_summary", {
+                        "success": sum(ok for _, ok, _ in rows),
+                        "failed": sum(not ok for _, ok, _ in rows),
+                    })
+                except Exception:
+                    ctx.log.warning("[猫站赠粮] 仪表盘结果保存失败，请以本次赠粮回执为准")
+                rich = _rich_result(users, amount, note, rows)
+                plain = _plain_result(users, amount, note, rows)
+                try:
+                    supports_rich = bool(ctx.user and await ctx.user.supports_native_rich())
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    supports_rich = False  # No result was sent yet; plain text remains safe.
+                if supports_rich:
+                    sent = await ctx.user.send_rich(message.chat_id, rich, format="html")
+                    await status.delete()
+                else:
+                    sent = await status.edit(plain)
+                _schedule_delete(sent, delete_after)
+            finally:
+                gift_busy.release()
+
+        await commands.submit("command:gift", give, name="pter-gift-command", on_failure=status.edit)
 
 
 def _safe_int(value, default: int) -> int:
@@ -486,7 +494,9 @@ def _safe_int(value, default: int) -> int:
 
 
 async def teardown(ctx):
-    pass
+    commands = getattr(ctx, "_plugin_command_tasks", None)
+    if commands is not None:
+        commands.close()
 
 
 async def self_check(ctx):

@@ -9,6 +9,7 @@
 # =============================================================================
 
 import asyncio
+import re
 import time
 from urllib.parse import urljoin, urlparse
 
@@ -17,7 +18,7 @@ import httpx
 __plugin__ = {
     "name": "U2送糖",
     "id": "u2_dmhy",
-    "version": "2.0.2",
+    "version": "2.0.3",
     "author": "AWdress",
     "description": "用 /u2 或 /u2s 带 cookie 给 u2.dmhy.org 用户赠送 UCoin。单人/批量，自带站点限频冷却。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/u2_dmhy.png",
@@ -152,7 +153,13 @@ async def _gift(cookie: str, recv_id: str, amount: str, note: str, log):
 
 __plugin__["changelog"] = "v2.0.2 新增只读仪表盘卡片\n- 新增只读赠送尝试和冷却卡片，明确尝试时间不等于站点确认成功\n\n" + __plugin__["changelog"]
 
+__plugin__["min_platform_version"] = "2.0.4.3"
+__plugin__["changelog"] = "v2.0.3 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
+
 async def setup(ctx):
+    from ._command_runtime import CommandTasks, MemoryBusy, command_pattern
+    commands = CommandTasks(ctx)
+    gift_busy = MemoryBusy()
     if hasattr(ctx, "dashboard"):
         async def dashboard_results():
             last = await ctx.storage.get(_KV_LAST, 0)
@@ -180,78 +187,85 @@ async def setup(ctx):
     async def _mark_pay():
         await ctx.storage.set(_KV_LAST, time.time())
 
-    async def _autodel(msg, delay):
-        if delay <= 0 or not msg:
-            return
-        await asyncio.sleep(delay)
-        try:
-            await msg.delete()
-        except Exception:
-            pass
-
-    @ctx.on_message(outgoing=True, incoming=False)
+    @ctx.on_message(
+        pattern=lambda text: re.match(command_pattern([
+            _bare(ctx.config.get("u2_command", ".u2"), "u2"),
+            _bare(ctx.config.get("u2s_command", ".u2s"), "u2s"),
+        ], bare=True), text or ""),
+        outgoing=True, incoming=False, interactive=True, priority=100,
+    )
     async def u2_gift(message):
-        cfg = ctx.config
+        cfg = dict(ctx.config)
         text = (message.text or "").strip()
         head = _head(text)
         u2 = _bare(cfg.get("u2_command", ".u2"), "u2")
         u2s = _bare(cfg.get("u2s_command", ".u2s"), "u2s")
         is_batch = head == u2s
-        if head not in (u2, u2s):
+        if (head not in (u2, u2s) or not getattr(message, "out", True)
+                or not commands.claim(message, "command:gift")):
             return
 
         if not cfg.get("cookie"):
-            return await message.edit("未配置 u2 Cookie")
+            return await commands.feedback(message, "未配置 u2 Cookie")
 
         parts = text.split()
-        delete_after = int(cfg.get("result_delete", 90) or 0)
+        try:
+            delete_after = int(cfg.get("result_delete", 90) or 0)
+        except (TypeError, ValueError):
+            delete_after = 90
         line = "─" * 16
 
         if is_batch:
             # /u2s 用户1 用户2 ... 数量 附言
             if len(parts) <= 3:
-                r = await message.edit("```\n格式：/u2s user1 user2 ... 数量 附言```")
-                return await _autodel(r, 20)
+                r = await commands.feedback(message, "```\n格式：/u2s user1 user2 ... 数量 附言```")
+                return commands.cleanup_later(r, 20)
             users, bonus, note = parts[1:-2], parts[-2], parts[-1]
-            status = await message.edit("```\nU2 糖发射中···```")
-            rows, ok_n = [], 0
-            for user in users:
-                await _wait_cooldown()
-                ok, detail = await _gift(cfg["cookie"], user, bonus, note, ctx.log)
-                await _mark_pay()
-                if ok:
-                    ok_n += 1
-                    rows.append(f"✓ {user}")
-                else:
-                    rows.append(f"✗ {user}  {detail or '未知'}")
-            body = (
-                f"U2 批量送糖   每份 {bonus} UCoin\n"
-                f"附言 {note}\n{line}\n"
-                + "\n".join(rows)
-                + f"\n{line}\n成功 {ok_n}/{len(users)}"
-            )
-            r = await status.reply(f"```\n{body}```")
-            await _autodel(status, delete_after)
-            await _autodel(r, delete_after)
         else:
             # /u2 用户 数量 附言
             if len(parts) != 4:
-                r = await message.edit("```\n格式：/u2 用户ID 数量 附言```")
-                return await _autodel(r, 20)
+                r = await commands.feedback(message, "```\n格式：/u2 用户ID 数量 附言```")
+                return commands.cleanup_later(r, 20)
             user, bonus, note = parts[1], parts[2], parts[3]
-            await message.edit("```\n幼儿糖发射中···```")
-            await _wait_cooldown()
-            ok, detail = await _gift(cfg["cookie"], user, bonus, note, ctx.log)
-            await _mark_pay()
-            if ok:
-                body = (f"U2 送糖 · 成功\n{line}\n"
-                        f"用户   {user}\n糖量   {bonus} UCoin\n附言   {note}")
-            else:
-                body = (f"U2 送糖 · 失败\n{line}\n"
-                        f"用户   {user}\n原因   {detail}")
-            r = await message.edit(f"```\n{body}```")
-            await _autodel(r, delete_after)
+            users = [user]
+        if gift_busy.locked():
+            return await commands.feedback(message, "已有 U2 送糖任务正在执行，请稍后重试")
+        status = await commands.feedback(message, "```\nU2 糖发射中···```" if is_batch else "```\n幼儿糖发射中···```")
+        if status is None:
+            return
+
+        async def give():
+            if not gift_busy.claim():
+                await status.edit("已有 U2 送糖任务正在执行，请稍后重试")
+                return
+            try:
+                rows, ok_n = [], 0
+                for user in users:
+                    await _wait_cooldown()
+                    ok, detail = await _gift(cfg["cookie"], user, bonus, note, ctx.log)
+                    await _mark_pay()
+                    if is_batch:
+                        ok_n += bool(ok)
+                        rows.append(f"✓ {user}" if ok else f"✗ {user}  {detail or '未知'}")
+                    elif ok:
+                        body = (f"U2 送糖 · 成功\n{line}\n用户   {user}\n糖量   {bonus} UCoin\n附言   {note}")
+                    else:
+                        body = (f"U2 送糖 · 失败\n{line}\n用户   {user}\n原因   {detail}")
+                if is_batch:
+                    body = (f"U2 批量送糖   每份 {bonus} UCoin\n附言 {note}\n{line}\n"
+                            + "\n".join(rows) + f"\n{line}\n成功 {ok_n}/{len(users)}")
+                    result = await status.reply(f"```\n{body}```")
+                    commands.cleanup_later(status, delete_after)
+                else:
+                    result = await status.edit(f"```\n{body}```")
+                commands.cleanup_later(result, delete_after)
+            finally:
+                gift_busy.release()
+
+        await commands.submit("command:gift", give, name="u2-gift-command", on_failure=status.edit)
 
 
 async def teardown(ctx):
-    pass
+    commands = getattr(ctx, "_plugin_command_tasks", None)
+    if commands is not None:
+        commands.close()

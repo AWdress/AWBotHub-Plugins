@@ -5,7 +5,7 @@ from .core import setup as _core_setup, teardown as _core_teardown
 
 __plugin__ = {'name': '电子宠物',
  'id': 'digital_pet',
- 'version': '2.1.3',
+ 'version': "2.1.4",
  'author': 'AWdress',
  'scope': 'user',
  'description': '在 Telegram 养成你的专属电子宠物！支持领养、喂食、玩耍、清洁、成长、进化、道具、随机事件和视觉表现。',
@@ -173,3 +173,6 @@ async def teardown(ctx):
     await _core_teardown(ctx)
 
 __plugin__["name"] = '电子宠物'
+
+__plugin__["min_platform_version"] = "2.0.4.3"
+__plugin__["changelog"] = "v2.1.4 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")

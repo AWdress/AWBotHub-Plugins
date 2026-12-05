@@ -27,7 +27,7 @@ def _ensure_config_defaults(ctx) -> None:
 
 __plugin__ = {'name': '猫站赠粮',
  'id': 'pterclub_bonus',
- 'version': '2.0.5',
+ 'version': "2.0.6",
  'plugin_api_version': 2,
  'author': 'AWdress',
  'description': '使用平台同步的 PTerClub Cookie，通过用户账号命令单人或批量赠送猫粮。',
@@ -123,6 +123,9 @@ __plugin__ = {'name': '猫站赠粮',
                                     'cols': 12,
                                     'order': 31}},
  'tags': ['PterClub赠魔', '魔力转赠', 'Cookie登录']}
+
+__plugin__["min_platform_version"] = "2.0.4.3"
+__plugin__["changelog"] = "v2.0.6 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
 async def setup(ctx):
     _ensure_config_defaults(ctx)
     await _native_setup(ctx)

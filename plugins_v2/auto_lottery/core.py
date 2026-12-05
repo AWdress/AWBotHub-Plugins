@@ -44,7 +44,7 @@ from ._prize import PrizeStore, record_draw_result, send_prizes
 __plugin__ = {
     "name": "小菜抽奖",
     "id": "auto_lottery",
-    "version": "2.0.10",
+    "version": "2.1.0",
     "author": "AWdress",
     "scope": "user",
     "default_enabled": False,
@@ -53,6 +53,9 @@ __plugin__ = {
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/auto_lottery.jpg",
     "changelog": "v2.0.10 iOS 风格配置页\n- 更新分组、控件与交互反馈，兼容平台透明主题与减少动态效果\n- 保留已有配置、默认值与业务接口\n\nv2.0.9 修复缩进开奖消息识别\n- 抽奖 ID、创建者字段支持缩进、全角空格及中英文冒号\n- 保留唯一字段和创建者行末 ID 校验，避免昵称数字或重复字段误触发发奖\n\nv2.0.8 修复自动发奖\n- 正确读取当前 Telegram 账号，按原始开奖消息解析创建者、奖品金额与参与链接\n- 支持新消息及编辑后的开奖，自动发奖与手动补发使用正确的创建账号\n- 逐人保存发奖进度，明确失败保留待发，已发出的不重复发送\n- 发送结果不明时提示核对，避免断网、停用或清空记录后重复发奖\n\nv1.0.12 合并参与群组选择器\n- 「预定义/自定义抽奖群组」合并为单个「参与抽奖群组」\n- 不选 = 全部群组都参与（原为不参与任何群）；旧自定义群组自动并入\n\nv1.0.11 修正奖品匹配语义\n- 默认除陷阱外全部参与，不再按奖品名过滤\n- 「单独匹配」改为自定义奖品名白名单：勾选后只抽命中列表的，且忽略群组列（跨群匹配）\n- 奖品列表支持裸关键词行（无需再写 群组ID|），兼容旧写法\n\nv1.0.10 调整奖品匹配默认行为\n- 奖品匹配默认匹配所有群的奖品名（无需再勾选通用匹配）\n- 「通用奖品匹配」改为「单独奖品匹配」：勾选后每个群才只匹配自己配置的奖品名\n\nv1.0.9 修复金额与时间窗\n- 修复中文单位（万/千/百）奖品金额未换算导致发奖严重偏少\n- 修复跨零点抽奖时间窗（如 22:00-06:00）被误判为不在窗口\n\nv1.0.8 更新插件 Logo\n- 使用小菜抽奖专属图片作为插件卡片与市场图标",
 }
+
+__plugin__["min_platform_version"] = "2.0.4.3"
+__plugin__["changelog"] = "v2.1.0 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
 
 # vue 模式无 config_schema：配置默认值集中此处备查（后端各处 ctx.config.get(k, 默认) 已带默认，
 # 前端 Config.vue 用同一套默认初始化表单）。
@@ -192,6 +195,8 @@ async def _forward_or_send_keyword(
 
 async def setup(ctx):
     global _store, _runtime_ctx
+    from ._command_runtime import CommandTasks
+    commands = CommandTasks(ctx)
     _runtime_ctx = ctx
     _store = PrizeStore(ctx)
     await _store.initialize()
@@ -683,32 +688,21 @@ async def setup(ctx):
     # ============================================================
     # 5. 手动发奖命令（.sendprize / .listprize / .clearprize / .prizehelp）
     # ============================================================
-    @ctx.on_message(pattern=r"^(?:/sendprize|\.sendprize)\b", incoming=False, outgoing=True)
-    async def cmd_sendprize(event):
+    async def _sendprize(event,arg,cfg,status):
         client, message = event.client, event.message
-        cfg = ctx.config
-        text = (message.raw_text or "").strip()
-        arg = ""
-        for prefix in ("/sendprize", ".sendprize"):
-            if text.startswith(prefix):
-                arg = text[len(prefix):].strip()
-                break
-        if not arg:
-            await message.reply("用法: .sendprize <抽奖ID前缀> 或 .sendprize all")
-            return
         pending = _store.all()
         if arg.lower() == "all":
             matched = list(pending.values())
         else:
             matched = [r for lid, r in pending.items() if lid.startswith(arg)]
         if not matched:
-            await message.reply(f"未找到匹配的待发奖（关键词 {arg}），当前待发奖 {len(pending)} 个")
+            await status.edit(f"未找到匹配的待发奖（关键词 {arg}），当前待发奖 {len(pending)} 个")
             return
         total_success = total_winners = 0
         all_failed = []
         my_id = await _my_id(client)
         if not my_id:
-            await message.reply("无法取得当前账号 ID，请检查账号连接后重试")
+            await status.edit("无法取得当前账号 ID，请检查账号连接后重试")
             return
         for record in matched:
             if str(record.get('creator_id', '')) != my_id:
@@ -723,7 +717,8 @@ async def setup(ctx):
                     send_blacklist=set(parse_keywords(cfg.get("prize_send_blacklist", ""))),
                 )
             except Exception as exc:  # noqa: BLE001
-                await message.reply(f"抽奖 {record['lottery_id'][:8]} 未发出：{exc}")
+                ctx.log.warning("手动发奖未完成（%s）",type(exc).__name__)
+                await message.reply(f"抽奖 {record['lottery_id'][:8]} 未发出，请稍后核对")
                 continue
             total_success += s
             total_winners += t
@@ -733,10 +728,28 @@ async def setup(ctx):
         if all_failed:
             msg += "\n失败:\n" + "\n".join(
                 f"  {f['user_name']}({f['user_id']}): {f['reason']}" for f in all_failed)
-        await message.reply(msg)
+        await status.edit(msg)
 
-    @ctx.on_message(pattern=r"^(?:/listprize|\.listprize)\b", incoming=False, outgoing=True)
+    @ctx.on_message(pattern=r"^\s*[/.]sendprize(?=\s|$)",incoming=False,outgoing=True,interactive=True,priority=100)
+    async def cmd_sendprize(event):
+        text=str(event.raw_text or "").strip()
+        if not re.match(r"^[/.]sendprize(?=\s|$)",text):return
+        if not commands.claim(event,"command:sendprize"):return
+        parts=text.split(maxsplit=1)
+        if len(parts)<2 or not parts[1].strip():
+            await event.message.reply("用法: .sendprize <抽奖ID前缀> 或 .sendprize all")
+            return
+        arg=parts[1].strip();cfg=dict(ctx.config)
+        status=await event.message.reply("处理中…") if getattr(event.message,"media",None) else event.message
+        if status is event.message:await status.edit("处理中…")
+        async def fail(text):
+            if commands.active:await status.edit(text)
+        await commands.submit("command:sendprize",lambda:_sendprize(event,arg,cfg,status),name="auto-lottery-prize-command",on_failure=fail)
+
+    @ctx.on_message(pattern=r"^\s*[/.]listprize(?=\s|$)",incoming=False,outgoing=True,interactive=True,priority=100)
     async def cmd_listprize(event):
+        if not re.match(r"^\s*[/.]listprize(?=\s|$)",str(event.raw_text or "")):return
+        if not commands.claim(event,"command:listprize"):return
         client, message = event.client, event.message
         pending = _store.all()
         if not pending:
@@ -750,19 +763,25 @@ async def setup(ctx):
         lines.append(f"共 {len(pending)} 个。发奖: .sendprize <ID前缀> / .sendprize all")
         await message.reply("\n".join(lines))
 
-    @ctx.on_message(pattern=r"^(?:/clearprize|\.clearprize)\b", incoming=False, outgoing=True)
+    @ctx.on_message(pattern=r"^\s*[/.]clearprize(?=\s|$)",incoming=False,outgoing=True,interactive=True,priority=100)
     async def cmd_clearprize(event):
-        client, message = event.client, event.message
-        try:
+        if not re.match(r"^\s*[/.]clearprize(?=\s|$)",str(event.raw_text or "")):return
+        if not commands.claim(event,"command:clearprize"):return
+        message=event.message
+        status=await message.reply("处理中…") if getattr(message,"media",None) else message
+        if status is message:await status.edit("处理中…")
+        async def fail(text):
+            if commands.active:await status.edit(text)
+        async def work():
             n = _store.clear()
             await _store.flush()
-        except RuntimeError as exc:
-            await message.reply(str(exc))
-            return
-        await message.reply(f"已清空待发奖列表，共 {n} 个")
+            if commands.active:await status.edit(f"已清空待发奖列表，共 {n} 个")
+        await commands.submit("command:clearprize",work,name="auto-lottery-clear-command",on_failure=fail)
 
-    @ctx.on_message(pattern=r"^(?:/prizehelp|\.prizehelp)\b", incoming=False, outgoing=True)
+    @ctx.on_message(pattern=r"^\s*[/.]prizehelp(?=\s|$)",incoming=False,outgoing=True,interactive=True,priority=100)
     async def cmd_prizehelp(event):
+        if not re.match(r"^\s*[/.]prizehelp(?=\s|$)",str(event.raw_text or "")):return
+        if not commands.claim(event,"command:prizehelp"):return
         client, message = event.client, event.message
         await message.reply(
             "发奖命令:\n"

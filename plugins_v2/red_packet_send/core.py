@@ -29,7 +29,7 @@ from ._activity import (
 __plugin__ = {
     "name": "发红包",
     "id": "red_packet_send",
-    "version": '2.0.6',
+    "version": "2.0.7",
     "author": "AWdress",
     "scope": "user",
     "default_enabled": False,
@@ -41,6 +41,9 @@ __plugin__ = {
 }
 
 __plugin__["changelog"] = 'v2.0.6 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
+
+__plugin__["min_platform_version"] = "2.0.4.3"
+__plugin__["changelog"] = "v2.0.7 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
 
 # vue 模式无 config_schema：配置默认值集中此处备查（后端各处 ctx.config.get(k, 默认) 已带默认，
 # 前端 Config.vue 用同一套默认初始化表单）。
@@ -77,6 +80,9 @@ async def _fill_chat_titles(ctx, items: list[dict]) -> list[dict]:
 
 async def setup(ctx):
     global _manager
+    from ._command_runtime import CommandTasks
+    import copy
+    command_tasks = CommandTasks(ctx)
     _manager = ActivityManager(ctx, dict(await ctx.storage.items()))
 
     from ._surfaces import register, number
@@ -90,7 +96,10 @@ async def setup(ctx):
     register(ctx, dashboard_overview, title="红包活动", page=True)
 
     # ───────── 创建红包：你的账号发出命令（outgoing）─────────
-    @ctx.on_message(incoming=False, outgoing=True)
+    @ctx.on_message(
+        pattern=lambda text: bool(is_create_command(text or "", ctx.config.get("create_word", "创建红包") or "创建红包", to_int(ctx.config.get("max_amount", 0), 0), to_int(ctx.config.get("max_count", 0), 0))),
+        incoming=False, outgoing=True, interactive=True, priority=100,
+    )
     async def on_create(event):
         if not event.is_group or not event.raw_text:
             return
@@ -106,16 +115,21 @@ async def setup(ctx):
         )
         if not params:
             return
-        try:
-            await _manager.create_redpacket(client, message, params, await event.get_sender(), await event.get_chat())
-        except Exception as e:  # noqa: BLE001
-            ctx.log.error("[发红包] 创建活动失败: %r", e)
-        finally:
-            # 命令秒删：保持群内整洁，也避免口令以可复制的文本形式留在群里
-            await delete_message(message)
+        if not command_tasks.claim(event, "command:create-redpacket"):
+            return
+        original = copy.copy(message)
+        own_media = bool(getattr(message, "media", None) or getattr(message, "photo", None) or getattr(message, "document", None))
+        status = await message.reply("处理中…") if own_media else (await message.edit("处理中…") or message)
+        async def work():
+            await _manager.create_redpacket(client, original, params, await event.get_sender(), await event.get_chat())
+            await delete_message(status)
+        await command_tasks.submit("command:create-redpacket", work, name="redpacket-create-command", on_failure=status.edit)
 
     # ───────── 查看状态 / 结束：你的账号发出命令（outgoing）─────────
-    @ctx.on_message(incoming=False, outgoing=True)
+    @ctx.on_message(
+        pattern=lambda text: (text or "").strip() in (ctx.config.get("status_word", "红包状态") or "红包状态", ctx.config.get("end_word", "结束红包") or "结束红包"),
+        incoming=False, outgoing=True, interactive=True, priority=100,
+    )
     async def on_status_or_end(event):
         if not event.is_group or not event.raw_text:
             return
@@ -127,15 +141,18 @@ async def setup(ctx):
         end_word = ctx.config.get("end_word", "结束红包") or "结束红包"
         if text != status_word and text != end_word:
             return
-        try:
+        if not command_tasks.claim(event, "command:manage-redpacket"):
+            return
+        original = copy.copy(message)
+        own_media = bool(getattr(message, "media", None) or getattr(message, "photo", None) or getattr(message, "document", None))
+        status = await message.reply("处理中…") if own_media else (await message.edit("处理中…") or message)
+        async def work():
             if text == status_word:
                 await _manager.get_activity_status(client, event.chat_id)
             else:
-                await _manager.end_activity_by_user(client, message, await event.get_sender())
-        except Exception as e:  # noqa: BLE001
-            ctx.log.error("[发红包] 状态/结束命令失败: %r", e)
-        finally:
-            await delete_message(message)
+                await _manager.end_activity_by_user(client, original, await event.get_sender())
+            await delete_message(status)
+        await command_tasks.submit("command:manage-redpacket", work, name="redpacket-manage-command", on_failure=status.edit)
 
     # ───────── 群友参与：群内进来的文本消息（incoming）─────────
     @ctx.on_message(incoming=True, outgoing=False)

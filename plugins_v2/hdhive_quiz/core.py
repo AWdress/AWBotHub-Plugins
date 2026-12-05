@@ -30,10 +30,10 @@ from ._quiz import (
 __plugin__ = {
     "name": "影巢答题红包",
     "id": "hdhive_quiz",
-    "version": "2.0.8",
+    "version": "2.0.9",
     "author": "AWdress",
     "scope": "user",
-    "min_platform_version": "1.1.4.0",
+    "min_platform_version": "2.0.4.3",
     "plugin_api_version": 1,
     "default_enabled": False,
     "render_mode": "vue",
@@ -52,6 +52,8 @@ __plugin__ = {
 
 # ── 配置默认值（Vue 模式） ──
 __plugin__["changelog"] = "v2.0.8 修复答题群组名单\n- 已识别群组仅显示当前填写范围，移除无关或旧名称\n- 名单兼容中英文逗号、空白和数组；非空无效群组配置不再误放行\n\n" + __plugin__["changelog"]
+
+__plugin__["changelog"] = "v2.0.9 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
 
 DEFAULTS = {
     "enabled": False,
@@ -179,6 +181,8 @@ async def _resolve_answer(ctx, parsed: dict) -> tuple[object, str, str]:
 
 async def setup(ctx):
     global _bank
+    from ._command_runtime import CommandTasks
+    commands = CommandTasks(ctx)
     _bank = Bank(ctx)
     await _bank.initialize()
 
@@ -201,11 +205,16 @@ async def setup(ctx):
         _sync_status["running"] = True
         _sync_status["message"] = f"同步中({reason})..."
         cfg = _effective_cfg(ctx)
-        n, err = await _bank.sync(
-            cfg.get("bank_repo", ""), cfg.get("bank_branch", "main"),
-            cfg.get("bank_subdir", "questions"),
-        )
-        _sync_status["running"] = False
+        try:
+            n, err = await _bank.sync(
+                cfg.get("bank_repo", ""), cfg.get("bank_branch", "main"),
+                cfg.get("bank_subdir", "questions"),
+            )
+        except asyncio.CancelledError:
+            _sync_status["message"] = "同步已取消"
+            raise
+        finally:
+            _sync_status["running"] = False
         if err:
             _sync_status["message"] = f"同步失败: {err}"
             ctx.log.warning("[影巢答题] 题库同步失败(%s): %s", reason or "定时", err)
@@ -273,21 +282,24 @@ async def setup(ctx):
         return {"items": await _chat_name_items(ctx, _effective_cfg(ctx).get("chat_ids", ""))}
 
     # ───────── 手动刷新题库命令 .hqsync ─────────
-    @ctx.on_message(outgoing=True, incoming=False)
+    @ctx.on_message(pattern=r"(?i)^[/\.]hqsync(?=\s|$)", outgoing=True, incoming=False,
+                    interactive=True, priority=100)
     async def on_sync_cmd(event):
         client, message = event.client, event.message
-        if not re.match(r"^[/\.]hqsync(?:\s|$)", message.text or "", re.IGNORECASE):
+        command_text = message.text or ""
+        if (not re.match(r"^[/\.]hqsync(?:\s|$)", command_text, re.IGNORECASE)
+                or not getattr(event, "out", True) or not commands.claim(event, "command:sync")):
             return
-        try:
-            m = await message.edit("题库同步中...")
-        except Exception:
-            m = message
-        n, err = await _do_sync("手动")
-        txt = f"题库同步完成，共 {n} 题" if not err else f"题库同步失败：{err}"
-        try:
-            await m.edit(txt)
-        except Exception:
-            pass
+        status = await commands.feedback(event, "题库同步中...")
+        if status is None:
+            return
+
+        async def sync():
+            n, err = await _do_sync("手动")
+            txt = f"题库同步完成，共 {n} 题" if not err else f"题库同步失败：{err}"
+            await status.edit(txt)
+
+        await commands.submit("command:sync", sync, name="hdhive-sync-command", on_failure=status.edit)
 
     # ───────── 监听答题红包 ─────────
     @ctx.on_message()
@@ -347,6 +359,9 @@ async def setup(ctx):
 
 
 async def teardown(ctx):
+    commands = getattr(ctx, "_plugin_command_tasks", None)
+    if commands is not None:
+        commands.close()
     for _t in list(_BG_TASKS):
         _t.cancel()
     _BG_TASKS.clear()

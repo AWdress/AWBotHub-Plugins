@@ -43,7 +43,7 @@ from . import _ydx
 __plugin__ = {
     "name": "朱雀",
     "id": "zhuque_lottery",
-    "version": '2.1.0',
+    "version": "2.1.1",
     "author": "AWdress",
     "scope": "user",
     "default_enabled": False,
@@ -56,6 +56,9 @@ __plugin__ = {
 }
 
 __plugin__["changelog"] = 'v2.1.0 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
+
+__plugin__["min_platform_version"] = "2.0.4.3"
+__plugin__["changelog"] = "v2.1.1 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
 
 # vue 模式无 config_schema：配置默认值集中此处备查（后端各处 ctx.config.get(k, 默认) 已带默认，
 # 前端 Config.vue 用同一套默认初始化表单）。
@@ -103,6 +106,9 @@ _runtime_ctx = None
 
 
 async def setup(ctx):
+    from ._command_runtime import CommandTasks, MemoryBusy, command_pattern
+    commands = CommandTasks(ctx)
+    consuming = MemoryBusy()
     from ._surfaces import register, records, number
     async def dashboard_overview():
         transfers = records(await ctx.storage.get("transform_records", []))
@@ -173,7 +179,13 @@ async def setup(ctx):
         return message
 
     # ── 命令处理（getinfo / prizewheel / betbonus）──────────────────────────
-    @ctx.on_message(incoming=False, outgoing=True)
+    @ctx.on_message(
+        pattern=lambda text: re.match(command_pattern([
+            str(ctx.config.get(f"{name}_command", name) or name).lower()
+            for name in ("getinfo", "prizewheel", "betbonus", "card")
+        ]), text or ""),
+        incoming=False, outgoing=True, interactive=True, priority=100,
+    )
     async def on_command(event):
         # 这些自己发出的命令及其业务实现不使用发送者/回复链，无需 _prepare。
         client, message = event.client, event.message
@@ -185,18 +197,49 @@ async def setup(ctx):
             return
         cmd = parts[0].lower()
         args = parts[1:]
-        c = ctx.config
-        try:
-            if c.get("enable_getinfo", True) and cmd == (c.get("getinfo_command", "getinfo") or "getinfo").lower():
-                await _handle_getinfo(ctx, _api, message)
-            elif c.get("enable_prizewheel", True) and cmd == (c.get("prizewheel_command", "prizewheel") or "prizewheel").lower():
-                await _handle_prizewheel(ctx, _api, client, message, args)
-            elif c.get("enable_betbonus", True) and cmd == (c.get("betbonus_command", "betbonus") or "betbonus").lower():
-                await _handle_betbonus(ctx, message, args)
-            elif c.get("enable_card", False) and cmd == (c.get("card_command", "card") or "card").lower():
-                await _handle_card(ctx, _api, message, args)
-        except Exception as e:
-            ctx.log.error("命令处理出错 cmd=%s: %s", cmd, e)
+        c = dict(ctx.config)
+        if not getattr(event, "out", True):
+            return
+        route = next((name for name, enabled in (("getinfo", True), ("prizewheel", True), ("betbonus", True), ("card", False))
+                      if c.get(f"enable_{name}", enabled) and cmd == str(c.get(f"{name}_command", name) or name).lower()), None)
+        if route is None or not commands.claim(event, f"command:{route}"):
+            return
+        if route == "prizewheel" and (len(args) != 1 or not args[0].isdigit()):
+            return await commands.feedback(event, "```\n格式错误，请使用如下格式：\n/prizewheel 抽奖次数\n例如：/prizewheel 10```")
+        if route == "prizewheel" and int(args[0]) <= 0:
+            return await commands.feedback(event, "```\n次数需为正整数```")
+        if route == "betbonus" and (len(args) < 2 or not args[0].isdigit() or not args[1].isdigit()):
+            return await commands.feedback(event, "```\n参数不足。用法：/betbonus 本金 连输次数\n例如：/betbonus 50000000 20```")
+        if route == "card" and args and args[0].isdigit() and int(args[0]) not in _card_id_map(ctx):
+            return await commands.feedback(event, "```\n卡号需为 1~4：1改名卡 2神佑7天卡 3邀请卡 4释放7天卡```")
+        if route in {"prizewheel", "card"} and consuming.locked():
+            return await commands.feedback(event, "抽奖或魔法卡任务正在执行，请稍后重试")
+        notices = {"getinfo": "信息查询中……", "prizewheel": "正在检查灵石与抽奖参数……",
+                   "betbonus": "正在计算起手表……", "card": "查询背包中……"}
+        status = await commands.feedback(event, f"```\n{notices[route]}```")
+        if status is None:
+            return
+        api_fn = lambda: ZhuqueAPI(c.get("cookie", ""), c.get("xcsrf", ""), ctx.log)
+
+        async def run_command():
+            uses_balance = route in {"prizewheel", "card"}
+            if uses_balance and not consuming.claim():
+                await status.edit("抽奖或魔法卡任务正在执行，请稍后重试")
+                return
+            try:
+                if route == "getinfo":
+                    await _handle_getinfo(ctx, api_fn, message, status=status)
+                elif route == "prizewheel":
+                    await _handle_prizewheel(ctx, api_fn, client, message, args, status=status)
+                elif route == "betbonus":
+                    await _handle_betbonus(ctx, message, args, status=status)
+                elif route == "card":
+                    await _handle_card(ctx, api_fn, message, args, status=status)
+            finally:
+                if uses_balance:
+                    consuming.release()
+
+        await commands.submit(f"command:{route}", run_command, name="zhuque-command", on_failure=status.edit)
 
     # ── 大劫监听/反击 ──────────────────────────────────────────────────────
     @ctx.on_message(incoming=True)
@@ -359,6 +402,9 @@ async def setup(ctx):
 async def teardown(ctx):
     global _runtime_ctx
     _runtime_ctx = None
+    commands = getattr(ctx, "_plugin_command_tasks", None)
+    if commands is not None:
+        commands.close()
     ctx.log.info("朱雀插件已停用")
 
 
@@ -367,12 +413,9 @@ async def teardown(ctx):
 # ═══════════════════════════════════════════════════════════════════════════
 
 # ─── 1. 个人信息查询 ─────────────────────────────────────────────────────────
-async def _handle_getinfo(ctx, api_fn, message):
+async def _handle_getinfo(ctx, api_fn, message, *, status=None):
     starttime = time.time()
-    try:
-        waiting = await message.edit("```\n信息查询中……```")
-    except Exception:
-        waiting = await message.reply("```\n信息查询中……```")
+    waiting = status if status is not None else await message.edit("```\n信息查询中……```")
     info = await api_fn().get_info()
     if not info:
         await waiting.edit("```\n查询失败，请检查 Cookie / X-Csrf-Token 配置```")
@@ -395,7 +438,7 @@ async def _handle_getinfo(ctx, api_fn, message):
 
 
 # ─── 2. 大转盘 ───────────────────────────────────────────────────────────────
-async def _handle_prizewheel(ctx, api_fn, client, message, args):
+async def _handle_prizewheel(ctx, api_fn, client, message, args, *, status=None):
     if len(args) != 1 or not args[0].isdigit():
         await message.reply(
             "```\n格式错误，请使用如下格式：\n/prizewheel 抽奖次数\n例如：/prizewheel 10```"
@@ -408,15 +451,15 @@ async def _handle_prizewheel(ctx, api_fn, client, message, args):
     api = api_fn()
     info = await api.get_info()
     if not info:
-        await message.reply("```\n查询灵石失败，请检查凭据配置```")
+        await (status.edit("```\n查询灵石失败，请检查凭据配置```") if status is not None else message.reply("```\n查询灵石失败，请检查凭据配置```"))
         return
     available = safe_int(info.get("bonus", 0), 0)
     if count * SPIN_COST > available:
         max_draw = available // SPIN_COST
-        await message.reply(f"```\n现有灵石不足，最多可抽奖 {max_draw} 次```")
+        await (status.edit(f"```\n现有灵石不足，最多可抽奖 {max_draw} 次```") if status is not None else message.reply(f"```\n现有灵石不足，最多可抽奖 {max_draw} 次```"))
         return
 
-    waiting = await message.reply("```\n抽奖中……```")
+    waiting = status if status is not None else await message.reply("```\n抽奖中……```")
     await _spin_wheel(ctx, api, count, client, waiting)
 
 
@@ -487,17 +530,14 @@ async def _spin_wheel(ctx, api, draws, client, message):
 
 
 # ─── 3. 倍投起手表 ───────────────────────────────────────────────────────────
-async def _handle_betbonus(ctx, message, args):
+async def _handle_betbonus(ctx, message, args, *, status=None):
     if len(args) < 2 or not args[0].isdigit() or not args[1].isdigit():
         await message.reply("```\n参数不足。用法：/betbonus 本金 连输次数\n例如：/betbonus 50000000 20```")
         return
     num = float(args[0])
     count = int(args[1])
     result = calc_starting_bet(c=num, max_n=count)
-    try:
-        sent = await message.edit(f"```\n{result}```")
-    except Exception:
-        sent = await message.reply(f"```\n{result}```")
+    sent = await (status if status is not None else message).edit(f"```\n{result}```")
     _schedule_delete(sent, 60)
 
 
@@ -511,7 +551,7 @@ def _card_id_map(ctx) -> dict:
     return out
 
 
-async def _handle_card(ctx, api_fn, message, args):
+async def _handle_card(ctx, api_fn, message, args, *, status=None):
     """
     回收朱雀道具卡换灵石。迁移自原 plugins/bot/commands/zhuqe_card.py +
     libs/zhuque_listBackpack.py / zhuque_recycleMagicCard.py。
@@ -541,10 +581,7 @@ async def _handle_card(ctx, api_fn, message, args):
     if len(args) >= 2 and args[1].isdigit():
         want_number = int(args[1])
 
-    try:
-        waiting = await message.edit("```\n查询背包中……```")
-    except Exception:
-        waiting = await message.reply("```\n查询背包中……```")
+    waiting = status if status is not None else await message.edit("```\n查询背包中……```")
 
     backpack = await api.list_backpack()
     if backpack is None:
@@ -1097,15 +1134,7 @@ async def _safe_reply(message, text):
 
 
 def _schedule_delete(message, delay: int):
-    if message is None:
-        return
-
-    async def _del():
-        await asyncio.sleep(delay)
-        try:
-            await message.delete()
-        except Exception:
-            pass
-
     if _runtime_ctx is not None:
-        _runtime_ctx.create_task(_del(), name="zhuque-auto-delete")
+        commands = getattr(_runtime_ctx, "_plugin_command_tasks", None)
+        if commands is not None:
+            commands.cleanup_later(message, delay)
