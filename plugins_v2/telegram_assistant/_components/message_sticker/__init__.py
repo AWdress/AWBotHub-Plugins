@@ -14,7 +14,7 @@ from telethon import functions, types
 __plugin__ = {
     "id": "message_sticker",
     "name": "消息贴图",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "author": "AWdress",
     "scope": "user",
     "plugin_api_version": 2,
@@ -589,6 +589,44 @@ def _initial(name: str) -> str:
     return "T"
 
 
+def _draw_message_bubble(image, bounds: tuple[int, int, int, int]) -> None:
+    """Draw one seamless incoming bubble with a curved bottom-left tail."""
+    from PIL import Image, ImageDraw
+
+    left, bottom = bounds[0], bounds[3]
+    scale = 3
+    mask = Image.new("L", (image.width * scale, image.height * scale), 0)
+    shape = ImageDraw.Draw(mask)
+    shape.rounded_rectangle(
+        tuple(value * scale for value in bounds), radius=34 * scale, fill=255,
+    )
+
+    def curve(start, control1, control2, end):
+        points = []
+        for step in range(21):
+            t = step / 20
+            points.append(tuple(
+                (1 - t) ** 3 * start[axis]
+                + 3 * (1 - t) ** 2 * t * control1[axis]
+                + 3 * (1 - t) * t ** 2 * control2[axis]
+                + t ** 3 * end[axis]
+                for axis in (0, 1)
+            ))
+        return points
+
+    # Stay within the existing avatar gap. The mask unions the tail and body,
+    # so translucent fill does not make a darker overlap or an internal seam.
+    tail = curve(
+        (left, bottom - 34), (left, bottom - 14),
+        (left - 1, bottom - 6), (left - 12, bottom),
+    ) + [(left + 34, bottom), (left + 34, bottom - 34)]
+    shape.polygon([(round(x * scale), round(y * scale)) for x, y in tail], fill=255)
+    mask = mask.resize(image.size, Image.Resampling.LANCZOS)
+    layer = Image.new("RGBA", image.size, (28, 21, 39, 0))
+    layer.putalpha(mask.point([value * 248 // 255 for value in range(256)]))
+    image.alpha_composite(layer)
+
+
 def render_sticker(
     avatar: bytes | None,
     name: str,
@@ -637,18 +675,13 @@ def render_sticker(
     image = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(image, "RGBA")
     bubble_bottom = min(height - outer, outer + bubble_height)
-    draw.rounded_rectangle(
-        (bubble_x, outer, width - outer, bubble_bottom),
-        radius=34,
-        fill=(28, 21, 39, 248),
-        outline=(255, 255, 255, 24),
-        width=1,
-    )
+    _draw_message_bubble(image, (bubble_x, outer, width - outer, bubble_bottom))
 
     digest = hashlib.sha256(str(sender_key or name).encode("utf-8", "ignore")).digest()
     name_color = _NAME_COLORS[digest[0] % len(_NAME_COLORS)]
     avatar_bg = _NAME_COLORS[digest[1] % len(_NAME_COLORS)]
-    avatar_box = (outer, outer + 6, outer + avatar_size, outer + 6 + avatar_size)
+    avatar_top = bubble_bottom - avatar_size
+    avatar_box = (outer, avatar_top, outer + avatar_size, bubble_bottom)
     mask = Image.new("L", (avatar_size, avatar_size), 0)
     ImageDraw.Draw(mask).ellipse((0, 0, avatar_size - 1, avatar_size - 1), fill=255)
     avatar_image = None
@@ -661,7 +694,10 @@ def render_sticker(
     if avatar_image is not None:
         image.paste(avatar_image.convert("RGBA"), avatar_box[:2], mask)
     else:
-        draw.ellipse(avatar_box, fill=avatar_bg)
+        draw.ellipse(
+            (avatar_box[0], avatar_box[1], avatar_box[2] - 1, avatar_box[3] - 1),
+            fill=avatar_bg,
+        )
         letter = _initial(name)
         initial_font = _font(44, bold=True)
         bounds = draw.textbbox((0, 0), letter, font=initial_font)
