@@ -1,11 +1,14 @@
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import IosSettings from '../../../_frontend/IosSettings.vue'
+import { useHostUi } from '../../../_frontend/hostUi.js'
+import HostField from '../../../_frontend/HostField.vue'
 
 const props = defineProps({
   pluginId: { type: String, required: true },
   host: { type: Object, required: true },
 })
+const { LoadingState, ErrorState, EmptyState } = useHostUi(props.host)
 const DEFAULTS = {
   lottery_enabled: false,
   lottery_delay_min_seconds: 2,
@@ -128,11 +131,8 @@ onMounted(loadConfig)
       <button type="button" :class="['ssd-tab', { on: tab === 'history' }]" :aria-pressed="tab === 'history'" @click="switchTab('history')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v15H5zM9 3v4m6-4v4M9 11h6m-6 4h4"/></svg>执行记录</button>
     </div>
     <div v-if="tab === 'settings'" class="ssd-settings">
-      <p v-if="loading" class="ssd-loading" role="status">正在读取配置…</p>
-      <div v-else-if="loadError" class="ssd-error-box" role="alert">
-        <p>{{ loadError }}。为保护原设置，读取成功前不能保存。</p>
-        <button type="button" class="ssd-button" @click="loadConfig">重新读取配置</button>
-      </div>
+      <LoadingState v-if="loading" label="正在读取配置…" />
+      <ErrorState v-else-if="loadError" title="配置读取失败" :message="loadError + '。为保护原设置，读取成功前不能保存。'" retry-label="重新读取配置" @retry="loadConfig" />
       <form v-else @submit.prevent="save">
         <fieldset :disabled="!ready || saving">
           <section class="ssd-section" aria-labelledby="ssd-lottery-title">
@@ -141,7 +141,7 @@ onMounted(loadConfig)
           </section>
           <section class="ssd-section" aria-labelledby="ssd-transfer-title">
             <div class="ssd-section-head"><div><h3 id="ssd-transfer-title">自动确认转账</h3><p id="ssd-transfer-help" class="ssd-tip">只确认本人转账，不发起转账。</p></div><span class="ssd-mode-state" :class="{ on: cfg.ssd_click_mode !== 'off' }">{{ cfg.ssd_click_mode === 'off' ? '已关闭' : '已开启' }}</span></div>
-            <label class="ssd-field" for="ssd-transfer-mode"><span class="ssd-field-label">确认方式</span><select id="ssd-transfer-mode" v-model="cfg.ssd_click_mode" aria-describedby="ssd-transfer-help"><option v-for="mode in MODES" :key="mode.value" :value="mode.value">{{ mode.label }}</option></select></label>
+            <HostField :host="host" name="ssd_click_mode" :spec="{ type: 'select', label: '确认方式', options: MODES }" :value="cfg.ssd_click_mode" @update="cfg.ssd_click_mode = $event"><label class="ssd-field" for="ssd-transfer-mode"><span class="ssd-field-label">确认方式</span><select id="ssd-transfer-mode" v-model="cfg.ssd_click_mode" aria-describedby="ssd-transfer-help"><option v-for="mode in MODES" :key="mode.value" :value="mode.value">{{ mode.label }}</option></select></label></HostField>
             <label class="ssd-field" for="ssd-confirm-delay"><span class="ssd-field-label">点击前等待<span class="ssd-field-note">默认 0.5 秒，最多 10 秒</span></span><span class="ssd-number-field"><input id="ssd-confirm-delay" v-model.number="cfg.confirm_delay_seconds" type="number" min="0" max="10" step="0.1" aria-describedby="ssd-transfer-help" /><span>秒</span></span></label>
             <p v-if="cfg.ssd_click_mode === '5min'" class="ssd-warning" role="note">后续 5 分钟转账可能不再提示确认。</p>
           </section>
@@ -159,9 +159,9 @@ onMounted(loadConfig)
     <div v-else class="ssd-history-pane">
       <div class="ssd-toolbar"><label class="ssd-filter" for="ssd-history-filter"><span>记录类型</span><select id="ssd-history-filter" v-model="historyFilter"><option value="all">全部</option><option value="lottery">自动参与抽奖</option><option value="transfer">自动确认转账</option></select></label><button type="button" class="ssd-button" :disabled="historyLoading" @click="loadHistory"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M6 7a7 7 0 0 1 11.5-2L20 8M4 16l2.5 3A7 7 0 0 0 18 17"/></svg>{{ historyLoading ? '读取中…' : '刷新记录' }}</button></div>
       <div class="ssd-history-notes"><p class="ssd-tip">最近 100 条；结果以官方机器人为准。</p><p v-if="runtime" class="ssd-tip">运行中：抽奖{{ runtime.lottery_enabled ? '开启' : '关闭' }} · 转账{{ runtime.ssd_click_mode === 'off' ? '关闭' : MODES.find(item => item.value === runtime.ssd_click_mode)?.label || '未知' }}</p></div>
-      <p v-if="historyLoading" class="ssd-loading" role="status">正在读取执行记录…</p>
-      <p v-else-if="historyError" class="ssd-error-box" role="alert">{{ historyError }}</p>
-      <div v-else-if="!visibleHistory.length" class="ssd-empty"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h8l4 4v14H5V3zM15 3v5h4M9 12h6m-6 4h4"/></svg><h3>{{ history.length ? '此类型暂无记录' : '暂无执行记录' }}</h3><p>{{ history.length ? '可切换记录类型查看其他操作。' : '开启功能并收到符合条件的新消息后，执行过程会显示在这里。' }}</p></div>
+      <LoadingState v-if="historyLoading" label="正在读取执行记录…" />
+      <ErrorState v-else-if="historyError" title="记录读取失败" :message="historyError" retry-label="刷新记录" @retry="loadHistory" />
+      <EmptyState v-else-if="!visibleHistory.length" :title="history.length ? '此类型暂无记录' : '暂无执行记录'" :description="history.length ? '可切换记录类型查看其他操作。' : '开启功能并收到符合条件的新消息后，执行过程会显示在这里。'" />
       <ol v-else class="ssd-records">
         <li v-for="(item, index) in visibleHistory" :key="item.key || `${item.kind}-${item.chat_id}-${item.message_id}-${index}`" class="ssd-record">
           <div class="ssd-record-head"><strong>{{ item.kind === 'lottery' ? '自动参与抽奖' : '自动确认转账' }}<span v-if="item.lottery_id" class="ssd-lottery-id"> · {{ item.lottery_id }}</span></strong><span :class="['ssd-record-status', { 'ssd-status-warning': ['uncertain', 'failed'].includes(item.status) }]">{{ statusText(item) }}</span></div>

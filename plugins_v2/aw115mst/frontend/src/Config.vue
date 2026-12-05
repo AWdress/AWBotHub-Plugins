@@ -2,8 +2,11 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import SwitchField from './SwitchField.vue'
 import IosSettings from '../../../_frontend/IosSettings.vue'
+import { useHostUi } from '../../../_frontend/hostUi.js'
+import HostField from '../../../_frontend/HostField.vue'
 
 const props = defineProps({pluginId: {type: String, required: true}, host: {type: Object, required: true}, workspace: {type: Boolean, default: false}})
+const { LoadingState, ErrorState, EmptyState, confirm } = useHostUi(props.host)
 const workspacePaths = {records: '/', account: '/account', files: '/files', tasks: '/settings'}
 const routeTab = () => Object.keys(workspacePaths).find(key => workspacePaths[key] === props.host.route?.path) || 'records'
 const MASK = '********'
@@ -42,7 +45,6 @@ const revealing = ref(false)
 const loginResult = ref('')
 const actionAlert = ref(null)
 const qr = reactive({session: '', image: '', state: '', message: '', expiresAt: 0})
-const clearConfirmation = ref(false)
 let pollTimer = null
 let alive = true
 let qrPolling = false
@@ -272,8 +274,8 @@ async function run(mode) {
   if (result) { activeTab.value = 'records'; schedulePoll() }
 }
 async function clearRecords() {
-  const result = await postAction('clear', '/clear_records', {confirm: true})
-  if (result) clearConfirmation.value = false
+  if (!await confirm({title: '清空文件处理记录？', message: '文件不会删除。清空后会重新检测、可能重复云端入库。', confirmText: '清空记录', danger: true})) return
+  await postAction('clear', '/clear_records', {confirm: true})
 }
 function formatBytes(value) {
   const bytes = Number(value)
@@ -320,10 +322,10 @@ onBeforeUnmount(() => { alive = false; clearTimeout(pollTimer); cookieReveal.val
       <div><h2>AW115MST</h2><p>115 秒传检测与文件整理</p></div>
       <span class="mst-save-state" :class="{changed: dirty}">{{ saving ? '正在保存' : dirty ? '有未保存修改' : loading ? '正在读取' : loadError ? '读取失败' : '配置已同步' }}</span>
     </header>
-    <div v-if="loadError" class="mst-alert mst-error" role="alert"><p>{{ loadError }}</p><button class="mst-secondary" type="button" @click="load">重新读取</button></div>
+    <ErrorState v-if="loadError" title="配置读取失败" :message="loadError" @retry="load" />
     <p v-if="actionError" ref="actionAlert" class="mst-alert mst-error" role="alert" tabindex="-1">{{ actionError }}</p>
     <p v-else-if="actionMessage" class="mst-alert mst-success" role="status">{{ actionMessage }}</p>
-    <p v-if="loading" class="mst-loading" role="status">正在读取配置…</p>
+    <LoadingState v-if="loading" label="正在读取配置…" />
 
     <div v-else class="mst-workspace">
       <nav :style="{ '--mst-tab-index': TABS.findIndex(item => item.key === activeTab) }" class="mst-section-nav" role="tablist" aria-label="AW115MST 配置分组">
@@ -340,7 +342,7 @@ onBeforeUnmount(() => { alive = false; clearTimeout(pollTimer); cookieReveal.val
               <div class="mst-form-grid">
                 <label class="mst-wide"><span>115 Cookie</span><div class="mst-secret-field"><input :value="cookieDisplay" :type="cookieVisible ? 'text' : 'password'" autocomplete="off" spellcheck="false" placeholder="留空使用平台 115 Cookie，或在下方扫码登录" @input="form.cookie = $event.target.value"><button type="button" :aria-label="cookieVisible ? '隐藏 Cookie' : '显示 Cookie'" :aria-pressed="cookieVisible" :disabled="revealing || !hasCookie" @click="revealCookie"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12C4.5 7.5 8 5 12 5s7.5 2.5 10 7c-2.5 4.5-6 7-10 7S4.5 16.5 2 12Z"/><circle cx="12" cy="12" r="3"/><path v-if="!cookieVisible" d="m4 3 16 18"/></svg></button></div><small>留空读取平台保存的 115 Cookie；填写后优先使用本插件配置。默认隐藏，点击眼睛可查看。</small></label>
                 <label><span>115 目标目录 ID</span><input v-model.trim="form.target_pid" inputmode="numeric"><small>根目录填 0；子目录可从 115 目录链接中查看 ID。</small></label>
-                <label><span>请求超时（秒）</span><input v-model.number="form.request_timeout" type="number" min="5" max="300" step="1"></label>
+                <HostField :host="host" name="request_timeout" :spec="{ type: 'number', label: '请求超时（秒）', min: 5, max: 300, step: 1 }" :value="form.request_timeout" @update="form.request_timeout = $event"><label><span>请求超时（秒）</span><input v-model.number="form.request_timeout" type="number" min="5" max="300" step="1"></label></HostField>
               </div>
               <div class="mst-action-row"><button class="mst-secondary" type="button" :disabled="!!busy" @click="testLogin">{{ busy === 'login' ? '正在检测…' : '检测登录' }}</button><p v-if="loginResult" class="mst-login-result" role="status">{{ loginResult }}</p></div>
             </div>
@@ -380,7 +382,7 @@ onBeforeUnmount(() => { alive = false; clearTimeout(pollTimer); cookieReveal.val
           <template v-else>
             <div class="mst-panel-head mst-records-heading"><div><h3>运行记录</h3><p>查看当前进度与文件处理结果。</p></div><button class="mst-secondary" type="button" :disabled="refreshing" @click="refreshStatus">{{ refreshing ? '正在刷新…' : '刷新状态' }}</button></div>
             <div class="mst-subsection"><p class="mst-hint">秒传命中会入 115 网盘；仅检测只不改本地文件。启动前会保存当前修改，停止任务不会保存。</p><div class="mst-action-row mst-run-actions"><button class="mst-primary" type="button" :disabled="status?.running || !!busy" @click="run('scan')">{{ busy === 'run-scan' ? '正在启动…' : '检测待检测目录' }}</button><button class="mst-secondary" type="button" :disabled="status?.running || !!busy" @click="run('recheck')">重检待秒传文件</button><button class="mst-secondary" type="button" :disabled="status?.running || !!busy" @click="run('all')">检测并重检</button><button v-if="status?.running" class="mst-secondary mst-danger-text" type="button" :disabled="!!busy" @click="postAction('stop', '/stop')">{{ busy === 'stop' ? '正在停止…' : '停止任务' }}</button></div><p class="mst-hint">Cookie 留空时读取平台已保存的 115 Cookie；无法连接时可到账号页检测登录。</p></div>
-            <p v-if="statusError" class="mst-alert mst-error mst-status-error" role="alert">{{ statusError }}</p>
+            <ErrorState v-if="statusError" title="运行状态读取失败" :message="statusError" :busy="refreshing" @retry="refreshStatus" />
             <div v-if="status" class="mst-subsection mst-runtime-status">
               <div class="mst-status-line"><b>{{ status.running ? '任务运行中' : '当前没有任务运行' }}</b><span v-if="status.running">每 5 秒刷新</span></div>
               <p v-if="status.current" class="mst-current-file">{{ typeof status.current === 'string' ? status.current : status.current.path || status.current.name || '' }}</p>
@@ -389,10 +391,9 @@ onBeforeUnmount(() => { alive = false; clearTimeout(pollTimer); cookieReveal.val
               <p v-if="status.last_result?.message" class="mst-hint">{{ status.last_result.message }}</p>
             </div>
             <div class="mst-subsection">
-              <div class="mst-section-head"><div><h4>文件记录</h4><p>最多显示最近 100 条记录；统计包含全部记录。</p></div><button class="mst-text-button mst-danger-text" type="button" :disabled="!items.length || status?.running || !!busy" @click="clearConfirmation = true">清空记录</button></div>
-              <div v-if="clearConfirmation" class="mst-confirmation"><b>清空文件处理记录？</b><p>文件不会删除。清空后会重新检测、可能重复云端入库。</p><div class="mst-action-row"><button class="mst-secondary" type="button" @click="clearConfirmation = false">取消</button><button class="mst-secondary mst-danger-text" type="button" :disabled="!!busy" @click="clearRecords">{{ busy === 'clear' ? '正在清空…' : '确认清空记录' }}</button></div></div>
-              <div v-if="!status && statusError" class="mst-empty"><b>运行记录暂不可用</b><p>请点击刷新状态重新读取。</p></div>
-              <div v-else-if="!items.length" class="mst-empty"><b>尚无文件处理记录</b><p>连接账号并执行检测后，结果将显示在这里。</p></div>
+              <div class="mst-section-head"><div><h4>文件记录</h4><p>最多显示最近 100 条记录；统计包含全部记录。</p></div><button class="mst-text-button mst-danger-text" type="button" :disabled="!items.length || status?.running || !!busy" @click="clearRecords">清空记录</button></div>
+              <EmptyState v-if="!status && statusError" title="运行记录暂不可用" description="请点击刷新状态重新读取。" />
+              <EmptyState v-else-if="!items.length" title="尚无文件处理记录" description="连接账号并执行检测后，结果将显示在这里。" />
               <ul v-else class="mst-record-list">
                 <li v-for="(item, index) in items" :key="item.path || index">
                   <div class="mst-record-main"><b class="mst-file-path">{{ item.path || item.name }}</b><span :class="['mst-record-state', {failed: attentionState(item.state)}]">{{ stateLabel(item.state) }}</span></div>

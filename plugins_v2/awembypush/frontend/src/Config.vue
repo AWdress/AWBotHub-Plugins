@@ -3,13 +3,21 @@
 // 平台注入 props { pluginId, host }；host: getConfig/saveConfig/callApi/toast/token。
 // 两个页签：配置（左侧 6 分组 + 右侧明细）/ 最近推送（战绩 + 测试推送）。
 // 注：Webhook 入站地址由平台在配置弹窗底部独立展示，不在本组件内。
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, onBeforeUnmount, onMounted } from 'vue'
 import IosSettings from '../../../_frontend/IosSettings.vue'
+import { useHostUi } from '../../../_frontend/hostUi.js'
+import HostField from '../../../_frontend/HostField.vue'
 
 const props = defineProps({
   pluginId: { type: String, required: true },
   host: { type: Object, required: true },
 })
+const { LoadingState, ErrorState, EmptyState, confirm: confirmAction } = useHostUi(props.host)
+const loadError = ref('')
+const recentError = ref('')
+const clearingRecent = ref(false)
+let alive = true
+onBeforeUnmount(() => { alive = false })
 
 const DEFAULTS = {
   enable_tmdb: true, tmdb_api_key: '', tmdb_api_domain: 'api.themoviedb.org',
@@ -109,7 +117,9 @@ async function copyWebhookUrl() {
   }
 }
 
-onMounted(async () => {
+async function load() {
+  loading.value = true
+  loadError.value = ''
   try {
     const saved = await props.host.getConfig()
     for (const field of Object.keys(secretVisible)) {
@@ -119,11 +129,13 @@ onMounted(async () => {
     await loadChatName()
     await loadWebhookUrl()
   } catch (e) {
+    loadError.value = '读取配置失败：' + (e.message || e)
     props.host.toast.error('读取配置失败：' + (e.message || e))
   } finally {
     loading.value = false
   }
-})
+}
+onMounted(load)
 
 async function save() {
   saving.value = true
@@ -158,20 +170,25 @@ async function testPush() {
 }
 
 async function loadRecent() {
+  if (recentLoading.value) return
+  recentError.value = ''
   recentLoading.value = true
   try {
     const r = await props.host.callApi('/recent')
     recent.value = r.items || []
-  } catch (e) { props.host.toast.error('读取推送记录失败：' + (e.message || e)) }
+  } catch (e) { recentError.value = '读取推送记录失败：' + (e.message || e); props.host.toast.error(recentError.value) }
   finally { recentLoading.value = false }
 }
 async function clearRecent() {
-  if (!confirm('清空最近推送记录？')) return
+  if (!alive || clearingRecent.value) return
+  clearingRecent.value = true
   try {
+    if (!await confirmAction({title:'清空推送记录',message:'只清空最近推送记录，不会删除已发送的通知。',confirmText:'清空',danger:true}) || !alive) return
     await props.host.callApi('/clear', { method: 'POST', body: {} })
     recent.value = []
     props.host.toast.success('已清空')
   } catch (e) { props.host.toast.error('清空失败：' + (e.message || e)) }
+  finally { clearingRecent.value = false }
 }
 
 function switchTab(t) {
@@ -183,7 +200,8 @@ function switchTab(t) {
 <template>
   <IosSettings>
   <div class="ep-ios-ep">
-    <div v-if="loading" class="ep-ios-muted">加载配置…</div>
+    <LoadingState v-if="loading" label="加载配置…" />
+    <ErrorState v-else-if="loadError" :message="loadError" @retry="load" />
     <template v-else>
       <div class="ep-ios-tabs">
         <button :class="['ep-ios-tab', { on: tab === 'settings' }]" @click="switchTab('settings')">配置</button>
@@ -215,8 +233,8 @@ function switchTab(t) {
               <template v-if="cfg.enable_tmdb">
                 <label class="ep-ios-row"><span>TMDB API Key</span><div class="ep-ios-secret-field"><input v-model="cfg.tmdb_api_key" class="ep-ios-inp" :type="secretVisible.tmdb_api_key ? 'text' : 'password'" placeholder="留空则不做 TMDB 增强" /><button type="button" aria-label="显示或隐藏 TMDB API Key" @click="secretVisible.tmdb_api_key = !secretVisible.tmdb_api_key"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div></label>
                 <div class="ep-ios-grid">
-                  <label class="ep-ios-row"><span>API 域名</span><input v-model="cfg.tmdb_api_domain" class="ep-ios-inp" /></label>
-                  <label class="ep-ios-row"><span>图片域名</span><input v-model="cfg.tmdb_image_domain" class="ep-ios-inp" /></label>
+                  <HostField :host="host" name="tmdb_api_domain" :spec="{type:'string',label:'API 域名'}" :value="cfg.tmdb_api_domain" @update="cfg.tmdb_api_domain=$event"><label class="ep-ios-row"><span>API 域名</span><input v-model="cfg.tmdb_api_domain" class="ep-ios-inp" /></label></HostField>
+                  <HostField :host="host" name="tmdb_image_domain" :spec="{type:'string',label:'图片域名'}" :value="cfg.tmdb_image_domain" @update="cfg.tmdb_image_domain=$event"><label class="ep-ios-row"><span>图片域名</span><input v-model="cfg.tmdb_image_domain" class="ep-ios-inp" /></label></HostField>
                 </div>
               </template>
               <label class="ep-ios-row"><span>Emby 地址</span><input v-model="cfg.emby_server_url" class="ep-ios-inp" placeholder="https://your-emby.com（生成播放链接/图片降级）" /></label>
@@ -305,10 +323,11 @@ function switchTab(t) {
           <span class="ep-ios-grow"></span>
           <button class="ep-ios-btn" :disabled="testing" @click="testPush">{{ testing ? '发送中…' : '测试推送' }}</button>
           <button class="ep-ios-btn" @click="loadRecent">刷新</button>
-          <button class="ep-ios-btn ep-ios-danger" :disabled="!recent.length" @click="clearRecent">清空</button>
+          <button class="ep-ios-btn ep-ios-danger" :disabled="!recent.length || clearingRecent" @click="clearRecent">{{ clearingRecent ? '正在处理…' : '清空' }}</button>
         </div>
-        <div v-if="recentLoading" class="ep-ios-muted">加载中…</div>
-        <div v-else-if="!recent.length" class="ep-ios-empty">暂无推送记录<br><span class="ep-ios-muted">Emby/Jellyfin 入库并成功推送后，这里会显示最近 10 条</span></div>
+        <ErrorState v-if="recentError" :message="recentError" :busy="recentLoading" @retry="loadRecent" />
+        <LoadingState v-else-if="recentLoading" label="正在读取推送记录…" />
+        <EmptyState v-else-if="!recent.length" title="暂无推送记录" description="Emby/Jellyfin 入库并成功推送后，这里会显示最近 10 条。" />
         <div v-else class="ep-ios-cards">
           <div v-for="(r, i) in recent" :key="i" class="ep-ios-rcard">
             <div class="ep-ios-rimg" :style="r.image_url ? { backgroundImage: `url(${r.image_url})` } : {}">

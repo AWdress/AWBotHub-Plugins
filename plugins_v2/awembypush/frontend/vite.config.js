@@ -1,13 +1,12 @@
+import relativeFederationEntry from '../../_frontend/federation-relative.js'
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import federation from '@originjs/vite-plugin-federation'
 
-// 插件前端 = 模块联邦「远程」。平台从 /api/plugins/awembypush/fe/assets/remoteEntry.js
-// 动态 import，取 exposes 的 './Config'。base 用绝对挂载路径避免子 chunk 404
-// （详见 auto_subscribe/vite.config.js 注释）。
+// Resources resolve relative to the current plugin instance, including clones.
 export default defineConfig({
-  base: '/api/plugins/awembypush/fe/',
-  plugins: [
+  base: './',
+  plugins: [relativeFederationEntry(),
     vue(),
     federation({
       name: 'awbotnest_awembypush',

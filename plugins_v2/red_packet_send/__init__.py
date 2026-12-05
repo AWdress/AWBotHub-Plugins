@@ -5,7 +5,7 @@ from .core import setup as _core_setup, teardown as _core_teardown
 
 __plugin__ = {'name': '发红包',
  'id': 'red_packet_send',
- 'version': "2.0.5",
+ 'version': '2.0.6',
  'author': 'AWdress',
  'scope': 'user',
  'requirements': ['Pillow>=10.0'],
@@ -77,3 +77,5 @@ async def teardown(ctx):
     await _core_teardown(ctx)
 
 __plugin__["name"] = '发红包'
+
+__plugin__["changelog"] = 'v2.0.6 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]

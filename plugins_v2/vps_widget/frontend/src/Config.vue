@@ -1,9 +1,12 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import IosSettings from '../../../_frontend/IosSettings.vue'
+import { useHostUi } from '../../../_frontend/hostUi.js'
+import HostField from '../../../_frontend/HostField.vue'
 import { apiError, configValues, sources, validate } from './config.js'
 
 const props = defineProps({ host: { type: Object, required: true } })
+const { LoadingState, ErrorState, EmptyState } = useHostUi(props.host)
 const tabs = [{ id: 'status', label: '榜单状态' }, { id: 'config', label: '配置' }, { id: 'widget', label: 'Widget 地址' }]
 const tab = ref('status')
 const values = ref(configValues({}))
@@ -151,14 +154,14 @@ onBeforeUnmount(() => { mounted = false; clearTimeout(pollTimer) })
     <nav class="vw-tabs" :style="{ '--vw-tab-index': tabs.findIndex(item => item.id === tab) }" role="tablist" aria-label="VPS-Widget 设置分组">
       <button v-for="(item, index) in tabs" :id="`vw-tab-${item.id}`" :key="item.id" :ref="el => tabButtons[index] = el" type="button" role="tab" :aria-selected="tab === item.id" :aria-controls="`vw-panel-${item.id}`" :tabindex="tab === item.id ? 0 : -1" :class="{ active: tab === item.id }" @click="tab = item.id" @keydown="tabKey($event, index)">{{ item.label }}</button>
     </nav>
-    <p v-if="loading" class="vw-note" role="status">正在读取配置…</p>
-    <div v-if="loadError" class="vw-message bad" role="alert">{{ loadError }} <button type="button" @click="load">重新读取</button></div>
+    <LoadingState v-if="loading" label="正在读取 VPS-Widget 配置…" />
+    <ErrorState v-if="loadError" title="配置读取失败" :message="loadError" :busy="loading" @retry="load" />
     <p v-if="notice" class="vw-message" :class="{ bad: !noticeOk }" :role="noticeOk ? 'status' : 'alert'">{{ notice }}</p>
 
     <section v-show="tab === 'status'" id="vw-panel-status" role="tabpanel" aria-labelledby="vw-tab-status">
       <header class="vw-heading"><div><h3>影视榜单</h3><p>先填写 TMDB 密钥并保存，再更新。源站失败时保留上次有效榜单。</p></div><button class="vw-primary" type="button" :disabled="!loaded || busy || status?.running" @click="update()">{{ status?.running ? '正在更新…' : '更新全部榜单' }}</button></header>
       <div class="vw-toolbar"><span>{{ status?.auto_update ? `每天 ${status.update_time} 自动更新（北京时间）` : '自动更新已关闭，仅手动更新' }}</span><button type="button" :disabled="!loaded || busy" @click="refresh">刷新状态</button><button v-if="status?.running" type="button" :disabled="busy" @click="stop">停止更新</button></div>
-      <p v-if="statusError" class="vw-message bad" role="alert">{{ statusError }}</p>
+      <ErrorState v-if="statusError" title="榜单状态读取失败" :message="statusError" :busy="busy" @retry="refresh" />
       <p v-if="status?.running" class="vw-progress" role="status">正在更新 {{ currentName }} · 已完成 {{ status.progress.done }}/{{ status.progress.total }} 个来源 · 已匹配 {{ status.progress.matched }}/{{ status.progress.checked }} 条</p>
       <div class="vw-ledger">
         <div v-for="row in rows" :key="row.id" class="vw-row">
@@ -167,7 +170,7 @@ onBeforeUnmount(() => { mounted = false; clearTimeout(pollTimer) })
           <div class="vw-row-actions"><button type="button" :disabled="!loaded || busy || !row.count" @click="showPreview(row.id)">预览</button><button type="button" :disabled="!loaded || busy || status?.running || !row.enabled" @click="update(row.id)">更新</button></div>
         </div>
       </div>
-      <div v-if="preview" class="vw-preview"><header class="vw-heading"><h4>{{ sources.find(([id]) => id === preview.source)?.[1] }} 预览</h4><button type="button" @click="preview = null">收起预览</button></header><p v-if="!previewRows.length">还没有可预览的榜单，请先更新这个来源。</p><ul v-else><li v-for="(item, index) in previewRows" :key="index"><strong>{{ item.title }}</strong><span>{{ item.category }} · {{ item.mediaType === 'tv' ? '剧集' : '电影' }} · TMDB {{ item.tmdbId }}</span></li></ul><p class="vw-note">最多显示前 60 条，客户端仍可分页读取全部缓存。</p></div>
+      <div v-if="preview" class="vw-preview"><header class="vw-heading"><h4>{{ sources.find(([id]) => id === preview.source)?.[1] }} 预览</h4><button type="button" @click="preview = null">收起预览</button></header><EmptyState v-if="!previewRows.length" title="还没有可预览的榜单" description="请先更新这个来源，再查看预览。" /><ul v-else><li v-for="(item, index) in previewRows" :key="index"><strong>{{ item.title }}</strong><span>{{ item.category }} · {{ item.mediaType === 'tv' ? '剧集' : '电影' }} · TMDB {{ item.tmdbId }}</span></li></ul><p class="vw-note">最多显示前 60 条，客户端仍可分页读取全部缓存。</p></div>
     </section>
 
     <section v-show="tab === 'config'" id="vw-panel-config" role="tabpanel" aria-labelledby="vw-tab-config">
@@ -176,7 +179,7 @@ onBeforeUnmount(() => { mounted = false; clearTimeout(pollTimer) })
         <div class="vw-field"><label for="vw-tmdb">TMDB 密钥</label><div class="vw-secret"><input id="vw-tmdb" v-model="values.tmdb_key" :type="visible.tmdb_key ? 'text' : 'password'" autocomplete="off" spellcheck="false" :aria-invalid="!!errors.tmdb_key"><button type="button" @click="reveal('tmdb_key')">{{ visible.tmdb_key ? '隐藏' : '查看' }}</button></div><p>生成可用榜单必填。支持 v3 API Key 或 v4 API Read Access Token，不会写入 Widget。</p><p v-if="errors.tmdb_key" class="vw-error">{{ errors.tmdb_key }}</p></div>
         <div class="vw-field"><label for="vw-trakt">Trakt Client ID（仅 Trakt 使用）</label><div class="vw-secret"><input id="vw-trakt" v-model="values.trakt_client_id" :type="visible.trakt_client_id ? 'text' : 'password'" autocomplete="off" spellcheck="false"><button type="button" @click="reveal('trakt_client_id')">{{ visible.trakt_client_id ? '隐藏' : '查看' }}</button></div><p>填写 Trakt 应用的 Client ID，不是 OAuth Token。留空只跳过 Trakt，其他来源照常更新。</p><p v-if="errors.trakt_client_id" class="vw-error">{{ errors.trakt_client_id }}</p></div>
         <div class="vw-field vw-full"><span class="vw-label" id="vw-sources-label">采集哪些榜单</span><div class="vw-choices" role="group" aria-labelledby="vw-sources-label"><label v-for="[id, name] in sources" :key="id"><input v-model="values.sources" type="checkbox" :value="id">{{ name }}</label></div><p>默认选择全部十个来源；取消选择后不再采集或向客户端提供该来源，原有缓存不会删除。</p><p v-if="errors.sources" class="vw-error">{{ errors.sources }}</p></div>
-        <div class="vw-field"><label for="vw-limit">每个分类最多采集多少条</label><input id="vw-limit" v-model.number="values.category_limit" type="number" min="10" max="100" step="1" :aria-invalid="!!errors.category_limit"><p>默认 30 条，可填 10～100。条数越多，TMDB 请求和更新时间越多。</p><p v-if="errors.category_limit" class="vw-error">{{ errors.category_limit }}</p></div>
+        <div class="vw-field"><HostField :host="host" name="category_limit" :spec="{ type: 'number', label: '每个分类最多采集多少条', min: 10, max: 100, step: 1 }" :value="values.category_limit" :error="errors.category_limit" @update="values.category_limit = $event"><label for="vw-limit">每个分类最多采集多少条</label><input id="vw-limit" v-model.number="values.category_limit" type="number" min="10" max="100" step="1" :aria-invalid="!!errors.category_limit"></HostField><p>默认 30 条，可填 10～100。条数越多，TMDB 请求和更新时间越多。</p><p v-if="errors.category_limit && !host.ui?.FieldInput" class="vw-error">{{ errors.category_limit }}</p></div>
         <div class="vw-field"><label for="vw-time">每天几点更新（北京时间）</label><input id="vw-time" v-model="values.update_time" type="time" :aria-invalid="!!errors.update_time"><p>默认 17:00。不开启下面的自动更新时，不会定时执行。</p><p v-if="errors.update_time" class="vw-error">{{ errors.update_time }}</p></div>
         <div class="vw-field vw-full vw-toggles"><label><input v-model="values.auto_update" type="checkbox" role="switch">每天自动更新</label><p>默认关闭。开启后每天只在指定时间执行，没有频繁空轮询。</p><label><input v-model="values.notify_results" type="checkbox" role="switch">更新完成后通知</label><p>默认关闭。使用平台关联的通知渠道，不重复填写机器人。</p></div>
         <div class="vw-field vw-full vw-subsection"><h4>客户端读取</h4><label for="vw-base">平台访问地址</label><input id="vw-base" v-model="values.public_base_url" type="url" placeholder="https://bot.example.com" :aria-invalid="!!errors.public_base_url"><p>填平台地址，不含 /api 路径；有部署子路径需带上。客户端必须能够访问这个地址。</p><p v-if="errors.public_base_url" class="vw-error">{{ errors.public_base_url }}</p><label class="vw-check"><input v-model="values.public_enabled" type="checkbox" role="switch">允许客户端读取 Widget</label><p>默认关闭。开启后，持有地址的人只能读取影视榜单，不能更新或查看 TMDB 密钥。</p></div>

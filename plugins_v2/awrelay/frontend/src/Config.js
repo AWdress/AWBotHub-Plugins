@@ -1,5 +1,6 @@
 // Restored from the published unminified Config; retain all existing controls.
 import * as Vue from 'vue';
+import { useHostUi } from '../../../_frontend/hostUi.js';
 import './legacy.css';
 import './ios.css';
 
@@ -84,6 +85,10 @@ const _sfc_main = {
   setup(__props) {
 
 const props = __props;
+const { LoadingState, ErrorState, DataTable, confirm } = useHostUi(props.host);
+const loading = ref(true), loadError = ref(''), statusError = ref(''), topicsError = ref('');
+const topicPage = ref(1), topicsLoading = ref(false), banning = ref(null);
+const topicColumns = [{ key: 'name', label: '用户名' }, { key: 'user_id', label: '用户 ID' }, { key: 'topic_id', label: '话题 ID' }, { key: 'last_active', label: '最后活跃' }, { key: 'status', label: '状态' }, { key: 'actions', label: '操作' }];
 const cfg = ref({
   enabled: false, group_id: '', admin_ids: '',
   startup_notify: true,
@@ -97,19 +102,28 @@ const saving = ref(false);
 const status = ref({});
 const topics = ref([]);
 
-let timer;
+let timer, alive = true;
 onMounted(async () => {
+  await loadConfig();
+  if (!alive) return;
+  await Promise.all([loadStatus(), loadTopics()]);
+  if (!alive) return;
+  timer = setInterval(loadStatus, 10000);
+});
+onUnmounted(() => { alive = false; clearInterval(timer); });
+
+async function loadConfig() {
+  loading.value = true; loadError.value = '';
   try {
     Object.assign(cfg.value, await props.host.getConfig() || {});
   } catch (e) {
+    loadError.value = e.message || String(e);
     props.host.toast.error('读取配置失败：' + (e.message || e));
-  }
-  await Promise.all([loadStatus(), loadTopics()]);
-  timer = setInterval(loadStatus, 10000);
-});
-onUnmounted(() => clearInterval(timer));
+  } finally { loading.value = false; }
+}
 
 async function save() {
+  if (loading.value || loadError.value) return;
   saving.value = true;
   try {
     await props.host.saveConfig({ ...cfg.value });
@@ -126,29 +140,42 @@ async function loadStatus() {
   try {
     const r = await props.host.callApi('/status');
     status.value = r;
-  } catch (e) { props.host.toast.error('读取状态失败：' + (e.message || e)); }
+    statusError.value = '';
+  } catch (e) { statusError.value = e.message || String(e); props.host.toast.error('读取状态失败：' + (e.message || e)); }
 }
 
 async function loadTopics() {
+  if (topicsLoading.value) return;
+  topicsLoading.value = true; topicsError.value = '';
   try {
     const r = await props.host.callApi('/topics');
     topics.value = r.topics || [];
-  } catch (e) { props.host.toast.error('读取话题失败：' + (e.message || e)); }
+  } catch (e) { topicsError.value = e.message || String(e); props.host.toast.error('读取话题失败：' + (e.message || e)); }
+  finally { topicsLoading.value = false; }
 }
 
 async function toggleBan(topic) {
+  if (!alive || banning.value !== null) return;
   const banned = topic.status !== '已封禁';
+  banning.value = topic.user_id;
   try {
+    const accepted = await confirm({ title: banned ? '封禁访客？' : '解除封禁？', message: '访客「' + (topic.name || topic.user_id) + '」', confirmText: banned ? '封禁' : '解除封禁', danger: banned });
+    if (!accepted || !alive) return;
     const result = await props.host.callApi('/ban', { method: 'POST', body: { user_id: topic.user_id, banned } });
+    if (!alive) return;
     if (!result?.ok) throw new Error(result?.message || '后端未确认操作成功')
     topic.status = banned ? '已封禁' : '正常';
     await loadStatus();
-    props.host.toast.success(banned ? '已拉黑用户' : '已解除黑名单');
-  } catch (e) { props.host.toast.error('操作失败：' + (e.message || e)); }
+    if (alive) props.host.toast.success(banned ? '已拉黑用户' : '已解除黑名单');
+  } catch (e) { if (alive) props.host.toast.error('操作失败：' + (e.message || e)); }
+  finally { banning.value = null; }
 }
 
 return (_ctx, _cache) => {
   return (_openBlock(), _createElementBlock("div", _hoisted_1, [
+    loading.value ? (_openBlock(), Vue.createBlock(LoadingState, { label: '正在读取中继配置…' })) : _createCommentVNode('', true),
+    loadError.value ? (_openBlock(), Vue.createBlock(ErrorState, { title: '配置读取失败', message: loadError.value, onRetry: loadConfig }, null, 16)) : _createCommentVNode('', true),
+    tab.value === 'status' && statusError.value ? (_openBlock(), Vue.createBlock(ErrorState, { title: '状态读取失败', message: statusError.value, onRetry: loadStatus }, null, 16)) : _createCommentVNode('', true),
     _createElementVNode("div", _hoisted_2, [
       _createElementVNode("button", {
         class: _normalizeClass({ active: tab.value === 'settings' }),
@@ -308,7 +335,7 @@ return (_ctx, _cache) => {
             _createElementVNode("button", {
               onClick: save,
               class: "btn-primary",
-              disabled: saving.value
+              disabled: saving.value || loading.value || !!loadError.value
             }, _toDisplayString(saving.value ? '保存中...' : '保存配置'), 9, _hoisted_22)
           ]))
         : (tab.value === 'status')
@@ -347,49 +374,13 @@ return (_ctx, _cache) => {
                 }, "刷新"),
                 _createElementVNode("span", _hoisted_32, "共 " + _toDisplayString(topics.value.length) + " 个话题", 1)
               ]),
-              _createElementVNode("table", _hoisted_33, [
-                _cache[35] || (_cache[35] = _createElementVNode("thead", null, [
-                  _createElementVNode("tr", null, [
-                    _createElementVNode("th", null, "用户名"),
-                    _createElementVNode("th", null, "用户 ID"),
-                    _createElementVNode("th", null, "话题 ID"),
-                    _createElementVNode("th", null, "最后活跃"),
-                    _createElementVNode("th", null, "状态"),
-                    _createElementVNode("th", null, "操作")
-                  ])
-                ], -1)),
-                _createElementVNode("tbody", null, [
-                  (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(topics.value, (t, i) => {
-                    return (_openBlock(), _createElementBlock("tr", { key: i }, [
-                      _createElementVNode("td", null, [
-                        _createElementVNode("b", null, _toDisplayString(t.name), 1)
-                      ]),
-                      _createElementVNode("td", _hoisted_34, _toDisplayString(t.user_id), 1),
-                      _createElementVNode("td", _hoisted_35, _toDisplayString(t.topic_id), 1),
-                      _createElementVNode("td", _hoisted_36, _toDisplayString(t.last_active), 1),
-                      _createElementVNode("td", null, [
-                        _createElementVNode("span", {
-                          class: _normalizeClass('status-' + t.status)
-                        }, _toDisplayString(t.status), 3)
-                      ]),
-                      _createElementVNode("td", null, [
-                        _createElementVNode("button", {
-                          class: "btn-sm",
-                          onClick: $event => (toggleBan(t))
-                        }, _toDisplayString(t.status === '已封禁' ? '解除' : '拉黑'), 9, _hoisted_37)
-                      ])
-                    ]))
-                  }), 128)),
-                  (!topics.value.length)
-                    ? (_openBlock(), _createElementBlock("tr", _hoisted_38, [...(_cache[34] || (_cache[34] = [
-                        _createElementVNode("td", {
-                          colspan: "6",
-                          class: "empty"
-                        }, "暂无话题", -1)
-                      ]))]))
-                    : _createCommentVNode("", true)
-                ])
-              ])
+              // FULL_PROPS: this hand-maintained vnode participates in the
+              // compiled block tree, so page/loading/rows must trigger updates.
+              Vue.createVNode(DataTable, { columns: topicColumns, rows: topics.value, rowKey: 'user_id', page: topicPage.value, 'onUpdate:page': value => { topicPage.value = value; }, pageSize: 20, loading: topicsLoading.value, error: topicsError.value, caption: '访客话题', emptyTitle: '暂无话题', onRetry: loadTopics }, {
+                'cell-name': ({ value }) => Vue.h('b', value),
+                'cell-status': ({ row }) => Vue.h('span', { class: 'status-' + row.status }, row.status),
+                'cell-actions': ({ row }) => Vue.h('button', { type: 'button', class: 'btn-sm', disabled: banning.value !== null, onClick: () => toggleBan(row) }, banning.value === row.user_id ? '处理中…' : row.status === '已封禁' ? '解除' : '拉黑'),
+              }, 16)
             ]))
     ])
   ]))

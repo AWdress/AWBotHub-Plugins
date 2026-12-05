@@ -5,7 +5,7 @@ from .core import DEFAULTS, setup, teardown
 __plugin__ = {
     "id": "ssd_assistant",
     "name": "SSD助手",
-    "version": "0.0.4",
+    "version": '0.0.5',
     "author": "AWdress",
     "scope": "user",
     "instance_mode": "account",
@@ -21,3 +21,5 @@ __plugin__ = {
     "config_schema": {},
     "resources": {"timeout_seconds": 120, "max_concurrency": 8, "max_background_tasks": 0},
 }
+
+__plugin__["changelog"] = 'v0.0.5 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]

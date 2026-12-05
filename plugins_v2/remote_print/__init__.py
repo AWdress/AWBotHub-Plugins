@@ -3,7 +3,7 @@
 __plugin__ = {
     "id": "remote_print",
     "name": "远程打印",
-    "version": "1.0.6",
+    "version": '1.0.7',
     "author": "AWdress",
     "repository": "AWdress/AWBotHub-Plugins",
     "scope": "standalone",
@@ -168,3 +168,5 @@ async def teardown(ctx):
     await stop(ctx)
 
 __plugin__['changelog'] = 'v1.0.6 平台打印工作台\n- 新增独立任务列表、维护页面及只读队列统计卡片\n- 分身使用独立上传与电脑端接口；电脑端新增可选 plugin_id\n- 保持原聊天和单文件上传确认，不增加自动重打\n\n' + __plugin__.get('changelog', '')
+
+__plugin__["changelog"] = 'v1.0.7 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]

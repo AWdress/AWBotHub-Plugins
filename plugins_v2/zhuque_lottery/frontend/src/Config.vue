@@ -4,12 +4,15 @@
 // 两个页签：配置（左侧 11 分组 + 右侧明细）/ 战绩（个人信息 实时查 / 转账榜 / 大劫 / 骰子YDX）。
 import { ref, reactive, onMounted, watch } from 'vue'
 import IosSettings from '../../../_frontend/IosSettings.vue'
+import { useHostUi } from '../../../_frontend/hostUi.js'
+import HostField from '../../../_frontend/HostField.vue'
 
 const props = defineProps({
   pluginId: { type: String, required: true },
   host: { type: Object, required: true },
   operate: { type: Boolean, default: false },
 })
+const { LoadingState, ErrorState, EmptyState, DataTable, confirm } = useHostUi(props.host)
 
 const DEFAULTS = {
   cookie: '', xcsrf: '', my_name: '我',
@@ -56,18 +59,46 @@ const group = ref('cred')
 const view = ref(props.operate ? 'transform' : 'info')  // 战绩子视图
 const loading = ref(true)
 const saving = ref(false)
+const loadError = ref('')
+const configReady = ref(false)
 const cfg = reactive({ ...DEFAULTS })
 const secretVisible = reactive({ cookie: false, xcsrf: false })
 
 // 战绩数据
 const infoLoading = ref(false)
 const info = ref(null)
+const infoError = ref('')
 const fireTotal = ref(0)
 const fireDate = ref('')
 const transform = ref(null)
 const raids = ref(null)
 const ydx = ref(null)
 const dataLoading = ref(false)
+const dataErrors = reactive({ transform: '', raids: '', ydx: '' })
+const confirmingClear = ref(false)
+const clearing = ref(false)
+const pages = reactive({ get: 1, pay: 1, transform: 1, raids: 1, ydx: 1 })
+const leaderboardColumns = [
+  { key: 'rank', label: '名次', numeric: true }, { key: 'name', label: '用户' },
+  { key: 'total', label: '累计', numeric: true, format: value => fmtNum(value) }, { key: 'count', label: '次数', numeric: true },
+]
+const transformColumns = [
+  { key: 'direction', label: '方向' }, { key: 'amount', label: '金额', numeric: true, format: value => fmtNum(Math.abs(value)) },
+  { key: 'user_name', label: '对方', format: value => value || '—' }, { key: 'ts', label: '时间', format: value => fmtTime(value) },
+]
+const raidColumns = [
+  { key: 'action', label: '类型', format: value => value === 'raiding' ? '主动打劫' : '被打劫' },
+  { key: 'amount', label: '金额', numeric: true }, { key: 'count', label: '连打', numeric: true },
+  { key: 'ts', label: '时间', format: value => fmtTime(value) },
+]
+const ydxColumns = [
+  { key: 'die_point', label: '点数', numeric: true },
+  { key: 'lottery_result', label: '结果', format: value => value === 'Big' ? '大' : value === 'Small' ? '小' : '?' },
+  { key: 'bet_side', label: '下注方', format: value => value || '—' },
+  { key: 'bet_amount', label: '下注', numeric: true, format: value => fmtNum(value) },
+  { key: 'win_amount', label: '中奖', numeric: true }, { key: 'ts', label: '时间', format: value => fmtTime(value) },
+]
+function ranked(rows) { return (rows || []).map((row, index) => ({ ...row, rank: index + 1 })) }
 
 onMounted(async () => {
   if (props.operate) {
@@ -76,20 +107,31 @@ onMounted(async () => {
     switchView(['info', 'transform', 'raids', 'ydx'].includes(path) ? path : 'transform')
     return
   }
+  await loadConfig()
+})
+
+async function loadConfig() {
+  if (saving.value) return
+  loading.value = true
+  configReady.value = false
+  loadError.value = ''
   try {
     const saved = await props.host.getConfig()
     for (const field of Object.keys(secretVisible)) {
       if (saved?.[field] === '********') saved[field] = await props.host.revealSecret(field)
     }
     Object.assign(cfg, DEFAULTS, saved || {})
+    configReady.value = true
   } catch (e) {
-    props.host.toast.error('读取配置失败：' + (e.message || e))
+    loadError.value = '读取配置失败：' + (e.message || e)
+    props.host.toast.error(loadError.value)
   } finally {
     loading.value = false
   }
-})
+}
 
 async function save() {
+  if (!configReady.value || saving.value) return
   saving.value = true
   try {
     await props.host.saveConfig({ ...cfg })
@@ -104,6 +146,7 @@ async function save() {
 // ── 战绩 ──
 async function loadInfo() {
   infoLoading.value = true
+  infoError.value = ''
   try {
     const r = await props.host.callApi('/info', { method: 'POST', body: {} })
     if (r.ok) {
@@ -112,38 +155,50 @@ async function loadInfo() {
       fireDate.value = r.firegenshin_last_date || ''
     } else {
       info.value = null
-      props.host.toast.error(r.message || '查询失败')
+      infoError.value = r.message || '查询失败'
+      props.host.toast.error(infoError.value)
     }
-  } catch (e) { props.host.toast.error('查询失败：' + (e.message || e)) }
+  } catch (e) { infoError.value = '查询失败：' + (e.message || e); props.host.toast.error(infoError.value) }
   finally { infoLoading.value = false }
 }
 async function loadTransform() {
   dataLoading.value = true
+  dataErrors.transform = ''
   try { transform.value = await props.host.callApi('/transform') }
-  catch (e) { props.host.toast.error('读取失败：' + (e.message || e)) }
+  catch (e) { dataErrors.transform = '读取失败：' + (e.message || e); props.host.toast.error(dataErrors.transform) }
   finally { dataLoading.value = false }
 }
 async function loadRaids() {
   dataLoading.value = true
+  dataErrors.raids = ''
   try { raids.value = await props.host.callApi('/raids') }
-  catch (e) { props.host.toast.error('读取失败：' + (e.message || e)) }
+  catch (e) { dataErrors.raids = '读取失败：' + (e.message || e); props.host.toast.error(dataErrors.raids) }
   finally { dataLoading.value = false }
 }
 async function loadYdx() {
   dataLoading.value = true
+  dataErrors.ydx = ''
   try { ydx.value = await props.host.callApi('/ydx') }
-  catch (e) { props.host.toast.error('读取失败：' + (e.message || e)) }
+  catch (e) { dataErrors.ydx = '读取失败：' + (e.message || e); props.host.toast.error(dataErrors.ydx) }
   finally { dataLoading.value = false }
 }
 async function clearData(type, label) {
-  if (!confirm(`清空${label}记录？不可恢复。`)) return
+  if (confirmingClear.value || clearing.value || dataLoading.value) return
+  confirmingClear.value = true
+  let approved = false
+  try { approved = await confirm({ title: `清空${label}记录`, message: `清空${label}记录？此操作不可恢复。`, confirmText: '确定清空', cancelText: '保留记录', danger: true }) }
+  finally { confirmingClear.value = false }
+  if (!approved) return
+  clearing.value = true
   try {
     await props.host.callApi('/clear', { method: 'POST', body: { type } })
     props.host.toast.success('已清空')
     if (type === 'transform') transform.value = null
     if (type === 'raids') raids.value = null
     if (type === 'ydx') ydx.value = null
+    dataErrors[type] = ''
   } catch (e) { props.host.toast.error('清空失败：' + (e.message || e)) }
+  finally { clearing.value = false }
 }
 
 function switchView(v) {
@@ -172,7 +227,8 @@ function fmtNum(n) { return Number(n || 0).toLocaleString() }
 <template>
   <IosSettings>
   <div class="zq">
-    <div v-if="loading" class="muted">加载配置…</div>
+    <LoadingState v-if="loading" label="正在读取配置…" />
+    <ErrorState v-else-if="loadError" title="配置读取失败" :message="loadError + '。读取成功前不能保存，以免覆盖原设置。'" retry-label="重新读取配置" @retry="loadConfig" />
     <template v-else>
       <div v-if="!operate" class="tabs" :style="{ '--zq-tab-index': tab === 'settings' ? 0 : 1 }" aria-label="朱雀页面">
         <button :class="['tab', { on: tab === 'settings' }]" :aria-pressed="tab === 'settings'" @click="switchTab('settings')">功能设置</button>
@@ -196,7 +252,7 @@ function fmtNum(n) { return Number(n || 0).toLocaleString() }
             <section class="card">
               <label class="row"><span>Cookie</span><div class="secret-field"><input v-model="cfg.cookie" class="inp" :type="secretVisible.cookie ? 'text' : 'password'" placeholder="F12 里 zhuque.in 请求的整条 Cookie" /><button type="button" aria-label="显示或隐藏 Cookie" @click="secretVisible.cookie = !secretVisible.cookie"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div></label>
               <label class="row"><span>X-Csrf-Token</span><div class="secret-field"><input v-model="cfg.xcsrf" class="inp" :type="secretVisible.xcsrf ? 'text' : 'password'" placeholder="F12 请求头 x-csrf-token" /><button type="button" aria-label="显示或隐藏 X-Csrf-Token" @click="secretVisible.xcsrf = !secretVisible.xcsrf"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div></label>
-              <label class="row"><span>主人昵称</span><input v-model="cfg.my_name" class="inp" placeholder="用于生成打劫反击文案" /></label>
+              <HostField :host="host" name="my_name" :spec="{ type: 'string', label: '主人昵称' }" :value="cfg.my_name" @update="cfg.my_name = $event"><label class="row"><span>主人昵称</span><input v-model="cfg.my_name" class="inp" placeholder="用于生成打劫反击文案" /></label></HostField>
               <p class="tip">配好后可到「战绩 → 个人信息」点查询验证凭据是否有效。</p>
             </section>
           </template>
@@ -330,7 +386,9 @@ function fmtNum(n) { return Number(n || 0).toLocaleString() }
         <!-- 个人信息 -->
         <div v-show="view === 'info'">
           <div class="toolbar"><span class="grow"></span><button class="btn" :disabled="infoLoading" @click="loadInfo">{{ infoLoading ? '查询中…' : '刷新查询' }}</button></div>
-          <div v-if="!info && !infoLoading" class="empty">点「刷新查询」实时拉取朱雀个人信息</div>
+          <LoadingState v-if="infoLoading" label="正在查询个人信息…" />
+          <ErrorState v-else-if="infoError" title="个人信息查询失败" :message="infoError" @retry="loadInfo" />
+          <EmptyState v-else-if="!info" title="尚未查询个人信息" description="点「刷新查询」实时拉取朱雀个人信息。" />
           <div v-else-if="info" class="cards">
             <div v-for="(v, k) in info" :key="k" class="stat">
               <div class="stat-l">{{ k }}</div><div class="stat-n">{{ v }}</div>
@@ -348,41 +406,32 @@ function fmtNum(n) { return Number(n || 0).toLocaleString() }
             <button class="btn" @click="loadTransform">刷新</button>
             <button class="btn danger" @click="clearData('transform','转账')">清空</button>
           </div>
-          <div v-if="dataLoading" class="muted">加载中…</div>
+          <LoadingState v-if="dataLoading" label="正在读取转账记录…" />
+          <ErrorState v-else-if="dataErrors.transform" title="转账记录读取失败" :message="dataErrors.transform" @retry="loadTransform" />
           <template v-else-if="transform">
             <div class="lbs">
               <div class="lb">
                 <div class="lb-h">打赏榜（转入 TOP{{ transform.get_leaderboard.length }}）</div>
-                <div v-if="!transform.get_leaderboard.length" class="muted">暂无</div>
-                <div v-else class="zq-table-wrap" tabindex="0"><table class="tbl"><tbody>
-                  <tr v-for="(e, i) in transform.get_leaderboard" :key="i"><td class="rank">{{ i+1 }}</td><td>{{ e.name }}</td><td>{{ fmtNum(e.total) }}</td><td class="muted">{{ e.count }}次</td></tr>
-                </tbody></table></div>
+                <DataTable v-model:page="pages.get" :columns="leaderboardColumns" :rows="ranked(transform.get_leaderboard)" row-key="rank" caption="打赏榜" empty-title="暂无打赏记录" />
               </div>
               <div class="lb">
                 <div class="lb-h">赏赐榜（转出 TOP{{ transform.pay_leaderboard.length }}）</div>
-                <div v-if="!transform.pay_leaderboard.length" class="muted">暂无</div>
-                <div v-else class="zq-table-wrap" tabindex="0"><table class="tbl"><tbody>
-                  <tr v-for="(e, i) in transform.pay_leaderboard" :key="i"><td class="rank">{{ i+1 }}</td><td>{{ e.name }}</td><td>{{ fmtNum(e.total) }}</td><td class="muted">{{ e.count }}次</td></tr>
-                </tbody></table></div>
+                <DataTable v-model:page="pages.pay" :columns="leaderboardColumns" :rows="ranked(transform.pay_leaderboard)" row-key="rank" caption="赏赐榜" empty-title="暂无赏赐记录" />
               </div>
             </div>
             <div class="hist-h">最近流水</div>
-            <div class="zq-table-wrap" tabindex="0"><table class="tbl">
-              <thead><tr><th>方向</th><th>金额</th><th>对方</th><th>时间</th></tr></thead>
-              <tbody>
-                <tr v-for="(r, i) in transform.recent" :key="i">
-                  <td><span :style="{ color: r.direction === 'get' ? 'var(--success, #087758)' : 'var(--accent, #0063dc)' }">{{ r.direction === 'get' ? '转入' : '转出' }}</span></td>
-                  <td>{{ fmtNum(Math.abs(r.amount)) }}</td><td>{{ r.user_name || '—' }}</td><td class="muted">{{ fmtTime(r.ts) }}</td>
-                </tr>
-              </tbody>
-            </table></div>
+            <DataTable v-model:page="pages.transform" :columns="transformColumns" :rows="transform.recent || []" caption="最近转账流水" empty-title="暂无转账流水">
+              <template #cell-direction="{ value }"><span :style="{ color: value === 'get' ? 'var(--success, #087758)' : 'var(--accent, #0063dc)' }">{{ value === 'get' ? '转入' : '转出' }}</span></template>
+            </DataTable>
           </template>
+          <EmptyState v-else title="暂无转账记录" description="点击刷新读取最新记录。" />
         </div>
 
         <!-- 大劫 -->
         <div v-show="view === 'raids'">
           <div class="toolbar"><span class="grow"></span><button class="btn" @click="loadRaids">刷新</button><button class="btn danger" @click="clearData('raids','大劫')">清空</button></div>
-          <div v-if="dataLoading" class="muted">加载中…</div>
+          <LoadingState v-if="dataLoading" label="正在读取大劫记录…" />
+          <ErrorState v-else-if="dataErrors.raids" title="大劫记录读取失败" :message="dataErrors.raids" @retry="loadRaids" />
           <template v-else-if="raids">
             <div class="cards">
               <div class="stat"><div class="stat-l">主动打劫·获得</div><div class="stat-n" style="color:var(--success, #087758)">{{ fmtNum(raids.raiding.gain) }}</div></div>
@@ -391,23 +440,18 @@ function fmtNum(n) { return Number(n || 0).toLocaleString() }
               <div class="stat"><div class="stat-l">被打劫·亏损</div><div class="stat-n" style="color:var(--danger, #bd2733)">{{ fmtNum(raids.beraided.loss) }}</div></div>
             </div>
             <div class="hist-h">最近记录</div>
-            <div class="zq-table-wrap" tabindex="0"><table class="tbl">
-              <thead><tr><th>类型</th><th>金额</th><th>连打</th><th>时间</th></tr></thead>
-              <tbody>
-                <tr v-for="(r, i) in raids.recent" :key="i">
-                  <td>{{ r.action === 'raiding' ? '主动打劫' : '被打劫' }}</td>
-                  <td :style="{ color: r.amount >= 0 ? 'var(--success, #087758)' : 'var(--danger, #bd2733)' }">{{ fmtNum(r.amount) }}</td>
-                  <td class="muted">{{ r.count }}</td><td class="muted">{{ fmtTime(r.ts) }}</td>
-                </tr>
-              </tbody>
-            </table></div>
+            <DataTable v-model:page="pages.raids" :columns="raidColumns" :rows="raids.recent || []" caption="最近大劫记录" empty-title="暂无大劫记录">
+              <template #cell-amount="{ value }"><span :style="{ color: value >= 0 ? 'var(--success, #087758)' : 'var(--danger, #bd2733)' }">{{ fmtNum(value) }}</span></template>
+            </DataTable>
           </template>
+          <EmptyState v-else title="暂无大劫记录" description="点击刷新读取最新记录。" />
         </div>
 
         <!-- 骰子 YDX -->
         <div v-show="view === 'ydx'">
           <div class="toolbar"><span class="grow"></span><button class="btn" @click="loadYdx">刷新</button><button class="btn danger" @click="clearData('ydx','骰子')">清空</button></div>
-          <div v-if="dataLoading" class="muted">加载中…</div>
+          <LoadingState v-if="dataLoading" label="正在读取骰子记录…" />
+          <ErrorState v-else-if="dataErrors.ydx" title="骰子记录读取失败" :message="dataErrors.ydx" @retry="loadYdx" />
           <template v-else-if="ydx">
             <div class="cards">
               <div class="stat"><div class="stat-l">总局数</div><div class="stat-n">{{ ydx.total }}</div></div>
@@ -416,20 +460,11 @@ function fmtNum(n) { return Number(n || 0).toLocaleString() }
               <div class="stat"><div class="stat-l">中奖共</div><div class="stat-n" style="color:var(--success, #087758)">{{ fmtNum(ydx.win_total) }}</div></div>
             </div>
             <div class="hist-h">最近开奖</div>
-            <div class="zq-table-wrap" tabindex="0"><table class="tbl">
-              <thead><tr><th>点数</th><th>结果</th><th>下注方</th><th>下注</th><th>中奖</th><th>时间</th></tr></thead>
-              <tbody>
-                <tr v-for="(r, i) in ydx.recent" :key="i">
-                  <td>{{ r.die_point }}</td>
-                  <td>{{ r.lottery_result === 'Big' ? '大' : (r.lottery_result === 'Small' ? '小' : '?') }}</td>
-                  <td class="muted">{{ r.bet_side || '—' }}</td>
-                  <td>{{ fmtNum(r.bet_amount) }}</td>
-                  <td :style="{ color: r.win_amount > 0 ? 'var(--success, #087758)' : '' }">{{ fmtNum(r.win_amount) }}</td>
-                  <td class="muted">{{ fmtTime(r.ts) }}</td>
-                </tr>
-              </tbody>
-            </table></div>
+            <DataTable v-model:page="pages.ydx" :columns="ydxColumns" :rows="ydx.recent || []" caption="最近骰子开奖" empty-title="暂无骰子开奖记录">
+              <template #cell-win_amount="{ value }"><span :style="{ color: value > 0 ? 'var(--success, #087758)' : '' }">{{ fmtNum(value) }}</span></template>
+            </DataTable>
           </template>
+          <EmptyState v-else title="暂无骰子开奖记录" description="点击刷新读取最新记录。" />
         </div>
       </div>
     </template>

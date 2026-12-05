@@ -2,11 +2,11 @@ const currentImports = {};
       const exportSet = new Set(['Module', '__esModule', 'default', '_export_sfc']);
       let moduleMap = {
 "./Config":()=>{
-      dynamicLoadingCss(["__federation_expose_Config-ByUdAny5.css","IosSettings-BV_85L4C.css"], false, './Config');
-      return __federation_import("./__federation_expose_Config-Cc0LjZtg.js").then(module =>Object.keys(module).every(item => exportSet.has(item)) ? () => module.default : () => module)},
+      dynamicLoadingCss(["__federation_expose_Config-Dr-nQDFk.css","hostUi-_nvNhFRC.css"], false, './Config');
+      return __federation_import("./__federation_expose_Config-B24pU8Ff.js").then(module =>Object.keys(module).every(item => exportSet.has(item)) ? () => module.default : () => module)},
 "./Center":()=>{
-      dynamicLoadingCss(["__federation_expose_Center-DEc1zt9X.css","IosSettings-BV_85L4C.css"], false, './Center');
-      return __federation_import("./__federation_expose_Center-BAfrfU3x.js").then(module =>Object.keys(module).every(item => exportSet.has(item)) ? () => module.default : () => module)},};
+      dynamicLoadingCss(["__federation_expose_Center-DuY3lAy1.css","hostUi-_nvNhFRC.css"], false, './Center');
+      return __federation_import("./__federation_expose_Center-Pqz11qqi.js").then(module =>Object.keys(module).every(item => exportSet.has(item)) ? () => module.default : () => module)},};
       const seen = {};
       const dynamicLoadingCss = (cssFilePaths, dontAppendStylesToHead, exposeItemName) => {
         const metaUrl = import.meta.url;

@@ -20,7 +20,7 @@ from ._engine import fetch_from_ai, fetch_from_tianapi
 __plugin__ = {
     "name": "趣味答题",
     "id": "quiz_game",
-    "version": "2.0.4",
+    "version": '2.0.5',
     "author": "AWdress",
     "description": "群内答题游戏：发「开启答题」出题，群友抢答，答对自动发魔力奖励，支持连胜加成。AI或天行出题。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/quiz_game.png",
@@ -66,6 +66,8 @@ __plugin__["changelog"] = (
     "- 配置页新增命令和玩法说明\n\n"
     + __plugin__["changelog"]
 )
+
+__plugin__["changelog"] = 'v2.0.5 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
 
 # ── 配置默认值 ──
 DEFAULTS = {

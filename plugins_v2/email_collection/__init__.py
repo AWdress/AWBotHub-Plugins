@@ -19,7 +19,7 @@ from urllib.parse import unquote, urlsplit
 __plugin__ = {
     "name": "邮件集",
     "id": "email_collection",
-    "version": "0.0.15",
+    "version": '0.1.0',
     "author": "AWdress",
     "description": "近实时轮询多个 IMAP 邮箱，支持已读回查、验证码识别、关键词过滤和 AI 邮件概要。",
     "icon": "https://raw.githubusercontent.com/EWEDLCM/MoviePilot-Plugins/main/icons/yjj.png",
@@ -90,6 +90,8 @@ __plugin__["changelog"] = (
     "- 邮箱列表由平台受控读取真实值，避免显示脱敏占位符\n\n"
     + __plugin__["changelog"]
 )
+
+__plugin__["changelog"] = 'v0.1.0 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
 
 PROVIDER_HOSTS = {
     "qq": "imap.qq.com",

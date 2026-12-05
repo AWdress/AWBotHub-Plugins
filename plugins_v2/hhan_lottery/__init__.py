@@ -9,7 +9,7 @@ except ImportError:
 
 __plugin__ = {'name': '憨憨小助手',
  'id': 'hhan_lottery',
- 'version': "2.0.7",
+ 'version': '2.0.8',
  'author': 'AWdress',
  'description': 'HHanClub 综合助手：赠豆、官方红包与抽奖自动参与、幸运转盘及消息管理。',
  'icon': 'https://hhanclub.net/favicon.ico',
@@ -83,3 +83,5 @@ async def teardown(ctx):
     await _core_teardown(ctx)
 
 __plugin__["name"] = '憨憨小助手'
+
+__plugin__["changelog"] = 'v2.0.8 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]

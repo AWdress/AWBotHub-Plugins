@@ -1,12 +1,17 @@
 <script setup>
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import IosSettings from '../../../_frontend/IosSettings.vue'
+import { useHostUi } from '../../../_frontend/hostUi.js'
+import HostField from '../../../_frontend/HostField.vue'
 
 const props = defineProps({
   pluginId: { type: String, required: true },
   host: { type: Object, required: true },
   operate: { type: Boolean, default: false },
 })
+const { LoadingState, ErrorState, EmptyState, confirm } = useHostUi(props.host)
+let alive = true
+onBeforeUnmount(() => { alive = false })
 
 const DEFAULTS = {
   enable_image_generation: true,
@@ -179,7 +184,8 @@ async function openChat(item) {
 }
 
 async function clearChat(item) {
-  if (clearing.value || !confirm(`清空会话 ${item.chat_title || item.chat_id} 的对话记忆？`)) return
+  if (clearing.value || !await confirm({ title: '清空对话记忆', message: `清空会话 ${item.chat_title || item.chat_id} 的对话记忆？`, confirmText: '清空', danger: true })) return
+  if (clearing.value || !alive) return
   clearing.value = true
   try {
     const result = await props.host.callApi('/history/clear', { method: 'POST', body: { chat_id: item.chat_id } })
@@ -200,7 +206,8 @@ async function clearChat(item) {
 }
 
 async function clearAll() {
-  if (clearing.value || !confirm('清空全部会话的对话记忆？')) return
+  if (clearing.value || !await confirm({ title: '清空全部对话记忆', message: '清空全部会话的对话记忆？此操作无法撤销。', confirmText: '全部清空', danger: true })) return
+  if (clearing.value || !alive) return
   clearing.value = true
   try {
     const result = await props.host.callApi('/history/clear', { method: 'POST', body: { all: true } })
@@ -227,16 +234,13 @@ function switchTab(value) {
 <template>
   <IosSettings>
   <div class="ai-ios">
-    <div v-if="loading" class="ai-ios-muted" role="status">加载配置…</div>
+    <LoadingState v-if="loading" label="正在读取 AI 助手配置…" />
     <template v-else>
       <div v-if="!operate" class="ai-ios-tabs" :style="{ '--ai-ios-tab-index': tab === 'settings' ? 0 : 1 }" aria-label="AI 助手页面">
         <button type="button" :class="['ai-ios-tab', { on: tab === 'settings' }]" :aria-pressed="tab === 'settings'" @click="switchTab('settings')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>功能设置</button>
         <button type="button" :class="['ai-ios-tab', { on: tab === 'memory' }]" :aria-pressed="tab === 'memory'" @click="switchTab('memory')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12H9l-5 4zM8 8h8m-8 4h5"/></svg>对话记忆</button>
       </div>
-      <div v-if="loadError" class="ai-ios-load-error" role="alert">
-        <p>{{ loadError }}。未加载成功前不能保存，以免覆盖原设置。</p>
-        <button type="button" class="ai-ios-button" @click="loadConfig">重新读取配置</button>
-      </div>
+      <ErrorState v-if="loadError" title="配置未读取成功" :message="loadError + '。未加载成功前不能保存，以免覆盖原设置。'" retry-label="重新读取配置" @retry="loadConfig" />
       <div v-if="!operate && tab === 'settings'" class="ai-ios-layout">
         <aside class="ai-ios-sidebar" aria-label="设置分组">
                     <button v-for="item in GROUPS" :key="item.key" type="button" :class="['ai-ios-side-item', { on: group === item.key }]" :aria-pressed="group === item.key" @click="group = item.key">
@@ -270,7 +274,7 @@ function switchTab(value) {
               <label v-if="cfg.enable_group_chat" class="ai-ios-row ai-ios-stacked"><span>生效群组</span><textarea v-model="cfg.group_chat_ids" class="ai-ios-input" rows="2" placeholder="群ID逗号分隔，留空=所有群"></textarea></label>
               <div v-if="chatNames.length" class="ai-ios-chat-names">已识别：<span v-for="item in chatNames" :key="item.id">{{ item.title }} ({{ item.id }})</span></div>
               <label class="ai-ios-row ai-ios-stacked"><span>人设</span><textarea v-model="cfg.system_prompt" class="ai-ios-input" rows="8" placeholder="系统提示词"></textarea></label>
-              <label class="ai-ios-row"><span>记忆条数</span><input v-model.number="cfg.max_history" class="ai-ios-input ai-ios-small" type="number" min="0" max="40" /><span class="ai-ios-hint">每会话保留多少条历史，0=不记忆</span></label>
+              <div class="ai-ios-host-field"><HostField :host="host" name="max_history" :spec="{ type: 'number', label: '记忆条数', min: 0, max: 40, help: '每会话保留多少条历史，0 表示不记忆。' }" :value="cfg.max_history" @update="cfg.max_history = $event"><label class="ai-ios-row"><span>记忆条数</span><input v-model.number="cfg.max_history" class="ai-ios-input ai-ios-small" type="number" min="0" max="40" /><span class="ai-ios-hint">每会话保留多少条历史，0=不记忆</span></label></HostField></div>
             </section>
           </template>
           <template v-else-if="group === 'proactive'">
@@ -326,9 +330,9 @@ function switchTab(value) {
       </div>
       <div v-show="tab === 'memory'" class="ai-ios-pane">
         <div class="ai-ios-toolbar"><span class="ai-ios-muted">下次主动搭话：{{ proactiveNext || '—' }}</span><span class="ai-ios-grow"></span><button type="button" class="ai-ios-button" :disabled="histLoading || clearing" @click="loadHistories">刷新</button><button type="button" class="ai-ios-button ai-ios-danger" :disabled="!histories.length || clearing || histLoading" @click="clearAll">{{ clearing ? '清空中…' : '全部清空' }}</button></div>
-        <div v-if="histLoading" class="ai-ios-muted" role="status">加载中…</div>
-        <p v-else-if="historyError" class="ai-ios-field-error" role="alert">{{ historyError }}，请点击“刷新”重试。</p>
-        <div v-else-if="!histories.length" class="ai-ios-empty">暂无对话记忆<br /><span class="ai-ios-muted">私聊/群@你对话后会在这里记录会话记忆</span></div>
+        <LoadingState v-if="histLoading" label="正在读取对话记忆…" />
+        <ErrorState v-else-if="historyError" title="会话列表读取失败" :message="historyError" @retry="loadHistories" />
+        <EmptyState v-else-if="!histories.length" title="暂无对话记忆" description="私聊或在群中 @你 对话后，会在这里记录会话记忆。" />
         <div v-else class="ai-ios-mem-layout">
           <div class="ai-ios-mem-list">
             <div v-for="item in histories" :key="item.chat_id" :class="['ai-ios-mem-item', { on: activeChat?.chat_id === item.chat_id }]">
@@ -337,9 +341,9 @@ function switchTab(value) {
             </div>
           </div>
           <div class="ai-ios-mem-detail">
-            <div v-if="!activeChat" class="ai-ios-muted ai-ios-center">选择一个会话查看历史</div>
-            <div v-else-if="msgLoading" class="ai-ios-muted" role="status">加载中…</div>
-            <p v-else-if="messageError" class="ai-ios-field-error" role="alert">{{ messageError }}</p>
+            <EmptyState v-if="!activeChat" title="选择一个会话" description="选择左侧会话查看对话历史。" />
+            <LoadingState v-else-if="msgLoading" label="正在读取会话历史…" />
+            <ErrorState v-else-if="messageError" title="会话历史读取失败" :message="messageError" @retry="openChat(activeChat)" />
             <div v-else class="ai-ios-chat"><div v-for="(message, index) in chatMessages" :key="index" :class="['ai-ios-bubble', message.role]"><div class="ai-ios-bubble-role">{{ message.role === 'user' ? '对方' : '我' }}</div><div class="ai-ios-bubble-text">{{ message.content }}</div></div></div>
           </div>
         </div>
@@ -372,6 +376,8 @@ function switchTab(value) {
 .ai-ios-row > span:first-child:not(.ai-ios-toggle) { min-width: 80px; font-size: 14px; color: var(--ios-text); }
 .ai-ios-row > .ai-ios-hint { min-width: 0; }
 .ai-ios-row.ai-ios-stacked { flex-direction: column; align-items: stretch; gap: 12px; }
+.ai-ios-host-field { padding: 17px 20px; border-top: 1px solid var(--ios-line); }
+.ai-ios-host-field .ai-ios-row { padding: 0; min-height: 42px; }
 .ai-ios-switch { cursor: pointer; }
 .ai-ios-switch > span:not(.ai-ios-toggle) { flex: 1; min-width: 0; order: 1; }
 .ai-ios-switch > .ai-ios-toggle { order: 2; }

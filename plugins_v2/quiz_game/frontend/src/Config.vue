@@ -7,7 +7,9 @@
     </div>
 
     <div class="tab-content">
-      <div v-if="tab === 'settings'" class="settings">
+      <LoadingState v-if="loading && tab === 'settings'" label="正在读取配置…" />
+      <ErrorState v-else-if="loadError && tab === 'settings'" title="配置读取失败" :message="loadError" retry-label="重新读取配置" @retry="loadConfig" />
+      <div v-else-if="tab === 'settings'" class="settings">
         <section class="section command-guide" aria-labelledby="command-guide-title">
           <div class="guide-heading">
             <div>
@@ -68,7 +70,7 @@
 
         <div class="section">
           <h3>答题规则</h3>
-          <label class="row"><span>每场题目数量</span><input v-model.number="cfg.question_count" type="number" class="inp" min="1" max="20" /></label>
+          <HostField :host="host" name="question_count" :spec="{ type: 'number', label: '每场题目数量', min: 1, max: 20 }" :value="cfg.question_count" @update="cfg.question_count = $event"><label class="row"><span>每场题目数量</span><input v-model.number="cfg.question_count" type="number" class="inp" min="1" max="20" /></label></HostField>
           <label class="row"><span>答题超时(秒)</span><input v-model.number="cfg.timeout" type="number" class="inp" min="10" /></label>
           <label class="row"><span>自动删除延迟(秒)</span><input v-model.number="cfg.auto_delete_delay" type="number" class="inp" min="0" /></label>
         </div>
@@ -81,20 +83,10 @@
           <button @click="loadHistory" class="btn-sm">刷新</button>
           <span class="muted">最近 {{ history.length }} 条</span>
         </div>
-        <div class="quiz-table-wrap" tabindex="0" role="region" aria-label="答题记录列表"><table class="tbl">
-          <thead><tr><th>时间</th><th>群组</th><th>题目</th><th>答案</th><th>回答者</th><th>奖励</th></tr></thead>
-          <tbody>
-            <tr v-for="(h, i) in history" :key="i">
-              <td class="muted">{{ h.time }}</td>
-              <td>{{ h.group }}</td>
-              <td>{{ h.question }}</td>
-              <td><b>{{ h.answer }}</b></td>
-              <td>{{ h.player || '-' }}</td>
-              <td class="gold">{{ h.reward || 0 }}</td>
-            </tr>
-            <tr v-if="!history.length"><td colspan="6" class="empty">暂无答题记录</td></tr>
-          </tbody>
-        </table></div>
+        <DataTable v-model:page="historyPage" :columns="historyColumns" :rows="history" :loading="historyLoading" :error="historyError" caption="答题记录" empty-title="暂无答题记录" @retry="loadHistory">
+          <template #cell-answer="{ value }"><b>{{ value }}</b></template>
+          <template #cell-reward="{ value }"><span class="gold">{{ value || 0 }}</span></template>
+        </DataTable>
       </div>
     </div>
   </div>
@@ -104,11 +96,14 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import IosSettings from '../../../_frontend/IosSettings.vue'
+import { useHostUi } from '../../../_frontend/hostUi.js'
+import HostField from '../../../_frontend/HostField.vue'
 
 const props = defineProps({
   pluginId: { type: String, required: true },
   host: { type: Object, required: true },
 })
+const { LoadingState, ErrorState, DataTable } = useHostUi(props.host)
 const cfg = ref({
   valid_groups: '', blacklist_users: '', source: 'ai',
   tianapi_key: '',
@@ -118,22 +113,44 @@ const cfg = ref({
 })
 const tab = ref('settings')
 const saving = ref(false)
+const loading = ref(true)
+const loadError = ref('')
 const history = ref([])
+const historyLoading = ref(false)
+const historyError = ref('')
+const historyPage = ref(1)
+const historyColumns = [
+  { key: 'time', label: '时间' }, { key: 'group', label: '群组' },
+  { key: 'question', label: '题目' }, { key: 'answer', label: '答案' },
+  { key: 'player', label: '回答者', format: value => value || '—' },
+  { key: 'reward', label: '奖励', numeric: true },
+]
 const chatNames = ref([])
 const secretVisible = ref(false)
 
 onMounted(async () => {
+  await loadConfig()
+  await Promise.all([loadHistory(), loadChatNames()])
+})
+
+async function loadConfig() {
+  if (saving.value) return
+  loading.value = true
+  loadError.value = ''
   try {
     const saved = await props.host.getConfig() || {}
     if (saved.tianapi_key === '********') saved.tianapi_key = await props.host.revealSecret('tianapi_key')
     Object.assign(cfg.value, saved)
   } catch (e) {
-    props.host.toast.error('读取配置失败：' + (e.message || e))
+    loadError.value = '读取配置失败：' + (e.message || e)
+    props.host.toast.error(loadError.value)
+  } finally {
+    loading.value = false
   }
-  await Promise.all([loadHistory(), loadChatNames()])
-})
+}
 
 async function save() {
+  if (saving.value || loading.value || loadError.value) return
   saving.value = true
   try {
     await props.host.saveConfig({ ...cfg.value })
@@ -147,11 +164,18 @@ async function save() {
 }
 
 async function loadHistory() {
+  if (historyLoading.value) return
+  historyLoading.value = true
+  historyError.value = ''
   try {
     const r = await props.host.callApi('/history')
     history.value = r.history || []
+    historyPage.value = 1
   } catch (e) {
-    props.host.toast.error('读取答题记录失败：' + (e.message || e))
+    historyError.value = '读取答题记录失败：' + (e.message || e)
+    props.host.toast.error(historyError.value)
+  } finally {
+    historyLoading.value = false
   }
 }
 
@@ -232,7 +256,7 @@ select.inp { cursor: pointer; }
 .tbl tbody tr:last-child td { border-bottom: 0; }
 .tbl td.muted { color: var(--ios-secondary); font-size: 12px; }
 .tbl td.empty { padding: 40px 20px; color: var(--ios-secondary); text-align: center; }
-.tbl td.gold { color: var(--success, #087758); font-weight: 600; }
+.gold { color: var(--success, #087758); font-weight: 600; }
 :global(html[data-theme='transparent'] .quiz-game-config .section),
 :global(html[data-theme='transparent'] .quiz-game-config .quiz-table-wrap) { backdrop-filter: blur(var(--glass-blur, 16px)) saturate(var(--glass-saturation, 155%)); -webkit-backdrop-filter: blur(var(--glass-blur, 16px)) saturate(var(--glass-saturation, 155%)); }
 @container (max-width: 600px) {

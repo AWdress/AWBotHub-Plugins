@@ -1,7 +1,11 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
+import { useHostUi } from '../../../_frontend/hostUi.js'
+import HostField from '../../../_frontend/HostField.vue'
 
 const props = defineProps({ pluginId: String, host: { type: Object, required: true } })
+const { LoadingState, ErrorState } = useHostUi(props.host)
+const loadError = ref('')
 const cfg = reactive({ bonus_enabled: true, auto_confirm_bonus_transfer: false, notify_cookie_error: true, single_command: '.hh', batch_command: '.hhs', cooldown_seconds: 10, result_delete: 90 })
 const loading = ref(true)
 const saving = ref(false)
@@ -29,16 +33,19 @@ async function checkCookie() {
   finally { checking.value = false }
 }
 
-onMounted(async () => {
+async function load() {
+  loading.value = true; loadError.value = ''
   try { Object.assign(cfg, await props.host.getConfig() || {}) }
-  catch (error) { props.host.toast.error('读取配置失败：' + (error.message || error)) }
+  catch (error) { loadError.value = error.message || String(error); props.host.toast.error('读取配置失败：' + loadError.value) }
   finally { loading.value = false }
-})
+}
+onMounted(load)
 </script>
 
 <template>
   <section class="hh-bonus">
-    <div v-if="loading" class="hh-bonus-loading">正在读取配置…</div>
+    <LoadingState v-if="loading" label="正在读取配置…" />
+    <ErrorState v-else-if="loadError" title="配置读取失败" :message="loadError" @retry="load" />
     <template v-else>
       <header>
         <div><p class="hh-bonus-eyebrow">HHANCLUB</p><h2>赠豆助手</h2><p>通过自己的用户账号发送命令，支持单人和批量赠送。</p></div>
@@ -52,7 +59,7 @@ onMounted(async () => {
           <label class="hh-bonus-switch-row"><span><b>自动确认憨豆转赠</b><small>仅确认官方机器人 8780479105 对本账号赠豆命令发出的二次确认</small></span><input v-model="cfg.auto_confirm_bonus_transfer" type="checkbox" role="switch"><span class="hh-bonus-track" aria-hidden="true"><span></span></span></label>
           <label class="hh-bonus-switch-row"><span><b>Cookie 异常时通知</b><small>登录态失效时通过平台通知提醒</small></span><input v-model="cfg.notify_cookie_error" type="checkbox" role="switch"><span class="hh-bonus-track" aria-hidden="true"><span></span></span></label>
           <div class="hh-bonus-fields">
-            <label><span>单人命令</span><input v-model="cfg.single_command" type="text" placeholder=".hh"></label>
+            <HostField :host="host" name="single_command" :spec="{ type: 'string', label: '单人命令', placeholder: '.hh' }" :value="cfg.single_command" @update="cfg.single_command = $event"><label><span>单人命令</span><input v-model="cfg.single_command" type="text" placeholder=".hh"></label></HostField>
             <label><span>批量命令</span><input v-model="cfg.batch_command" type="text" placeholder=".hhs"></label>
             <label><span>赠送冷却</span><div><input v-model.number="cfg.cooldown_seconds" type="number" min="0" max="600"><em>秒</em></div></label>
             <label><span>结果保留</span><div><input v-model.number="cfg.result_delete" type="number" min="10" max="600"><em>秒</em></div></label>

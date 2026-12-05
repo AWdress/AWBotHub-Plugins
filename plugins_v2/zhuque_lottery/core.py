@@ -43,7 +43,7 @@ from . import _ydx
 __plugin__ = {
     "name": "朱雀",
     "id": "zhuque_lottery",
-    "version": "2.0.10",
+    "version": '2.1.0',
     "author": "AWdress",
     "scope": "user",
     "default_enabled": False,
@@ -54,6 +54,8 @@ __plugin__ = {
                  "v2.0.9 平台扩展接口适配\n- 新增当前实例的只读仪表盘统计，不联网、不启动业务任务、不展示敏感内容\n- 新增独立业务功能页，保留原配置和业务操作，支持宿主主题及实例命名空间\n\n"
               "v1.0.8 接入平台结构化通知表格\n- 灵石转账排行榜改用 ctx.notify_table()\n- Telegram Bot 与 Premium 账号显示原生边框斑马纹表格\n- 普通账号、企业微信和 Bark 由平台自动回退分组文本\n\nv1.0.7 修复抽奖次数校验\n- 修复转盘抽奖未校验次数为正整数，非法次数现在会提示并拦截\n\nv1.0.6 更新插件 Logo\n- 增加与插件功能匹配的酷炫专属图标，并同步插件卡片与市场展示",
 }
+
+__plugin__["changelog"] = 'v2.1.0 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
 
 # vue 模式无 config_schema：配置默认值集中此处备查（后端各处 ctx.config.get(k, 默认) 已带默认，
 # 前端 Config.vue 用同一套默认初始化表单）。

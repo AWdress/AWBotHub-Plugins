@@ -1,7 +1,11 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useHostUi } from '../../../_frontend/hostUi.js'
+import HostField from '../../../_frontend/HostField.vue'
 
 const props = defineProps({ pluginId: String, host: { type: Object, required: true } })
+const { LoadingState, ErrorState } = useHostUi(props.host)
+const loadError = ref('')
 const cfg = reactive({
   auto_grab_random_packet: false,
   auto_join_official_lottery: false,
@@ -29,20 +33,24 @@ async function save() {
   }
 }
 
-onMounted(async () => {
+async function load() {
+  loading.value = true; loadError.value = ''
   try {
     Object.assign(cfg, await props.host.getConfig() || {})
   } catch (error) {
+    loadError.value = error.message || String(error)
     props.host.toast.error('读取配置失败：' + (error.message || error))
   } finally {
     loading.value = false
   }
-})
+}
+onMounted(load)
 </script>
 
 <template>
   <section class="hh-activity">
-    <div v-if="loading" class="hh-activity-loading" role="status">正在读取配置…</div>
+    <LoadingState v-if="loading" label="正在读取配置…" />
+    <ErrorState v-else-if="loadError" title="配置读取失败" :message="loadError" @retry="load" />
     <template v-else>
       <header>
         <div>
@@ -69,8 +77,8 @@ onMounted(async () => {
           </label>
 
           <div class="hh-activity-delay-fields">
-            <label><span>最短等待</span><div><input v-model.number="cfg.random_packet_delay_min" type="number" min="0" max="3600" step="0.5"><em>秒</em></div></label>
-            <label><span>最长等待</span><div><input v-model.number="cfg.random_packet_delay_max" type="number" min="0" max="3600" step="0.5"><em>秒</em></div></label>
+            <HostField :host="host" name="random_packet_delay_min" :spec="{ type: 'number', label: '最短等待（秒）', min: 0, max: 3600, step: 0.5 }" :value="cfg.random_packet_delay_min" @update="cfg.random_packet_delay_min = $event"><label><span>最短等待</span><div><input v-model.number="cfg.random_packet_delay_min" type="number" min="0" max="3600" step="0.5"><em>秒</em></div></label></HostField>
+            <HostField :host="host" name="random_packet_delay_max" :spec="{ type: 'number', label: '最长等待（秒）', min: 0, max: 3600, step: 0.5 }" :value="cfg.random_packet_delay_max" @update="cfg.random_packet_delay_max = $event"><label><span>最长等待</span><div><input v-model.number="cfg.random_packet_delay_max" type="number" min="0" max="3600" step="0.5"><em>秒</em></div></label></HostField>
           </div>
         </section>
 

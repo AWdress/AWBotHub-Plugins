@@ -4,12 +4,14 @@
 // 页签：运行状态 / 设置(左分组+右明细) / 记录 / Cookie / 日志。
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import IosSettings from '../../../_frontend/IosSettings.vue'
+import { useHostUi } from '../../../_frontend/hostUi.js'
 
 const props = defineProps({
   pluginId: { type: String, required: true },
   host: { type: Object, required: true },
   workspace: { type: Boolean, default: false },
 })
+const { LoadingState, ErrorState, EmptyState, DataTable, confirm } = useHostUi(props.host)
 const CronInput = computed(() => props.host.ui.CronInput)
 
 const LEGACY_AI_KEYS = ['ai_api_type', 'ai_api_url', 'ai_api_key', 'ai_model', 'ai_temperature', 'ai_max_tokens', 'ai_timeout', 'ai_proxy']
@@ -80,6 +82,7 @@ function deepMerge(base, over) {
 const tab = ref('run')
 const group = ref('account')
 const loading = ref(true)
+const loadError = ref('')
 const saving = ref(false)
 const running = ref(false)
 const stopping = ref(false)
@@ -100,6 +103,12 @@ const posts = ref([])
 const replies = ref([])
 const messages = ref({ messages: [], total: 0, unread: 0, timestamp: null })
 const recLoading = ref(false)
+const recPage = ref(1)
+const recError = ref('')
+const recordRequests = { replies: 0, posts: 0, messages: 0 }
+const recordRows = computed(() => recTab.value === 'replies' ? replies.value : recTab.value === 'posts' ? posts.value : messages.value.messages || [])
+const recordColumns = computed(() => [{key: 'title', label: recTab.value === 'replies' ? '帖子' : '标题'}, {key: recTab.value === 'posts' ? 'file' : 'content', label: recTab.value === 'posts' ? '文件' : recTab.value === 'replies' ? '回复内容' : '内容'}, {key: 'time', label: '时间'}])
+watch(recTab, () => { recPage.value = 1; recError.value = '' })
 const refreshingMsg = ref(false)
 // Cookie
 const cookie = ref({})
@@ -139,7 +148,8 @@ const customForumsText = computed({
   },
 })
 
-onMounted(async () => {
+async function loadConfig() {
+  loading.value = true; loadError.value = ''
   try {
     if (!props.workspace) {
     const saved = await props.host.getConfig()
@@ -150,10 +160,14 @@ onMounted(async () => {
     if (!Array.isArray(cfg.reply_interval) || cfg.reply_interval.length < 2) cfg.reply_interval = [60, 120]
     }
   } catch (e) {
+    loadError.value = e.message || String(e)
     props.host.toast.error('读取配置失败：' + (e.message || e))
   } finally {
     loading.value = false
   }
+}
+onMounted(async () => {
+  await loadConfig()
   if (props.workspace) applyRoute()
   else loadStatus()
   statusTimer = setInterval(() => { if (tab.value === 'run') loadStatus() }, 5000)
@@ -236,15 +250,25 @@ async function stopNow() {
 
 // ── 记录 ──
 async function loadRecords(which) {
-  recLoading.value = true
+  if (!Object.hasOwn(recordRequests, which)) return
+  const request = ++recordRequests[which]
+  const latest = () => alive && recordRequests[which] === request
+  const current = () => latest() && recTab.value === which
+  if (current()) { recLoading.value = true; recError.value = '' }
   try {
-    if (which === 'replies') replies.value = (await props.host.callApi('/replies')).items || []
-    else if (which === 'posts') posts.value = (await props.host.callApi('/posts')).items || []
-    else if (which === 'messages') messages.value = await props.host.callApi('/messages')
+    const result = await props.host.callApi('/' + which)
+    if (!latest()) return
+    // Keep each view's data independently; a late response must not replace
+    // another view's loading/error state or a newer response for the same view.
+    if (which === 'replies') replies.value = result.items || []
+    else if (which === 'posts') posts.value = result.items || []
+    else messages.value = result
   } catch (e) {
+    if (!current()) return
+    recError.value = e.message || String(e)
     props.host.toast.error('读取失败：' + (e.message || e))
   } finally {
-    recLoading.value = false
+    if (current()) recLoading.value = false
   }
 }
 function switchRec(t) {
@@ -277,7 +301,7 @@ async function importCookie() {
   } catch (e) { props.host.toast.error('导入失败：' + (e.message || e)) }
 }
 async function deleteCookie() {
-  if (!confirm('确定删除已保存的登录状态？下次运行需重新登录。')) return
+  if (!await confirm({ title: '删除已保存的登录状态？', message: '下次运行需重新登录。', confirmText: '删除登录状态', danger: true })) return
   try {
     const r = await props.host.callApi('/cookie/delete', { method: 'POST', body: {} })
     props.host.toast.success(r.message || '已删除'); checkCookie()
@@ -289,6 +313,7 @@ async function loadLogs() {
   try { logs.value = (await props.host.callApi('/logs')).lines || [] } catch (e) { /* 静默 */ }
 }
 async function clearLogs() {
+  if (!await confirm({ title: '清空日志？', message: '清空后无法恢复。', confirmText: '清空日志', danger: true })) return
   try { await props.host.callApi('/logs/clear', { method: 'POST', body: {} }); logs.value = [] } catch (e) { /* 静默 */ }
 }
 
@@ -318,7 +343,8 @@ watch(() => [props.host.route?.path, props.host.route?.query?.view], () => { if 
 <template>
   <IosSettings>
   <div class="ap-ios-awp">
-    <div v-if="loading" class="ap-ios-muted">加载配置…</div>
+    <LoadingState v-if="loading" label="正在读取配置…" />
+    <ErrorState v-else-if="loadError" title="配置读取失败" :message="loadError" @retry="loadConfig" />
     <template v-else>
       <header v-if="workspace" class="ap-ios-workspace-heading"><h2>论坛工作台</h2><p>运行任务、查看记录与日志；账号、登录状态和自动化规则仍在插件设置中管理。</p></header>
       <div class="ap-ios-tabs">
@@ -340,8 +366,9 @@ watch(() => [props.host.route?.path, props.host.route?.query?.view], () => { if 
             <button class="ap-ios-btn ap-ios-danger" :disabled="running || stopping || statusReading || !statusConfirmed || !status.running" @click="stopNow">{{ stopping ? '停止中…' : '停止' }}</button>
             <button class="ap-ios-btn" :disabled="statusReading || running || stopping" @click="loadStatus">{{ statusReading ? '读取中…' : '刷新' }}</button>
           </div>
-          <p v-if="statusError" class="ap-ios-tip" role="alert">{{ statusError }}</p>
-          <p v-else-if="!statusConfirmed" class="ap-ios-tip" role="status">{{ statusReading ? '正在读取运行状态…' : '请先刷新状态，确认当前任务后再操作。' }}</p>
+          <ErrorState v-if="statusError" title="运行状态读取失败" :message="statusError" :busy="statusReading" @retry="loadStatus" />
+          <LoadingState v-else-if="!statusConfirmed && statusReading" label="正在读取运行状态…" />
+          <EmptyState v-else-if="!statusConfirmed" title="运行状态未确认" description="请先刷新状态，确认当前任务后再操作。" />
           <div v-if="statusConfirmed" class="ap-ios-metaline">
             <span class="ap-ios-muted">上次开始：{{ status.started_at || '—' }}</span>
             <span class="ap-ios-muted">上次结束：{{ status.finished_at || '—' }}</span>
@@ -523,32 +550,9 @@ watch(() => [props.host.route?.path, props.host.route?.query?.view], () => { if 
           <button class="ap-ios-btn" @click="loadRecords(recTab)">刷新列表</button>
           <button v-if="recTab === 'messages'" class="ap-ios-btn ap-ios-primary" :disabled="refreshingMsg" @click="refreshMessages">{{ refreshingMsg ? '抓取中…' : '登录抓取最新' }}</button>
         </div>
-        <div v-if="recLoading" class="ap-ios-muted">加载中…</div>
-        <template v-else>
-          <div class="ap-ios-table-scroll">
-          <table v-if="recTab === 'replies'" class="ap-ios-tbl">
-            <thead><tr><th>帖子</th><th>回复内容</th><th>时间</th></tr></thead>
-            <tbody>
-              <tr v-for="(r, i) in replies" :key="i"><td><a :href="r.url" target="_blank">{{ r.title || '—' }}</a></td><td>{{ r.content }}</td><td class="ap-ios-muted">{{ r.time }}</td></tr>
-              <tr v-if="!replies.length"><td colspan="3" class="ap-ios-empty">暂无回复记录</td></tr>
-            </tbody>
-          </table>
-          <table v-else-if="recTab === 'posts'" class="ap-ios-tbl">
-            <thead><tr><th>标题</th><th>文件</th><th>时间</th></tr></thead>
-            <tbody>
-              <tr v-for="(p, i) in posts" :key="i"><td><a :href="p.url" target="_blank">{{ p.title || '—' }}</a></td><td class="ap-ios-muted">{{ p.file }}</td><td class="ap-ios-muted">{{ p.time }}</td></tr>
-              <tr v-if="!posts.length"><td colspan="3" class="ap-ios-empty">暂无发帖记录</td></tr>
-            </tbody>
-          </table>
-          <table v-else class="ap-ios-tbl">
-            <thead><tr><th>标题</th><th>内容</th><th>时间</th></tr></thead>
-            <tbody>
-              <tr v-for="(m, i) in messages.messages" :key="i"><td>{{ m.title || '—' }}<span v-if="m.is_read === false" class="ap-ios-dot" style="margin-left:6px"></span></td><td>{{ m.content }}</td><td class="ap-ios-muted">{{ m.time }}</td></tr>
-              <tr v-if="!messages.messages.length"><td colspan="3" class="ap-ios-empty">暂无消息（点「登录抓取最新」拉取）</td></tr>
-            </tbody>
-          </table>
-          </div>
-        </template>
+        <DataTable v-model:page="recPage" :columns="recordColumns" :rows="recordRows" :loading="recLoading" :error="recError" :page-size="20" :empty-title="recTab === 'messages' ? '暂无消息，点击「登录抓取最新」拉取' : recTab === 'posts' ? '暂无发帖记录' : '暂无回复记录'" caption="论坛记录" @retry="loadRecords(recTab)">
+          <template #cell-title="{ row }"><a v-if="row.url && recTab !== 'messages'" :href="row.url" target="_blank" rel="noopener noreferrer">{{ row.title || '—' }}</a><span v-else>{{ row.title || '—' }}</span><span v-if="recTab === 'messages' && row.is_read === false" class="ap-ios-dot" style="margin-left:6px" aria-label="未读"></span></template>
+        </DataTable>
       </div>
 
       <!-- ============ Cookie ============ -->
@@ -579,7 +583,8 @@ watch(() => [props.host.route?.path, props.host.route?.query?.view], () => { if 
           <button class="ap-ios-btn" @click="loadLogs">刷新</button>
           <button class="ap-ios-btn ap-ios-danger" @click="clearLogs">清空</button>
         </div>
-        <pre class="ap-ios-logbox">{{ logs.length ? logs.join('\n') : '暂无日志' }}</pre>
+        <pre v-if="logs.length" class="ap-ios-logbox">{{ logs.join('\n') }}</pre>
+        <EmptyState v-else title="暂无日志" description="运行任务后可在这里查看执行过程。" />
       </div>
     </template>
   </div>

@@ -1,0 +1,21 @@
+/* Compatibility surfaces only; host toolbox components keep their own tokens. */
+.aw-plugin-state { padding: 20px 0; color: var(--text-secondary, inherit); overflow-wrap: anywhere; }
+.aw-plugin-state strong { display: block; color: var(--text-primary, inherit); }
+.aw-plugin-state p { margin: 8px 0 12px; }
+.aw-plugin-error { color: var(--danger, #bd2733); }
+.aw-plugin-table { min-width: 0; }
+.aw-plugin-table-scroll { max-width: 100%; overflow-x: auto; }
+.aw-plugin-table table { width: 100%; border-collapse: collapse; text-align: start; }
+.aw-plugin-table caption { text-align: start; color: var(--text-secondary, inherit); padding-block: 8px; }
+.aw-plugin-table th, .aw-plugin-table td { padding: 12px; border-bottom: 1px solid var(--border, #d5d7dd); overflow-wrap: anywhere; }
+.aw-plugin-table .numeric { text-align: end; font-variant-numeric: tabular-nums; }
+.aw-plugin-pagination { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex-wrap: wrap; padding-block: 12px; }
+.aw-plugin-pagination > span:first-child { margin-inline-end: auto; }
+.aw-plugin-pagination button { min-height: 44px; }
+@media (max-width: 600px) {
+  .aw-plugin-table table, .aw-plugin-table tbody, .aw-plugin-table tr { display: block; }
+  .aw-plugin-table thead { display: none; }
+  .aw-plugin-table tr { border-bottom: 1px solid var(--border, #d5d7dd); padding-block: 8px; }
+  .aw-plugin-table td { display: flex; justify-content: space-between; gap: 16px; border: 0; text-align: end; }
+  .aw-plugin-table td::before { content: attr(data-label); text-align: start; color: var(--text-secondary, inherit); flex-shrink: 0; max-width: 45%; }
+}

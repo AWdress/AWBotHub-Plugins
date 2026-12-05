@@ -1,8 +1,10 @@
+import relativeFederationEntry from '../../_frontend/federation-relative.js'
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import federation from '@originjs/vite-plugin-federation'
 
 export default defineConfig({
-  plugins: [vue(), federation({name: 'config_migration', filename: 'remoteEntry.js', exposes: {'./Config': './src/Config.vue'}, shared: ['vue']})],
+  base: './',
+  plugins: [relativeFederationEntry(), vue(), federation({name: 'config_migration', filename: 'remoteEntry.js', exposes: {'./Config': './src/Config.vue'}, shared: { vue: { singleton: true, requiredVersion: false, generate: false } }})],
   build: {target: 'esnext', cssCodeSplit: true},
 })

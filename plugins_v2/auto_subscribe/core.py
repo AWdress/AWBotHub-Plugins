@@ -28,7 +28,7 @@ from ._charts import DEFAULTS as CHART_DEFAULTS, CATALOG as CHART_CATALOG, SOURC
 __plugin__ = {
     "name": "NextFind 助手",
     "id": "auto_subscribe",
-    "version": "2.4.3",
+    "version": '2.4.5',
     "author": "AWdress",
     "description": "NextFind 资源、订阅与本地媒体库助手，支持榜单订阅、缺集补订、资源查询和管理。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/auto_subscribe/logo.png",
@@ -121,6 +121,8 @@ __plugin__["changelog"] = (
     "- 更新后重新抓取旧缓存；停用时取消进行中的榜单请求\n\n"
     + __plugin__["changelog"]
 )
+
+__plugin__["changelog"] = 'v2.4.5 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
 
 # 配置默认值（vue 模式无 config_schema，默认值集中在此，供定时任务/后端读取；
 # 前端 Config.vue 也用同一套默认初始化表单）。

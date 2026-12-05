@@ -1,11 +1,14 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import IosSettings from '../../../_frontend/IosSettings.vue'
+import { useHostUi } from '../../../_frontend/hostUi.js'
+import HostField from '../../../_frontend/HostField.vue'
 
 const props = defineProps({
   pluginId: { type: String, required: true },
   host: { type: Object, required: true },
 })
+const { LoadingState, ErrorState, DataTable, confirm } = useHostUi(props.host)
 
 const DEFAULTS = {
   enabled: false,
@@ -31,7 +34,16 @@ const configReady = ref(false)
 const saving = ref(false)
 const historyLoading = ref(false)
 const clearing = ref(false)
-const clearConfirm = ref(false)
+const confirmingClear = ref(false)
+const loadError = ref('')
+const historyError = ref('')
+const historyPage = ref(1)
+const historyColumns = [
+  { key: 'ts', label: '时间', format: value => timeText(value) },
+  { key: 'group_id', label: '群组' }, { key: 'sender', label: '发包人', format: value => value || '—' },
+  { key: 'code', label: '口令', format: value => value || '—' },
+  { key: 'mode', label: '方式', format: value => value || '—' }, { key: 'ok', label: '结果' },
+]
 const saveMessage = ref('')
 const saveError = ref(false)
 const history = ref([])
@@ -43,16 +55,25 @@ const groupsText = computed({
 })
 
 onMounted(async () => {
-  try {
-    Object.assign(cfg, DEFAULTS, await props.host.getConfig() || {})
-    configReady.value = true
-  } catch (e) {
-    props.host.toast.error('读取配置失败：' + (e.message || e))
-  } finally { loading.value = false }
+  await loadConfig()
   try { status.value = await props.host.callApi('/status') }
   catch (e) { props.host.toast.error('读取运行状态失败：' + (e.message || e)) }
   await loadChatNames()
 })
+
+async function loadConfig() {
+  if (saving.value) return
+  loading.value = true
+  configReady.value = false
+  loadError.value = ''
+  try {
+    Object.assign(cfg, DEFAULTS, await props.host.getConfig() || {})
+    configReady.value = true
+  } catch (e) {
+    loadError.value = '读取配置失败：' + (e.message || e)
+    props.host.toast.error(loadError.value)
+  } finally { loading.value = false }
+}
 
 async function save() {
   if (!configReady.value || saving.value) {
@@ -84,23 +105,29 @@ async function switchTab(value) {
 async function loadHistory() {
   if (historyLoading.value || clearing.value) return
   historyLoading.value = true
+  historyError.value = ''
   try {
     const [h, s] = await Promise.all([
       props.host.callApi('/history'), props.host.callApi('/status'),
     ])
     history.value = h.items || []
+    historyPage.value = 1
     status.value = s
     await loadChatNames()
-  } catch (e) { props.host.toast.error('读取记录失败：' + (e.message || e)) }
+  } catch (e) { historyError.value = '读取记录失败：' + (e.message || e); props.host.toast.error(historyError.value) }
   finally { historyLoading.value = false }
 }
 async function clearHistory() {
-  if (clearing.value || historyLoading.value) return
+  if (clearing.value || confirmingClear.value || historyLoading.value) return
+  confirmingClear.value = true
+  let approved = false
+  try { approved = await confirm({ title: '清空抢包记录', message: '清空后无法恢复，确定删除所有抢包记录？', confirmText: '确定清空', cancelText: '保留记录', danger: true }) }
+  finally { confirmingClear.value = false }
+  if (!approved) return
   clearing.value = true
   try {
     await props.host.callApi('/history/clear', { method: 'POST', body: {} })
     history.value = []
-    clearConfirm.value = false
     props.host.toast.success('记录已清空')
   } catch (e) { props.host.toast.error('清空失败：' + (e.message || e)) }
   finally { clearing.value = false }
@@ -127,9 +154,9 @@ function nameOf(id) {
   <IosSettings>
   <div class="rpg" @input="saveMessage = ''" @change="saveMessage = ''">
     <header class="rpg-heading"><div><h2>自动抢红包</h2><p>设置参与范围、口令识别与抢包方式。</p></div><span class="rpg-state">{{ cfg.enabled ? '配置已开启' : '配置已关闭' }}</span></header>
-    <div v-if="loading" class="muted loading">加载配置…</div>
+    <LoadingState v-if="loading" label="正在读取配置…" />
     <template v-else>
-      <p v-if="!configReady" class="tip error" role="alert">配置读取失败，已禁止保存以保护已有配置。请重新打开配置页重试。</p>
+      <ErrorState v-if="!configReady" title="配置读取失败" :message="loadError + '。已禁止保存以保护已有配置。'" retry-label="重新读取配置" @retry="loadConfig" />
       <div class="rpg-tabs" aria-label="页面切换">
         <span class="rpg-segment" :class="{ history: tab === 'history' }" aria-hidden="true" />
         <button :class="['rpg-tab', { on: tab === 'settings' }]" :aria-pressed="tab === 'settings'" @click="switchTab('settings')">配置</button>
@@ -173,7 +200,7 @@ function nameOf(id) {
           </template>
           <template v-else-if="group === 'behavior'">
             <h3>参与行为</h3><section class="rpg-card">
-              <label class="rpg-row"><span>参与延迟</span><input v-model.number="cfg.join_delay" class="inp sm" type="number" min="0" max="60" step="0.5"><span class="hint">秒</span></label>
+              <HostField :host="host" name="join_delay" :spec="{ type: 'number', label: '参与延迟（秒）', min: 0, max: 60, step: 0.5 }" :value="cfg.join_delay" @update="cfg.join_delay = $event"><label class="rpg-row"><span>参与延迟</span><input v-model.number="cfg.join_delay" class="inp sm" type="number" min="0" max="60" step="0.5"><span class="hint">秒</span></label></HostField>
               <label class="rpg-switch"><input v-model="cfg.slash_command_protection" type="checkbox" role="switch" aria-describedby="slash-protection-tip"><span>斜杠口令防误触保护</span></label>
               <p id="slash-protection-tip" class="tip">仅保护 / 开头的口令：在 / 后插入零宽空格，显示不变，但实际发送文本会变化。严格匹配原口令的红包可能拒收；会移除零宽字符的机器人仍可能识别为命令。</p>
               <label class="rpg-row"><span>斜杠红包最低总额</span><input v-model.number="cfg.slash_min_total" class="inp sm" type="number" min="0" step="any" inputmode="decimal" aria-describedby="slash-min-total-tip"></label>
@@ -194,11 +221,13 @@ function nameOf(id) {
 
       <div v-show="tab === 'history'" class="pane">
         <div class="summary"><div><b>{{ status.active_count || 0 }}</b><span>监听中</span></div><div><b>{{ history.length }}</b><span>中奖记录</span></div><div><b>{{ status.ocr_available ? '可用' : '不可用' }}</b><span>OCR</span></div></div>
-        <div class="toolbar"><span class="muted">仅成功确认中奖后写入记录</span><span class="grow"/><button class="rpg-button" :disabled="historyLoading || clearing" @click="loadHistory">{{ historyLoading ? '刷新中…' : '刷新' }}</button><button class="rpg-button rpg-danger" :disabled="clearing || historyLoading || !history.length" @click="clearConfirm = true">清空记录</button></div>
-        <div v-if="clearConfirm" class="rpg-confirm" role="alert"><span>清空后无法恢复，确定删除所有抢包记录？</span><button class="rpg-button" :disabled="clearing" @click="clearConfirm = false">保留记录</button><button class="rpg-button rpg-danger" :disabled="clearing" @click="clearHistory">{{ clearing ? '清空中…' : '确定清空' }}</button></div>
-        <div class="table-wrap"><table><thead><tr><th>时间</th><th>群组</th><th>发包人</th><th>口令</th><th>方式</th><th>结果</th></tr></thead>
-          <tbody><tr v-for="(item, i) in history" :key="i"><td>{{ timeText(item.ts) }}</td><td>{{ nameOf(item.group_id) }} ({{ item.group_id }})</td><td>{{ item.sender || '—' }}</td><td class="code">{{ item.code || '—' }}</td><td><span class="rpg-badge ok">{{ item.mode || '—' }}</span></td><td class="success">{{ item.ok ? '成功' : '失败' }}</td></tr>
-          <tr v-if="!historyLoading && !history.length"><td colspan="6" class="empty">暂无抢包记录</td></tr><tr v-if="historyLoading"><td colspan="6" class="empty">加载中…</td></tr></tbody></table></div>
+        <div class="toolbar"><span class="muted">仅成功确认中奖后写入记录</span><span class="grow"/><button class="rpg-button" :disabled="historyLoading || clearing" @click="loadHistory">{{ historyLoading ? '刷新中…' : '刷新' }}</button><button class="rpg-button rpg-danger" :disabled="clearing || historyLoading || !history.length" @click="clearHistory">{{ clearing ? '清空中…' : '清空记录' }}</button></div>
+        <DataTable v-model:page="historyPage" :columns="historyColumns" :rows="history" :loading="historyLoading" :error="historyError" caption="抢包记录" empty-title="暂无抢包记录" @retry="loadHistory">
+          <template #cell-group_id="{ row }">{{ nameOf(row.group_id) }} ({{ row.group_id }})</template>
+          <template #cell-code="{ value }"><span class="code">{{ value || '—' }}</span></template>
+          <template #cell-mode="{ value }"><span class="rpg-badge ok">{{ value || '—' }}</span></template>
+          <template #cell-ok="{ value }"><span :class="{ success: value }">{{ value ? '成功' : '失败' }}</span></template>
+        </DataTable>
       </div>
     </template>
   </div>

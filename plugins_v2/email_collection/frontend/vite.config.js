@@ -1,10 +1,11 @@
+import relativeFederationEntry from '../../_frontend/federation-relative.js'
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import federation from '@originjs/vite-plugin-federation'
 
 export default defineConfig({
-  base: '/api/plugins/email_collection/fe/',
-  plugins: [
+  base: './',
+  plugins: [relativeFederationEntry(),
     vue(),
     federation({
       name: 'awbotnest_email_collection',

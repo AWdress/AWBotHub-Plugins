@@ -1,8 +1,13 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import IosSettings from '../../../_frontend/IosSettings.vue'
+import { useHostUi } from '../../../_frontend/hostUi.js'
+import HostField from '../../../_frontend/HostField.vue'
 
 const props = defineProps({pluginId: String, host: {type: Object, required: true}})
+const { LoadingState, ErrorState, EmptyState, DataTable } = useHostUi(props.host)
+const resultPage = ref(1)
+const resultColumns = [{ key: 'account', label: '账号' }, { key: 'state', label: '签到状态' }, { key: 'points', label: '剩余积分' }]
 const CronInput = computed(() => props.host.ui.CronInput)
 const defaults = {
   auto_checkin: true, notify: true, auto_retry: true, accounts: [],
@@ -20,7 +25,7 @@ const loading = ref(true)
 const saving = ref(false)
 const running = ref(false)
 const loadError = ref('')
-let timer
+let timer, alive = true, loadPending = false
 
 function toast(type, message) { props.host.toast?.[type]?.(message) }
 function normalizeAccounts(value) {
@@ -35,13 +40,18 @@ function addAccount() { form.accounts.push({email: '', password: ''}) }
 function removeAccount(index) { form.accounts.splice(index, 1); delete visible[index] }
 
 async function refresh() {
+  if (!alive) return
   try { Object.assign(status, await props.host.callApi('/status')) } catch {}
 }
 async function load() {
+  if (!alive || loadPending) return
+  loadPending = true
+  clearInterval(timer)
   loading.value = true
   loadError.value = ''
   try {
     const saved = await props.host.getConfig()
+    if (!alive) return
     Object.assign(form, defaults, saved || {})
     if (saved?.accounts === '********') {
       const accounts = await props.host.revealSecret('accounts')
@@ -54,8 +64,9 @@ async function load() {
   } finally {
     loading.value = false
   }
-  await refresh()
-  timer = setInterval(refresh, 3000)
+  if (alive) await refresh()
+  if (alive) timer = setInterval(refresh, 3000)
+  loadPending = false
 }
 async function save() {
   if (loadError.value) return toast('error', '账号配置尚未成功读取，请刷新后重试')
@@ -82,7 +93,7 @@ async function runNow() {
 }
 
 onMounted(load)
-onBeforeUnmount(() => clearInterval(timer))
+onBeforeUnmount(() => { alive = false; clearInterval(timer) })
 </script>
 
 <template>
@@ -96,7 +107,7 @@ onBeforeUnmount(() => clearInterval(timer))
       <span class="gpc-state" :class="{busy: status.running}">{{ status.running ? '签到中' : '就绪' }}</span>
     </header>
 
-    <p v-if="loadError" class="gpc-alert" role="alert">{{ loadError }}</p>
+    <ErrorState v-if="loadError" :message="loadError" :busy="loading" @retry="load" />
 
     <section aria-labelledby="switches-title">
       <h3 id="switches-title">功能开关</h3>
@@ -112,8 +123,8 @@ onBeforeUnmount(() => clearInterval(timer))
         <div><h3 id="accounts-title">签到账号</h3><p>一个账号一行，支持独立添加和删除。</p></div>
         <button class="gpc-secondary" type="button" :disabled="loading" @click="addAccount">添加账号</button>
       </div>
-      <div v-if="loading" class="gpc-empty">正在安全读取账号配置…</div>
-      <div v-else-if="!form.accounts.length" class="gpc-empty">尚未添加账号，点击“添加账号”开始配置。</div>
+      <LoadingState v-if="loading" label="正在安全读取账号配置…" />
+      <EmptyState v-else-if="!form.accounts.length" title="尚未添加账号" description="点击“添加账号”开始配置。" />
       <div v-else class="gpc-account-list">
         <article v-for="(account, index) in form.accounts" :key="index" class="gpc-account-row">
           <div class="gpc-row-number">{{ index + 1 }}</div>
@@ -132,9 +143,9 @@ onBeforeUnmount(() => clearInterval(timer))
           <label><span>签到小时</span><input v-model.number="form.checkin_hour" type="number" min="0" max="23"></label>
           <label><span>签到分钟</span><input v-model.number="form.checkin_minute" type="number" min="0" max="59"></label>
         </template>
-        <label v-else class="gpc-wide"><span>Cron 表达式</span><component :is="CronInput" v-model="form.cron_expression" /></label>
-        <label><span>失败重试次数</span><input v-model.number="form.retry_count" type="number" min="0" max="5"></label>
-        <label><span>重试间隔（秒）</span><input v-model.number="form.retry_interval" type="number" min="5" max="300" step="5"></label>
+        <label v-else class="gpc-wide"><span>Cron 表达式</span><component :is="CronInput" :value="form.cron_expression" @update="form.cron_expression = $event" /></label>
+        <HostField :host="host" name="retry_count" :spec="{type:'number',label:'失败重试次数',min:0,max:5}" :value="form.retry_count" @update="form.retry_count=$event"><label><span>失败重试次数</span><input v-model.number="form.retry_count" type="number" min="0" max="5"></label></HostField>
+        <HostField :host="host" name="retry_interval" :spec="{type:'number',label:'重试间隔（秒）',min:5,max:300,step:5}" :value="form.retry_interval" @update="form.retry_interval=$event"><label><span>重试间隔（秒）</span><input v-model.number="form.retry_interval" type="number" min="5" max="300" step="5"></label></HostField>
       </div>
     </section>
 
@@ -150,13 +161,10 @@ onBeforeUnmount(() => clearInterval(timer))
           <p>{{ status.last_result?.time || '' }}</p>
         </div>
       </div>
-      <div class="gpc-result-list">
-        <article v-for="(item, index) in results" :key="index" class="gpc-result-row">
-          <span class="gpc-result-account">{{ item.account }}</span>
-          <span class="gpc-result-state" :class="{failed: !item.ok}">{{ item.already ? '已签到' : (item.ok ? '成功' : '失败') }}</span>
-          <span class="gpc-result-points">{{ item.points ? `剩余积分 ${item.points}` : '积分未读取' }}</span>
-        </article>
-      </div>
+      <DataTable v-model:page="resultPage" :columns="resultColumns" :rows="results" row-key="account" caption="最近签到结果">
+        <template #cell-state="{ row }"><span class="gpc-result-state" :class="{failed: !row.ok}">{{ row.already ? '已签到' : (row.ok ? '成功' : '失败') }}</span></template>
+        <template #cell-points="{ row }">{{ row.points != null && row.points !== '' ? row.points : '积分未读取' }}</template>
+      </DataTable>
     </section>
   </main>
   </IosSettings>

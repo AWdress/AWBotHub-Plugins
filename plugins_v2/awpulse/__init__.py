@@ -5,7 +5,7 @@ from .core import setup as _core_setup, teardown as _core_teardown
 
 __plugin__ = {'name': 'AWPulse 色花堂助手',
  'id': 'awpulse',
- 'version': '2.1.0',
+ 'version': '2.1.1',
  'author': 'AWdress',
  'description': '色花堂论坛自动化：登录/每日签到/智能回复/平台AI回复与帖子过滤/自动发帖/消息统计。基于平台内置浏览器(headless)，定时运行+结果推送，自带 Vue 管理界面。',
  'changelog': 'v2.0.10 修复缺少 HTML 解析器时运行失败\n- 页面解析改用 Python 内置 html.parser，不再依赖 lxml\n\nv2.0.9 iOS 风格配置页\n- 更新分组、控件与交互反馈，兼容平台透明主题与减少动态效果\n- 保留已有配置、默认值与业务接口\n\nv2.0.8 适配最新平台插件规范\n- 定时配置接入统一 Cron 编辑器并改用 schedule_cron 正式接口\n- 补齐直接使用的 Playwright 与 lxml 依赖声明，不再依赖环境偶然安装\n\nv2.0.7 适配平台 CloakBrowser 统一治理\n- 浏览器代理、License Key 和内核选择改由平台统一管理\n- 浏览器指纹通过 GeoIP 跟随实际网络出口\n- 启动中途失败或部分资源关闭异常时仍确保释放浏览器会话\n\n'
@@ -122,3 +122,5 @@ async def teardown(ctx):
     await _core_teardown(ctx)
 
 __plugin__["name"] = 'AWPulse 色花堂助手'
+
+__plugin__["changelog"] = 'v2.1.1 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]

@@ -37,7 +37,7 @@ from .lock_repair import LockRepair, locked_fields, whole_locked
 __plugin__ = {
     "name": "Emby 工具箱",
     "id": "emby_toolbox",
-    "version": "2.1.8",
+    "version": '2.2.0',
     "author": "AWdress",
     "description": "集成 Emby 剧集校验、Genre 清理/映射、季名刮削、国家语言 Tag、别名写入、STRM 刷新、元数据缺失检查等维护功能。支持定时执行与完整日志。",
     "icon": "https://cdn.simpleicons.org/emby",
@@ -114,8 +114,10 @@ __plugin__["changelog"] = (
     "- 仅提交官方支持的 Genres 字段，由 Emby 自动重建 Genre 关联\n"
     "- 补充常见 Genre 中文映射，并为季名、Tag、别名写入增加生效校验\n"
     "- 删除单集 Genre 改为递归分页查询，避免逐季逐集串行耗时\n\n"
-    + __plugin__.get("changelog", "")
+    + __plugin__["changelog"]
 )
+
+__plugin__["changelog"] = 'v2.2.0 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
 
 # Emby 的 Genre 通常来自 TMDB，返回值以英文为主。原项目提供了显式
 # Genre 映射，这里保留自定义 JSON 的覆盖能力，并内置常用英文 Genre，

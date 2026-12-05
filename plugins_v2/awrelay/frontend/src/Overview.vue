@@ -1,7 +1,9 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import IosSettings from '../../../_frontend/IosSettings.vue'
+import { useHostUi } from '../../../_frontend/hostUi.js'
 const props = defineProps({ pluginId: { type: String, required: true }, host: { type: Object, required: true } })
+const { LoadingState, ErrorState, EmptyState, confirm } = useHostUi(props.host)
 const status = ref(null), topics = ref([]), loading = ref(false), error = ref(''), busy = ref(null), search = ref(''), page = ref(1)
 const active = computed(() => props.host.route?.path === '/topics' ? 'topics' : 'status')
 const matches = computed(() => topics.value.filter(row => !search.value || String(row.name || '').toLowerCase().includes(search.value.toLowerCase()) || String(row.user_id).includes(search.value)))
@@ -24,7 +26,7 @@ async function load() {
 async function toggleBan(row) {
   if (busy.value !== null) return
   const banned = row.status !== '已封禁'
-  if (!confirm((banned ? '封禁' : '解除封禁') + '访客「' + (row.name || row.user_id) + '」？')) return
+  if (!await confirm({ title: (banned ? '封禁' : '解除封禁') + '访客？', message: '访客「' + (row.name || row.user_id) + '」', confirmText: banned ? '封禁' : '解除封禁', danger: banned })) return
   busy.value = row.user_id
   try {
     const result = await props.host.callApi('/ban', { method: 'POST', body: { user_id: row.user_id, banned } })
@@ -44,8 +46,8 @@ onMounted(load)
       <!-- THESIS: actionable visitor management, not settings. OWN-WORLD: inherited iOS host light/dark/transparent surfaces. STORY: inspect relay state and manage visitors explicitly. FIRST VIEWPORT: title, task navigation and real status or paginated visitor list. FORM: narrow Operate extension. FINISH: root batched visual review; no raster assets. -->
       <header><div><h1>AWRelay 访客管理</h1><p>查看中继状态，在访客列表中封禁或解除封禁。聊天回复仍在 Telegram 话题中进行。</p></div><button type="button" :disabled="loading || busy !== null" @click="load">{{ loading ? '刷新中…' : '刷新' }}</button></header>
       <nav aria-label="AWRelay 功能"><button type="button" :class="{ active: active === 'status' }" :aria-current="active === 'status' ? 'page' : undefined" @click="navigate('/')">运行状态</button><button type="button" :class="{ active: active === 'topics' }" :aria-current="active === 'topics' ? 'page' : undefined" @click="navigate('/topics')">访客话题</button></nav>
-      <p v-if="error" class="error" role="alert">{{ error }}</p>
-      <p v-if="loading && !status" role="status">正在读取访客状态…</p>
+      <ErrorState v-if="error" title="访客状态读取失败" :message="error" :busy="loading" @retry="load" />
+      <LoadingState v-if="loading && !status" label="正在读取访客状态…" />
       <dl v-else-if="active === 'status' && status" class="overview">
         <div><dt>消息中继</dt><dd>{{ status.bot_status || '未知' }}</dd></div>
         <div><dt>目标群组</dt><dd>{{ status.group_title || '尚未设置' }}</dd></div>
@@ -56,7 +58,7 @@ onMounted(load)
         <label class="search"><span>查找访客</span><input v-model="search" type="search" placeholder="输入昵称或用户 ID" @input="page = 1"></label>
         <p class="count">{{ matches.length }} 个访客<span v-if="loading"> · 刷新中…</span></p>
         <ul class="visitors"><li v-for="row in visible" :key="row.user_id"><div><strong>{{ row.name || '未命名访客' }}</strong><p>用户 {{ row.user_id }} · 话题 {{ row.topic_id || '—' }}</p><p>最近活跃 {{ row.last_active || '尚无记录' }}</p></div><div class="visitor-action"><span>{{ row.status }}</span><button type="button" :class="{ danger: row.status !== '已封禁' }" :disabled="busy !== null || loading" @click="toggleBan(row)">{{ busy === row.user_id ? '处理中…' : row.status === '已封禁' ? '解除封禁' : '封禁' }}</button></div></li></ul>
-        <p v-if="!visible.length && !loading" class="empty">{{ search ? '没有匹配的访客，请换个关键词。' : '暂无访客话题。有人向机器人私聊后，记录会出现在这里。' }}</p>
+        <EmptyState v-if="!visible.length && !loading" :title="search ? '没有匹配的访客' : '暂无访客话题'" :description="search ? '请换个关键词。' : '有人向机器人私聊后，记录会出现在这里。'" />
         <footer v-if="pages > 1"><button type="button" :disabled="currentPage <= 1" @click="page = currentPage - 1">上一页</button><span>{{ currentPage }} / {{ pages }}</span><button type="button" :disabled="currentPage >= pages" @click="page = currentPage + 1">下一页</button></footer>
       </section>
     </section>

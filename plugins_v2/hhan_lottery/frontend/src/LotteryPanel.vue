@@ -1,7 +1,10 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { useHostUi } from '../../../_frontend/hostUi.js'
 
 const props = defineProps({ pluginId: String, host: { type: Object, required: true } })
+const { LoadingState, ErrorState, EmptyState } = useHostUi(props.host)
+const loading = ref(true), loadError = ref('')
 const cfg = reactive({ enabled: true, notify_result: true, notify_cookie_error: true, lottery_mode: 'fixed', lottery_count: 10, interval_seconds: 7, reserve_beans: 0, sync_every_draws: 20, auto_clean_lottery_mail: false, prize_notify_enabled: true, prize_notify_vip: true, prize_notify_invite: true, prize_notify_big_beans: true, prize_notify_keywords: '', prize_notify_cooldown: 300, stop_on_prize: false, stop_on_vip: true, stop_on_invite: true, stop_on_big_beans: true, big_bean_threshold: 500000, stop_prize_keywords: '', scheduled_stop_enabled: false, scheduled_stop_at: '' })
 const status = ref({ running: false, completed: 0, target: 0, detail: '', last_prize: '', last_result: '', current_stats: {}, cumulative_stats: {} })
 const busy = ref('')
@@ -60,9 +63,16 @@ async function action(name, path, method = 'POST') {
   finally { busy.value = '' }
 }
 
+async function load() {
+  loading.value = true; loadError.value = ''
+  try {
+    Object.assign(cfg, await props.host.getConfig())
+    await refresh()
+  } catch (error) { loadError.value = error.message || String(error) }
+  finally { loading.value = false }
+}
 onMounted(async () => {
-  Object.assign(cfg, await props.host.getConfig())
-  await refresh()
+  await load()
   timer = setInterval(refresh, 1500)
 })
 onBeforeUnmount(() => clearInterval(timer))
@@ -70,12 +80,15 @@ onBeforeUnmount(() => clearInterval(timer))
 
 <template>
   <section class="hh-lottery">
+    <LoadingState v-if="loading" label="正在读取转盘配置…" />
+    <ErrorState v-else-if="loadError" title="转盘配置读取失败" :message="loadError" @retry="load" />
+    <template v-else>
     <header>
       <div><p class="hh-lottery-eyebrow">HHANCLUB</p><h2>幸运转盘</h2><p class="hh-lottery-sub">可指定任意正整数次数，或按当前余额自动抽完。</p></div>
       <span class="hh-lottery-state" :class="{ live: status.running }"><i />{{ stateText }}</span>
     </header>
 
-    <p v-if="apiError" class="hh-lottery-api-error">无法读取转盘状态：{{ apiError }}。请检查插件后端启动日志或重新加载插件。</p>
+    <ErrorState v-if="apiError" title="转盘状态读取失败" :message="apiError" @retry="refresh" />
 
     <div class="hh-lottery-progress-card">
       <div class="hh-lottery-progress-top"><strong>{{ status.completed }} <small>/ {{ status.target || (cfg.lottery_mode === 'balance' ? '待计算' : cfg.lottery_count) }} 次</small></strong><span>{{ progress }}%</span></div>
@@ -86,13 +99,13 @@ onBeforeUnmount(() => clearInterval(timer))
           <div class="hh-lottery-stats-head"><h3>当前任务</h3><span>{{ formatNumber(currentStats.count) }} 次 · 消耗 {{ formatNumber(currentStats.cost) }}</span></div>
           <div class="hh-lottery-balance-line"><span>憨豆奖品 {{ formatNumber(currentStats.beans) }}</span><b class="hh-lottery-profit" :class="profitTone(currentStats.profit)">净盈亏 {{ formatSigned(currentStats.profit) }}</b></div>
           <ul v-if="prizeRows(currentStats).length"><li v-for="([name, count]) in prizeRows(currentStats)" :key="name"><span>{{ name }}</span><b>× {{ formatNumber(count) }}</b></li></ul>
-          <p v-else class="hh-lottery-empty-stat">本轮奖品将在这里实时累积。</p>
+          <EmptyState v-else title="本轮暂无奖品" description="本轮奖品将在这里实时累积。" />
         </section>
         <section>
           <div class="hh-lottery-stats-head"><h3>累计奖品</h3><span>{{ formatNumber(cumulativeStats.count) }} 次 · 消耗 {{ formatNumber(cumulativeStats.cost) }}</span></div>
           <div class="hh-lottery-balance-line"><span>憨豆奖品 {{ formatNumber(cumulativeStats.beans) }}</span><b class="hh-lottery-profit" :class="profitTone(cumulativeStats.profit)">净盈亏 {{ formatSigned(cumulativeStats.profit) }}</b></div>
           <ul v-if="prizeRows(cumulativeStats).length"><li v-for="([name, count]) in prizeRows(cumulativeStats)" :key="name"><span>{{ name }}</span><b>× {{ formatNumber(count) }}</b></li></ul>
-          <p v-else class="hh-lottery-empty-stat">完成第一次抽奖后显示累计记录。</p>
+          <EmptyState v-else title="暂无累计记录" description="完成第一次抽奖后显示累计记录。" />
         </section>
       </div>
     </div>
@@ -164,6 +177,7 @@ onBeforeUnmount(() => clearInterval(timer))
       <button class="hh-lottery-secondary" :disabled="busy" @click="action('cookie', '/lottery/cookie/check', 'GET')">检查 Cookie 与余额</button>
       <button class="hh-lottery-secondary" :disabled="busy || status.running" @click="action('mail', '/lottery/mail/clean')">清理转盘通知</button>
     </footer>
+    </template>
   </section>
 </template>
 

@@ -1,8 +1,11 @@
 <script setup>
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import IosSettings from '../../../_frontend/IosSettings.vue'
+import { useHostUi } from '../../../_frontend/hostUi.js'
+import HostField from '../../../_frontend/HostField.vue'
 
 const props = defineProps({pluginId: String, host: {type: Object, required: true}})
+const { LoadingState, ErrorState, EmptyState } = useHostUi(props.host)
 const providers = [
   {value: 'qq', label: 'QQ 邮箱', hint: '使用 IMAP 授权码'},
   {value: '163', label: '163 邮箱', hint: '使用客户端授权密码'},
@@ -35,7 +38,7 @@ const running = ref(false)
 const loadError = ref('')
 const lastResult = ref('')
 const savedSnapshot = ref('')
-let timer
+let timer, alive = true, loadPending = false
 
 function toast(type, message) { props.host.toast?.[type]?.(message) }
 function normalizeMailboxes(value) {
@@ -74,13 +77,18 @@ function validate() {
   return true
 }
 async function refreshStatus() {
+  if (!alive) return
   try { running.value = Boolean((await props.host.callApi('/status'))?.running) } catch {}
 }
 async function load() {
+  if (!alive || loadPending) return
+  loadPending = true
+  clearInterval(timer)
   loading.value = true
   loadError.value = ''
   try {
     const saved = await props.host.getConfig()
+    if (!alive) return
     Object.assign(form, defaults, saved || {})
     if (saved?.imap_proxy_url === '********') {
       form.imap_proxy_url = await props.host.revealSecret('imap_proxy_url')
@@ -96,8 +104,9 @@ async function load() {
   } finally {
     loading.value = false
   }
-  await refreshStatus()
-  timer = setInterval(refreshStatus, 3000)
+  if (alive) await refreshStatus()
+  if (alive) timer = setInterval(refreshStatus, 3000)
+  loadPending = false
 }
 async function save(showToast = true) {
   if (loadError.value) {
@@ -142,7 +151,7 @@ async function checkNow() {
 }
 
 onMounted(load)
-onBeforeUnmount(() => clearInterval(timer))
+onBeforeUnmount(() => { alive = false; clearInterval(timer) })
 </script>
 
 <template>
@@ -156,15 +165,15 @@ onBeforeUnmount(() => clearInterval(timer))
       <span class="ecl-state" :class="{busy: running || checking}">{{ running || checking ? '检查中' : '就绪' }}</span>
     </header>
 
-    <p v-if="loadError" class="ecl-alert" role="alert">{{ loadError }}</p>
+    <ErrorState v-if="loadError" :message="loadError" :busy="loading" @retry="load" />
 
     <section aria-labelledby="mailboxes-title">
       <div class="ecl-section-head">
         <div><h3 id="mailboxes-title">邮箱账号</h3><p>每个邮箱单独选择服务商，授权码默认隐藏。</p></div>
         <button class="ecl-secondary" type="button" :disabled="loading" @click="addMailbox">添加邮箱</button>
       </div>
-      <div v-if="loading" class="ecl-empty">正在安全读取邮箱配置…</div>
-      <div v-else-if="!form.mailboxes.length" class="ecl-empty">尚未添加邮箱，点击“添加邮箱”开始配置。</div>
+      <LoadingState v-if="loading" label="正在安全读取邮箱配置…" />
+      <EmptyState v-else-if="!form.mailboxes.length" title="尚未添加邮箱" description="点击“添加邮箱”开始配置。" />
       <div v-else class="ecl-mailbox-list">
         <article v-for="(mailbox, index) in form.mailboxes" :key="index" class="ecl-mailbox-row">
           <div class="ecl-row-number">{{ index + 1 }}</div>
@@ -189,9 +198,9 @@ onBeforeUnmount(() => clearInterval(timer))
         </label>
       </div>
       <div class="ecl-form-grid ecl-monitor-grid">
-        <label class="ecl-wide"><span>关键词（用 | 分隔）</span><input v-model.trim="form.keywords" type="text" placeholder="验证码|重要通知|账单|订单"></label>
-        <label><span>轮询间隔（秒）</span><input v-model.number="form.poll_seconds" type="number" min="10" max="300"></label>
-        <label><span>立即检查回查数量</span><input v-model.number="form.manual_check_limit" type="number" min="1" max="500"></label>
+        <div class="ecl-wide"><HostField :host="host" name="keywords" :spec="{type:'string',label:'关键词（用 | 分隔）',placeholder:'验证码|重要通知|账单|订单'}" :value="form.keywords" @update="form.keywords=String($event).trim()"><label class="ecl-wide"><span>关键词（用 | 分隔）</span><input v-model.trim="form.keywords" type="text" placeholder="验证码|重要通知|账单|订单"></label></HostField></div>
+        <HostField :host="host" name="poll_seconds" :spec="{type:'number',label:'轮询间隔（秒）',min:10,max:300}" :value="form.poll_seconds" @update="form.poll_seconds=$event"><label><span>轮询间隔（秒）</span><input v-model.number="form.poll_seconds" type="number" min="10" max="300"></label></HostField>
+        <HostField :host="host" name="manual_check_limit" :spec="{type:'number',label:'立即检查回查数量',min:1,max:500}" :value="form.manual_check_limit" @update="form.manual_check_limit=$event"><label><span>立即检查回查数量</span><input v-model.number="form.manual_check_limit" type="number" min="1" max="500"></label></HostField>
         <label class="ecl-wide"><span>IMAP 代理地址（可选）</span><div class="ecl-secret"><input v-model.trim="form.imap_proxy_url" :type="proxyVisible ? 'text' : 'password'" autocomplete="off" placeholder="容器无法直连 993 时填写，如 socks5://host:port"><button type="button" :aria-label="proxyVisible ? '隐藏代理地址' : '显示代理地址'" @click="proxyVisible = !proxyVisible"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div><small>留空时固定使用 IPv4 直连并自动重试；支持 HTTP、SOCKS4 和 SOCKS5 代理。</small></label>
       </div>
     </section>

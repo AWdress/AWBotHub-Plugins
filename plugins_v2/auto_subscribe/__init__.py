@@ -5,7 +5,7 @@ from .core import setup as _core_setup, teardown as _core_teardown
 
 __plugin__ = {'name': 'NextFind 助手',
  'id': 'auto_subscribe',
- 'version': '2.4.4',
+ 'version': '2.4.5',
  'requirements': ['httpx>=0.27', 'beautifulsoup4>=4.12', 'python-multipart>=0.0.20'],
  'author': 'AWdress',
  'description': 'NextFind 资源订阅与本地媒体库联动，支持榜单订阅、缺集补全、缺集自动订阅、资源查询和管理。',
@@ -218,3 +218,5 @@ __plugin__["changelog"] = (
     + __plugin__["changelog"]
 )
 __plugin__['changelog'] = 'v2.4.4 平台业务入口与统计\n- 新增独立订阅工作台和只读统计卡片\n- 使用实例内路由，修正分身 MoviePilot 地址与旧配置迁移\n\n' + __plugin__.get('changelog', '')
+
+__plugin__["changelog"] = 'v2.4.5 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]

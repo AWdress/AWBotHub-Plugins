@@ -4,12 +4,17 @@
 // STORY: Inspect the latest tasks, read failures, then explicitly maintain them.
 // FIRST VIEWPORT: Task heading, refresh action, navigation and a readable ledger.
 // FORM: Narrow task-workspace extension; no new visual identity or auto-print.
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import IosSettings from '../../../_frontend/IosSettings.vue'
+import { useHostUi } from '../../../_frontend/hostUi.js'
 import ToolResult from './ToolResult.vue'
 const props = defineProps({ pluginId: { type: String, required: true }, host: { type: Object, required: true } })
+const { LoadingState, ErrorState, EmptyState, DataTable, confirm } = useHostUi(props.host)
 const status = ref(null), loading = ref(false), error = ref(''), acting = ref(''), result = ref(null)
 const filter = ref('all')
+const page = ref(1)
+watch(filter, () => { page.value = 1 })
+const columns = [{ key: 'filename', label: '文件' }, { key: 'settings', label: '打印设置' }, { key: 'status', label: '状态与原因' }, { key: 'created', label: '收件时间' }]
 let alive = true
 onBeforeUnmount(() => { alive = false })
 const view = computed(() => props.host.route?.path === '/tools' ? 'tools' : 'jobs')
@@ -29,7 +34,8 @@ async function refresh() {
   finally { if (alive) loading.value = false }
 }
 async function tool(action, title, warning = '') {
-  if (acting.value || (warning && !confirm(warning))) return
+  if (acting.value || (warning && !await confirm({ title, message: warning, confirmText: '确认操作', danger: true }))) return
+  if (acting.value || !alive) return
   acting.value = action; result.value = null
   try {
     const data = await props.host.callApi('/tools', { method: 'POST', body: { action, ...(warning ? { confirmed: true } : {}) } })
@@ -50,13 +56,18 @@ onMounted(refresh)
   <IosSettings><section class="print-workspace">
     <header class="heading"><div><h1>打印任务</h1><p>查看最近文件与处理结果；已提交打印队列不代表实际出纸。</p></div><button type="button" :disabled="loading || !!acting" @click="refresh">{{ loading ? '正在读取…' : '刷新状态' }}</button></header>
     <nav class="navigation" aria-label="打印工作台"><button type="button" :aria-pressed="view === 'jobs'" @click="navigate('/')">任务列表</button><button type="button" :aria-pressed="view === 'tools'" @click="navigate('/tools')">检查与维护</button></nav>
-    <p v-if="error" class="notice error" role="alert">{{ error }} <button type="button" :disabled="loading" @click="refresh">重新读取</button></p>
-    <p v-if="loading && !status" role="status" class="notice">正在读取打印队列…</p>
+    <ErrorState v-if="error" title="打印状态读取失败" :message="error" :busy="loading" retry-label="重新读取" @retry="refresh" />
+    <LoadingState v-if="loading && !status" label="正在读取打印队列…" />
     <template v-if="view === 'jobs'">
       <div class="toolbar"><label>显示任务 <select v-model="filter"><option value="all">全部</option><option value="active">未结束</option><option value="attention">失败 / 待核查</option></select></label><span>最近最多 20 项 · 按需刷新</span></div>
       <p v-if="status?.faulted" class="notice error">队列存储异常，请先查看平台日志核对；不要反复提交打印。</p>
-      <div v-if="jobs.length" class="ledger" role="region" aria-label="最近打印任务" tabindex="0"><table><thead><tr><th>文件</th><th>打印设置</th><th>状态与原因</th><th>收件时间</th></tr></thead><tbody><tr v-for="job in jobs" :key="job.id"><td><strong>{{ job.filename || '未命名文件' }}</strong><small>文件{{ job.number || '—' }} · {{ job.pages || '—' }} 页</small></td><td>{{ job.copies }} 份<small>{{ sides[job.sides] || '跟随默认' }} · {{ colors[job.color_mode] || '跟随打印机' }}</small></td><td><b :class="{ error: ['failed', 'unknown'].includes(job.status) }">{{ labels[job.status] || '状态待核对' }}</b><p v-if="job.message" class="reason">{{ job.message }}</p></td><td><time>{{ time(job.created) }}</time></td></tr></tbody></table></div>
-      <div v-else-if="status" class="empty"><h2>{{ filter === 'all' ? '还没有打印任务' : '没有符合筛选的任务' }}</h2><p>通过聊天发送图片或文件后，在这里查看处理结果。单文件网页仍可直接确认打印。</p></div>
+      <DataTable v-if="jobs.length" v-model:page="page" :columns="columns" :rows="jobs" row-key="id" caption="最近打印任务" :loading="loading">
+        <template #cell-filename="{ row: job }"><strong>{{ job.filename || '未命名文件' }}</strong><small>文件{{ job.number || '—' }} · {{ job.pages || '—' }} 页</small></template>
+        <template #cell-settings="{ row: job }">{{ job.copies }} 份<small>{{ sides[job.sides] || '跟随默认' }} · {{ colors[job.color_mode] || '跟随打印机' }}</small></template>
+        <template #cell-status="{ row: job }"><b :class="{ error: ['failed', 'unknown'].includes(job.status) }">{{ labels[job.status] || '状态待核对' }}</b><p v-if="job.message" class="reason">{{ job.message }}</p></template>
+        <template #cell-created="{ row: job }"><time>{{ time(job.created) }}</time></template>
+      </DataTable>
+      <EmptyState v-else-if="status" :title="filter === 'all' ? '还没有打印任务' : '没有符合筛选的任务'" description="通过聊天发送图片或文件后，在这里查看处理结果。单文件网页仍可直接确认打印。" />
       <p class="note">确认或取消文件请使用原聊天按钮或原上传网页；结果待核查的任务不会自动重打。</p>
     </template>
     <section v-else class="tools"><h2>检查与维护</h2><p class="note">使用已保存的连接设置。修改打印机和家人权限，请到插件管理中的“配置”。</p><div class="tool-row"><div><h3>检查打印机连接</h3><p>读取设备能力，不发送打印任务。</p></div><button :disabled="!!acting" @click="tool('test_ipp', '检查打印机')">{{ acting === 'test_ipp' ? '正在检查…' : '检查连接' }}</button></div><div class="tool-row"><div><h3>清理已结束文件</h3><p>仅清理已结束任务保存的文件，不影响待打印文件。</p></div><button :disabled="!!acting" @click="tool('cleanup_files', '清理文件', '确认清理已结束任务的文件？不会重新打印，也不删除待处理任务文件。')">清理文件</button></div><div class="tool-row"><div><h3>归档待核查任务</h3><p>请先到打印机核对实际结果；归档不会重新打印或取消设备任务。</p></div><button :disabled="!!acting" @click="tool('archive_unknown', '归档待核查任务', '确认已核对所有待核查任务的实际结果？本操作只归档，不重打、不取消设备任务。')">核对后归档</button></div></section>

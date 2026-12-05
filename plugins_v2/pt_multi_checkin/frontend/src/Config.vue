@@ -1,8 +1,11 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import IosSettings from '../../../_frontend/IosSettings.vue'
+import { useHostUi } from '../../../_frontend/hostUi.js'
+import HostField from '../../../_frontend/HostField.vue'
 
 const props = defineProps({ pluginId: { type: String, required: true }, host: { type: Object, required: true } })
+const { LoadingState, ErrorState, EmptyState, confirm } = useHostUi(props.host)
 const config = reactive({ auto_checkin: true, notify_result: true, headless: true, checkin_hour: 8, checkin_minute: 10, u2_checkin_hour: 9, u2_checkin_minute: 0, retry_count: 2, retry_interval: 20, failed_retry_count: 3, tjupt_ai_assist: true, tjupt_confirm_timeout: 300, selected_sites: [], custom_sites: [], piggo_username: '', piggo_password: '' })
 const sites = ref([]), history = ref([]), logs = ref([]), cookieState = reactive({})
 const status = reactive({ running: false, current: '', phase: '', message: '', completed: 0, total: 0, finished_at: '' })
@@ -109,8 +112,8 @@ function removeCustomSite(index) {
   if (old) config.selected_sites = config.selected_sites.filter(key => key !== old.key)
   config.custom_sites.splice(index, 1)
 }
-async function clearHistory() { const result = await props.host.callApi('/history/clear', { method: 'POST' }); if (result.ok) { history.value = []; props.host.toast.success(result.message) } }
-async function clearLogs() { const result = await props.host.callApi('/logs/clear', { method: 'POST' }); if (result.ok) { props.host.toast.success(result.message); await refresh() } }
+async function clearHistory() { if (!await confirm({ title: '清空签到记录？', message: '仅删除运行记录，不会更改站点设置。', confirmText: '清空记录', danger: true })) return; const result = await props.host.callApi('/history/clear', { method: 'POST' }); if (result.ok) { history.value = []; props.host.toast.success(result.message) } }
+async function clearLogs() { if (!await confirm({ title: '清空运行日志？', message: '清空后无法恢复。', confirmText: '清空日志', danger: true })) return; const result = await props.host.callApi('/logs/clear', { method: 'POST' }); if (result.ok) { props.host.toast.success(result.message); await refresh() } }
 onMounted(load); onBeforeUnmount(() => timer && clearInterval(timer))
 </script>
 
@@ -131,7 +134,7 @@ onMounted(load); onBeforeUnmount(() => timer && clearInterval(timer))
       <div class="pt-ios-schedule-fields">
         <label><span>其他站点执行</span><span class="pt-ios-time-field"><input v-model.number="config.checkin_hour" aria-label="其他站点执行小时" type="number" min="0" max="23"><b>:</b><input v-model.number="config.checkin_minute" aria-label="其他站点执行分钟" type="number" min="0" max="59"></span></label>
         <label><span>U2 执行（≥09:00）</span><span class="pt-ios-time-field"><input v-model.number="config.u2_checkin_hour" aria-label="U2 执行小时" type="number" min="9" max="23"><b>:</b><input v-model.number="config.u2_checkin_minute" aria-label="U2 执行分钟" type="number" min="0" max="59"></span></label>
-        <label><span>单站即时重试</span><input v-model.number="config.retry_count" type="number" min="0" max="5"></label>
+        <HostField :host="host" name="retry_count" :spec="{ type: 'number', label: '单站即时重试', min: 0, max: 5, step: 1 }" :value="config.retry_count" @update="config.retry_count = $event"><label><span>单站即时重试</span><input v-model.number="config.retry_count" type="number" min="0" max="5"></label></HostField>
         <label><span>即时重试间隔</span><span class="pt-ios-unit-field"><input v-model.number="config.retry_interval" type="number" min="5" max="300"><i>秒</i></span></label>
         <label><span>失败后补签次数</span><input ref="failedRetryInput" v-model.number="config.failed_retry_count" type="number" min="0" max="10" step="1" :aria-describedby="failedRetryError ? 'failed-retry-help failed-retry-error' : 'failed-retry-help'" :aria-invalid="!!failedRetryError" @input="failedRetryError = ''"></label>
         <p id="failed-retry-help" class="pt-ios-retry-note">首次签到失败后，每隔 30 分钟只补签仍失败的站点；默认最多 3 次，0 为关闭。成功后不再补签。</p>
@@ -175,7 +178,7 @@ onMounted(load); onBeforeUnmount(() => timer && clearInterval(timer))
             <button type="button" class="pt-ios-link-button pt-ios-danger" @click="removeCustomSite(index)">删除</button>
           </div>
         </div>
-        <div v-else class="pt-ios-custom-empty">尚未添加通用站点</div>
+        <EmptyState v-else title="尚未添加通用站点" />
       </div>
       <footer class="pt-ios-save-bar"><p><span class="pt-ios-shield" aria-hidden="true"></span>Cookie 只从平台读取，不会保存在插件配置中。</p><button type="button" class="pt-ios-button pt-ios-primary" :disabled="saving" @click="save">{{ saving ? '正在保存…' : '保存并应用' }}</button></footer>
     </section>
@@ -183,17 +186,17 @@ onMounted(load); onBeforeUnmount(() => timer && clearInterval(timer))
     <section class="pt-ios-history-panel">
       <div class="pt-ios-section-head"><div><h3>最近运行</h3><p>保留最近 30 次签到结果。</p></div><button type="button" class="pt-ios-link-button pt-ios-danger" :disabled="!history.length" @click="clearHistory">清空记录</button></div>
       <div class="pt-ios-history" v-if="history.length"><details v-for="item in history" :key="item.time"><summary><span :class="['pt-ios-result-mark', item.ok ? 'success' : 'failed']"></span><b>{{ item.summary }}</b><time>{{ item.time }}</time><span class="pt-ios-chevron"></span></summary><ul><li v-for="site in item.sites" :key="site.key || site.site"><span>{{ site.site }}</span><em :class="site.ok ? 'pt-ios-success-text' : 'pt-ios-failed-text'">{{ site.message }}</em></li></ul></details></div>
-      <div v-else class="pt-ios-empty"><span class="pt-ios-empty-mark"></span><b>等待第一次签到</b><p>运行完成后，站点结果会显示在这里。</p></div>
+      <EmptyState v-else title="等待第一次签到" description="运行完成后，站点结果会显示在这里。" />
     </section>
 
     <section class="pt-ios-history-panel pt-ios-log-panel">
       <div class="pt-ios-section-head"><div><h3>运行日志</h3><p>实时显示本次签到过程，最多保留 200 条。</p></div><button type="button" class="pt-ios-link-button pt-ios-danger" :disabled="!logs.length" @click="clearLogs">清空日志</button></div>
       <div class="pt-ios-runtime-logs" v-if="logs.length"><div v-for="(item, index) in logs" :key="`${item.time}-${index}`" :class="['pt-ios-log-row', item.level]"><time>{{ item.time }}</time><b>{{ item.site || '系统' }}</b><span>{{ item.message }}</span></div></div>
-      <div v-else class="pt-ios-empty"><b>暂无运行日志</b><p>启动签到后，执行过程会实时显示在这里。</p></div>
+      <EmptyState v-else title="暂无运行日志" description="启动签到后，执行过程会实时显示在这里。" />
     </section>
   </main>
-  <div v-else-if="loading" class="pt-ios-loading">正在读取签到配置…</div>
-  <div v-else class="pt-ios-load-error"><b>签到配置读取失败</b><p>{{ loadingError }}</p><button type="button" class="pt-ios-button pt-ios-primary" @click="load">重新加载</button></div>
+  <LoadingState v-else-if="loading" label="正在读取签到配置…" />
+  <ErrorState v-else title="签到配置读取失败" :message="loadingError" @retry="load" />
   </IosSettings>
 </template>
 

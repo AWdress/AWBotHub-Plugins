@@ -4,8 +4,11 @@ import schema from './schema.json'
 import { apiError, configPayload, configValues, isVisible, validateConfig } from './config.js'
 import ToolResult from './ToolResult.vue'
 import IosSettings from '../../../_frontend/IosSettings.vue'
+import { useHostUi } from '../../../_frontend/hostUi.js'
+import HostField from '../../../_frontend/HostField.vue'
 
 const props = defineProps({ host: { type: Object, required: true } })
+const { LoadingState, ErrorState, confirm } = useHostUi(props.host)
 const values = ref({})
 const baseline = ref({})
 const loaded = ref(false)
@@ -22,10 +25,11 @@ const saveNotice = ref('')
 const saveFailed = ref(false)
 const result = ref(null)
 const confirmation = ref('')
+const confirming = ref(false)
 let mounted = true
 onBeforeUnmount(() => { mounted = false })
 
-const busy = computed(() => loading.value || saving.value || !!acting.value || !!revealing.value)
+const busy = computed(() => loading.value || saving.value || !!acting.value || !!revealing.value || confirming.value)
 const dirty = computed(() => loaded.value && JSON.stringify(configPayload(schema, values.value)) !== JSON.stringify(baseline.value))
 const tabs = [
   { id: 'print', label: '打印设置', title: '连接打印机', note: '先设置连接，再保存并检查。打印机地址不是管理网页地址。' },
@@ -242,10 +246,18 @@ function readyForAction(spec) {
   return true
 }
 
-function requestAction(key, spec) {
+async function requestAction(key, spec) {
   if (!readyForAction(spec)) return
-  if (spec.danger) confirmation.value = key
-  else runAction(key, spec)
+  if (spec.danger) {
+    confirmation.value = key
+    confirming.value = true
+    let accepted = false
+    try {
+      accepted = await confirm({ title: `确认执行“${spec.label}”？`, message: spec.help || actionHint(key, spec), confirmText: '确认执行', danger: true })
+    } finally { confirming.value = false }
+    if (!accepted || !mounted || confirmation.value !== key) { confirmation.value = ''; return }
+  }
+  await runAction(key, spec)
 }
 
 async function runAction(key, spec) {
@@ -338,11 +350,8 @@ onMounted(load)
 <template>
   <IosSettings>
   <div class="print-config">
-    <p v-if="loading" class="state" role="status">正在读取配置…</p>
-    <div v-else-if="loadError" class="state error" role="alert">
-      <p>{{ loadError }}</p>
-      <button type="button" class="button" @click="load">重新读取配置</button>
-    </div>
+    <LoadingState v-if="loading" label="正在读取远程打印配置…" />
+    <ErrorState v-else-if="loadError" title="配置未读取成功" :message="loadError" retry-label="重新读取配置" @retry="load" />
     <form v-else-if="loaded" ref="formElement" @submit.prevent="save">
       <div class="tabs" :style="{ '--rp-tab-index': tabs.findIndex(item => item.id === activeTab) }" role="tablist" aria-label="远程打印设置分类">
         <button v-for="(tab, index) in tabs" :id="`rp-tab-${tab.id}`" :key="tab.id"
@@ -394,14 +403,6 @@ onMounted(load)
                     @click="requestAction(key, spec)">{{ acting === key ? '正在执行…' : spec.label || key }}</button>
                   <p class="help">{{ actionHint(key, spec) }}</p>
                 </div>
-                <div v-if="confirmation === key" class="confirm" role="alert">
-                  <strong>确认执行“{{ spec.label }}”？</strong>
-                  <p>{{ spec.help }}</p>
-                  <div class="button-row">
-                    <button type="button" class="button danger" :disabled="busy" @click="runAction(key, spec)">确认执行</button>
-                    <button type="button" class="button" @click="confirmation = ''">取消</button>
-                  </div>
-                </div>
               </template>
               <template v-else-if="spec.type === 'boolean'">
                 <label class="switch-row" :for="`rp-${key}`">
@@ -411,7 +412,7 @@ onMounted(load)
                 </label>
               </template>
               <template v-else>
-                <label :for="`rp-${key}`">{{ fieldLabel(key, spec) }}<span v-if="spec.required" class="required">（必填）</span></label>
+                <label v-if="spec.type !== 'number' || spec.secret || !host.ui?.FieldInput" :for="`rp-${key}`">{{ fieldLabel(key, spec) }}<span v-if="spec.required" class="required">（必填）</span></label>
                 <div v-if="spec.type === 'password' || spec.secret" class="secret-input">
                   <input :id="`rp-${key}`" :type="visibleSecrets[key] ? 'text' : 'password'" :value="values[key] ?? ''"
                     :disabled="busy || (key === 'device_token' && secretSyncRequired)" autocomplete="off"
@@ -430,10 +431,10 @@ onMounted(load)
                   <option v-if="emptySelect(key, spec)" :value="values[key]" disabled>请选择{{ fieldLabel(key, spec) }}</option>
                   <option v-for="option in options(spec)" :key="String(option.value)" :value="option.value">{{ option.label }}</option>
                 </select>
-                <input v-else-if="spec.type === 'number'" :id="`rp-${key}`" type="number" :min="spec.min" :max="spec.max"
+                <fieldset v-else-if="spec.type === 'number'" class="host-field" :disabled="busy"><HostField :host="host" :name="key" :spec="{ ...spec, label: fieldLabel(key, spec), help: '' }" :value="values[key] ?? ''" @update="update(key, $event)"><input :id="`rp-${key}`" type="number" :min="spec.min" :max="spec.max"
                   :step="spec.step ?? 1" :value="values[key] ?? ''" :disabled="busy" :aria-label="spec.label"
                   :aria-describedby="`rp-help-${key}`" :aria-invalid="!!errors[key]"
-                  @input="update(key, $event.target.value === '' ? '' : Number($event.target.value))">
+                  @input="update(key, $event.target.value === '' ? '' : Number($event.target.value))"></HostField></fieldset>
                 <input v-else :id="`rp-${key}`" type="text" :value="values[key] ?? ''" :disabled="busy"
                   :aria-label="spec.label" :aria-describedby="`rp-help-${key}`" :aria-invalid="!!errors[key]"
                   @input="update(key, $event.target.value)">
@@ -534,6 +535,7 @@ input[type=checkbox]:checked::before { transform: translateX(20px); }
 .savebar p.changed { color: var(--warning, #926100); }
 .error, .field-error, .required, .savebar p.error { color: var(--danger, #bd2733); }
 .field-error { margin-top: 8px !important; font-size: 12px; }
+.host-field { min-width: 0; padding: 0; margin: 0; border: 0; }
 [aria-invalid=true] { border-color: var(--danger, #bd2733) !important; }
 :global(html[data-theme='transparent'] .print-config .section),
 :global(html[data-theme='transparent'] .print-config .state) { backdrop-filter: blur(var(--glass-blur, 16px)) saturate(var(--glass-saturation, 155%)); -webkit-backdrop-filter: blur(var(--glass-blur, 16px)) saturate(var(--glass-saturation, 155%)); }

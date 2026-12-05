@@ -1,8 +1,10 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import IosSettings from '../../../_frontend/IosSettings.vue'
+import { useHostUi } from '../../../_frontend/hostUi.js'
 
 const props = defineProps({ pluginId: String, host: { type: Object, required: true } })
+const { LoadingState, ErrorState, EmptyState } = useHostUi(props.host)
 const tabs = [{ path: '/', label: '当前任务' }, { path: '/results', label: '签到结果' }, { path: '/logs', label: '运行日志' }]
 const active = computed(() => tabs.some(item => item.path === props.host.route?.path) ? props.host.route.path : '/')
 const status = ref({}), history = ref([]), logs = ref([])
@@ -61,8 +63,8 @@ onBeforeUnmount(() => { alive = false; clearTimeout(timer) })
     <main class="pc-center">
       <header class="pc-header"><div><h2>签到中心</h2><p>按已保存的站点设置执行；账号、站点和定时安排仍在插件设置中管理。</p></div><div class="pc-actions"><button type="button" :disabled="reading || busy" @click="refresh">{{ reading ? '读取中…' : '刷新状态' }}</button><button type="button" class="pc-primary" :disabled="loading || busy || reading || !confirmed || status.running" @click="run">{{ busy ? '正在启动…' : !confirmed ? '状态未确认' : status.running ? '签到进行中' : '立即签到' }}</button></div></header>
       <nav class="pc-tabs" aria-label="签到中心分组"><button v-for="tab in tabs" :key="tab.path" type="button" :aria-current="active === tab.path ? 'page' : undefined" :class="{ active: active === tab.path }" @click="navigate(tab.path)">{{ tab.label }}</button></nav>
-      <p v-if="error" class="pc-error" role="alert">{{ error }}</p>
-      <p v-if="loading" class="pc-empty" role="status">正在读取签到状态…</p>
+      <ErrorState v-if="error" title="签到状态未确认" :message="error" :busy="reading || busy" @retry="refresh" />
+      <LoadingState v-if="loading" label="正在读取签到状态…" />
       <section v-else-if="active === '/' && !confirmed" class="pc-section" aria-labelledby="pc-unknown-heading"><header class="pc-section-title"><h3 id="pc-unknown-heading">签到状态未确认</h3><span class="pc-badge">未确认</span></header><p class="pc-message">请先刷新状态，确认当前没有运行中的任务后再启动签到。</p></section>
       <section v-else-if="active === '/'" class="pc-section" aria-labelledby="pc-task-heading">
         <header class="pc-section-title"><h3 id="pc-task-heading">{{ status.running ? '当前签到任务' : '等待下一次签到' }}</h3><span :class="['pc-badge', { running: status.running }]">{{ status.running ? '运行中' : '空闲' }}</span></header>
@@ -73,10 +75,10 @@ onBeforeUnmount(() => { alive = false; clearTimeout(timer) })
       </section>
       <section v-else-if="active === '/results'" class="pc-section" aria-labelledby="pc-results-heading">
         <h3 id="pc-results-heading">最近签到结果</h3>
-        <div v-if="!history.length" class="pc-empty">还没有签到记录。执行完成后，结果会显示在这里。</div>
+        <EmptyState v-if="!history.length" title="还没有签到记录" description="执行完成后，结果会显示在这里。" />
         <details v-for="(record, index) in history" :key="`${record.time}-${index}`" class="pc-result" :open="index === 0"><summary><span :class="['pc-badge', record.ok ? 'success' : 'warning']">{{ record.ok ? '全部成功' : '有未成功站点' }}</span><b>{{ record.summary }}</b><time>{{ record.time }}</time></summary><ul><li v-for="(site, siteIndex) in record.sites || []" :key="site.key || `${site.site}-${siteIndex}`"><b>{{ site.site }}</b><span :class="site.ok ? 'pc-success' : 'pc-warning'">{{ site.message }}</span></li></ul></details>
       </section>
-      <section v-else class="pc-section" aria-labelledby="pc-logs-heading"><h3 id="pc-logs-heading">运行日志</h3><p class="pc-message">最多显示 200 条；运行时自动刷新。</p><div v-if="!logs.length" class="pc-empty">暂无日志，开始任务后可在这里查看执行过程。</div><ol v-else class="pc-logs"><li v-for="(line, index) in logs" :key="`${line.time}-${index}`" :class="line.level"><time>{{ line.time }}</time><b>{{ line.site || '系统' }}</b><span>{{ line.message }}</span></li></ol></section>
+      <section v-else class="pc-section" aria-labelledby="pc-logs-heading"><h3 id="pc-logs-heading">运行日志</h3><p class="pc-message">最多显示 200 条；运行时自动刷新。</p><EmptyState v-if="!logs.length" title="暂无日志" description="开始任务后可在这里查看执行过程。" /><ol v-else class="pc-logs"><li v-for="(line, index) in logs" :key="`${line.time}-${index}`" :class="line.level"><time>{{ line.time }}</time><b>{{ line.site || '系统' }}</b><span>{{ line.message }}</span></li></ol></section>
     </main>
   </IosSettings>
 </template>

@@ -3,7 +3,10 @@
 // SSD 确认配置独立交由 SSD 助手，排行榜只监听官方成功回执。
 import { ref, reactive, onMounted, computed } from 'vue'
 import IosSettings from '../../../_frontend/IosSettings.vue'
+import { useHostUi } from '../../../_frontend/hostUi.js'
+import HostField from '../../../_frontend/HostField.vue'
 const props = defineProps({ pluginId: { type: String, required: true }, host: { type: Object, required: true }, operate: { type: Boolean, default: false } })
+const { LoadingState, ErrorState, DataTable, confirm } = useHostUi(props.host)
 const SITES = [
   { key: 'site_audiences', label: 'Audiences', bonus: '爆米花' },
   { key: 'site_hddolby', label: 'HDDolby', bonus: '鲸币' },
@@ -37,10 +40,22 @@ const lbDir = ref('in')
 const lbRows = ref([])
 const lbLoading = ref(false)
 const resetting = ref(false)
+const confirmingReset = ref(false)
 const recent = ref([])
+const rankPage = ref(1)
+const recentPage = ref(1)
 const rankError = ref('')
 let rankRequest = 0
 const bonusOf = computed(() => sites.value.find(item => item.name === lbSite.value)?.bonus || '')
+const rankColumns = computed(() => [
+  { key: 'rank', label: '名次', numeric: true }, { key: 'user_name', label: '用户' },
+  { key: 'total', label: '累计' + bonusOf.value, numeric: true }, { key: 'count', label: '笔数', numeric: true },
+])
+const recentColumns = [
+  { key: 'site', label: '站点' }, { key: 'direction', label: '方向', format: value => value === 'in' ? '转入' : '转出' },
+  { key: 'user_name', label: '用户' }, { key: 'amount', label: '金额', numeric: true },
+  { key: 'ts', label: '时间', format: value => fmtTime(value) },
+]
 function errorText(error) { return String(error?.message || error || '未知错误') }
 async function loadConfig() {
   if (saving.value) return
@@ -95,7 +110,7 @@ async function loadLeaderboard() {
   rankError.value = ''
   try {
     const result = await props.host.callApi(`/leaderboard?site=${encodeURIComponent(lbSite.value)}&dir=${lbDir.value}&limit=${cfg.rank_size || 10}`)
-    if (request === rankRequest) lbRows.value = Array.isArray(result?.items) ? result.items : []
+    if (request === rankRequest) { lbRows.value = Array.isArray(result?.items) ? result.items : []; rankPage.value = 1 }
   } catch (error) {
     if (request === rankRequest) { rankError.value = '读取排行榜失败：' + errorText(error); props.host.toast.error(rankError.value) }
   } finally { if (request === rankRequest) lbLoading.value = false }
@@ -105,9 +120,13 @@ async function loadRecent() {
   catch { /* 流水拉取失败不妨碍查看排行榜。 */ }
 }
 async function resetSite() {
-  if (resetting.value || lbLoading.value || !lbSite.value) return
+  if (resetting.value || confirmingReset.value || lbLoading.value || !lbSite.value) return
   const site = lbSite.value
-  if (!confirm(`清空站点「${site}」的全部转账记录与排行榜？此操作不可恢复。`)) return
+  confirmingReset.value = true
+  let approved = false
+  try { approved = await confirm({ title: '清空站点记录', message: `清空站点「${site}」的全部转账记录与排行榜？此操作不可恢复。`, confirmText: '确定清空', cancelText: '保留记录', danger: true }) }
+  finally { confirmingReset.value = false }
+  if (!approved) return
   resetting.value = true
   try {
     const result = await props.host.callApi('/reset', { method: 'POST', body: { site } })
@@ -128,16 +147,13 @@ function switchTab(value) { tab.value = value; if (value === 'rank' && !sites.va
       <header v-if="!operate" class="tf-heading">
         <div><h2>多站点转账</h2><p>按站点管理致谢与排行榜，查看官方成功回执记录。</p></div>
       </header>
-      <div v-if="loading" class="tf-loading" role="status">加载配置…</div>
+      <LoadingState v-if="loading" label="正在读取配置…" />
       <template v-else>
         <nav v-if="!operate" class="tf-tabs" :style="{ '--tf-tab-index': tab === 'rank' ? 1 : 0 }" aria-label="多站点转账页面">
           <button type="button" :class="['tf-tab', { on: tab === 'settings' }]" :aria-pressed="tab === 'settings'" @click="switchTab('settings')">配置</button>
           <button type="button" :class="['tf-tab', { on: tab === 'rank' }]" :aria-pressed="tab === 'rank'" @click="switchTab('rank')">排行榜</button>
         </nav>
-        <div v-if="loadError" class="tf-load-error" role="alert">
-          <p>{{ loadError }}。读取成功前不能保存，以免覆盖原设置。</p>
-          <button type="button" class="tf-button" @click="loadConfig">重新读取配置</button>
-        </div>
+        <ErrorState v-if="loadError" title="配置读取失败" :message="loadError + '。读取成功前不能保存，以免覆盖原设置。'" retry-label="重新读取配置" @retry="loadConfig" />
         <div v-if="!operate && tab === 'settings'" class="tf-layout">
           <aside class="tf-sidebar" aria-label="设置分组">
             <div class="tf-side-title">设置分组</div>
@@ -167,7 +183,7 @@ function switchTab(value) { tab.value = value; if (value === 'rank' && !sites.va
                 <p v-else-if="cfg.rank_output === 'image'" class="tf-tip tf-row-note">图片生成或发送失败时会自动回退为文本排行榜。</p>
                 <p v-else class="tf-tip tf-row-note">文本模式兼容所有账号。</p>
                 <label class="tf-row tf-row-separated"><span>排行榜人数</span><input v-model.number="cfg.rank_size" class="tf-input tf-small" type="number" min="3" max="30" /></label>
-                <label class="tf-row tf-row-separated"><span>命令词</span><input v-model="cfg.rank_command" class="tf-input" /></label>
+                <HostField :host="host" name="rank_command" :spec="{ type: 'string', label: '命令词' }" :value="cfg.rank_command" @update="cfg.rank_command = $event"><label class="tf-row tf-row-separated"><span>命令词</span><input v-model="cfg.rank_command" class="tf-input" /></label></HostField>
                 <p class="tf-tip tf-row-note">在任意聊天发「.命令词 [站点] [in/out]」拉排行榜，如 .转账排行 hdsky in。</p>
               </section>
             </template>
@@ -205,13 +221,12 @@ function switchTab(value) { tab.value = value; if (value === 'rank' && !sites.va
             <button type="button" class="tf-button" :disabled="lbLoading || resetting" @click="loadSites">刷新</button>
             <button type="button" class="tf-button tf-danger" :disabled="!lbSite || lbLoading || resetting" @click="resetSite">{{resetting?'清空中…':'清空该站'}}</button>
           </div>
-          <div v-if="lbLoading" class="tf-loading" role="status">加载中…</div>
-          <p v-else-if="rankError" class="tf-field-error" role="alert">{{ rankError }}</p>
-          <div v-else-if="!lbRows.length" class="tf-empty">该站点暂无{{ lbDir === 'in' ? '转入' : '转出' }}数据</div>
-          <div v-else class="tf-table-wrap"><table class="tf-table"><thead><tr><th>名次</th><th>用户</th><th>累计{{ bonusOf }}</th><th>笔数</th></tr></thead><tbody><tr v-for="item in lbRows" :key="item.rank"><td class="tf-rank">{{ item.rank }}</td><td>{{ item.user_name }}</td><td>{{ item.total }}</td><td class="tf-muted">{{ item.count }}</td></tr></tbody></table></div>
+          <DataTable v-model:page="rankPage" :columns="rankColumns" :rows="lbRows" row-key="rank" :loading="lbLoading" :error="rankError" caption="转账排行榜" :empty-title="`该站点暂无${lbDir === 'in' ? '转入' : '转出'}数据`" @retry="loadSites">
+            <template #cell-rank="{ value }"><span class="tf-rank">{{ value }}</span></template>
+          </DataTable>
           <div v-if="recent.length" class="tf-history">
             <h3>最近流水<span>{{ recent.length }} 条</span></h3>
-            <div class="tf-table-wrap"><table class="tf-table"><thead><tr><th>站点</th><th>方向</th><th>用户</th><th>金额</th><th>时间</th></tr></thead><tbody><tr v-for="(item, index) in recent" :key="index"><td class="tf-muted">{{ item.site }}</td><td>{{ item.direction === 'in' ? '转入' : '转出' }}</td><td>{{ item.user_name }}</td><td>{{ item.amount }}</td><td class="tf-muted tf-time">{{ fmtTime(item.ts) }}</td></tr></tbody></table></div>
+            <DataTable v-model:page="recentPage" :columns="recentColumns" :rows="recent" caption="最近转账流水" empty-title="暂无转账流水" />
           </div>
         </section>
       </template>

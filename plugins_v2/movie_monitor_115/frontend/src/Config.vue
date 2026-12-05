@@ -1,6 +1,9 @@
 <template>
   <IosSettings>
   <div class="movie-monitor-config">
+    <LoadingState v-if="loading" label="正在读取影视监控配置…" />
+    <ErrorState v-else-if="loadError" :message="loadError" @retry="load" />
+    <template v-else>
     <div class="tabs" :style="{ '--movie-tab-index': ['settings','status','logs'].indexOf(tab) }" aria-label="影视监控页面">
       <button :class="{ active: tab === 'settings' }" :aria-pressed="tab === 'settings'" @click="tab = 'settings'">功能设置</button>
       <button :class="{ active: tab === 'status' }" :aria-pressed="tab === 'status'" @click="tab = 'status'">运行状态</button>
@@ -26,7 +29,7 @@
         <div class="section">
           <h3>TMDB 配置</h3>
           <label class="row"><span>API Key</span><div class="secret-field"><input v-model="cfg.tmdb_api_key" :type="secretVisible.tmdb_api_key ? 'text' : 'password'" class="inp" placeholder="必填" /><button type="button" aria-label="显示或隐藏 TMDB API Key" @click="secretVisible.tmdb_api_key = !secretVisible.tmdb_api_key"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div></label>
-          <label class="row"><span>语言</span><input v-model="cfg.tmdb_language" class="inp" placeholder="zh-CN" /></label>
+          <HostField :host="host" name="tmdb_language" :spec="{type:'string',label:'语言',placeholder:'zh-CN'}" :value="cfg.tmdb_language" @update="cfg.tmdb_language=$event"><label class="row"><span>语言</span><input v-model="cfg.tmdb_language" class="inp" placeholder="zh-CN" /></label></HostField>
         </div>
 
         <div class="section">
@@ -67,21 +70,13 @@
           <button @click="loadLogs" class="btn-sm">刷新</button>
           <span class="muted">最近 {{ logs.length }} 条</span>
         </div>
-        <div class="movie-table-wrap" tabindex="0" role="region" aria-label="处理记录列表"><table class="tbl">
-          <thead><tr><th>时间</th><th>频道/群组</th><th>标题</th><th>TMDB ID</th><th>操作</th></tr></thead>
-          <tbody>
-            <tr v-for="(log, i) in logs" :key="i">
-              <td class="muted">{{ log.time }}</td>
-              <td>{{ log.chat_title || log.chat_id || '-' }}</td>
-              <td>{{ log.title }}</td>
-              <td><span class="tmdb-id">{{ log.tmdb_id || '-' }}</span></td>
-              <td><span :class="'action-' + log.action">{{ log.action }}</span></td>
-            </tr>
-            <tr v-if="!logs.length"><td colspan="5" class="empty">暂无处理记录</td></tr>
-          </tbody>
-        </table></div>
+        <DataTable v-model:page="logPage" :columns="logColumns" :rows="logs" :loading="logsLoading" :error="logsError" caption="处理记录" empty-title="暂无处理记录" @retry="loadLogs">
+          <template #cell-chat="{ row }">{{ row.chat_title || row.chat_id || '-' }}</template>
+          <template #cell-action="{ row }"><span :class="'action-' + row.action">{{ row.action }}</span></template>
+        </DataTable>
       </div>
     </div>
+    </template>
   </div>
 </IosSettings>
 </template>
@@ -89,8 +84,13 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import IosSettings from '../../../_frontend/IosSettings.vue'
+import { useHostUi } from '../../../_frontend/hostUi.js'
+import HostField from '../../../_frontend/HostField.vue'
 
 const props = defineProps({ pluginId: { type: String, required: true }, host: { type: Object, required: true } })
+const { LoadingState, ErrorState, DataTable } = useHostUi(props.host)
+const loading = ref(true), loadError = ref(''), logsLoading = ref(false), logsError = ref(''), logPage = ref(1)
+const logColumns = [{key:'time',label:'时间'},{key:'chat',label:'频道/群组'},{key:'title',label:'标题'},{key:'tmdb_id',label:'TMDB ID'},{key:'action',label:'操作'}]
 const cfg = ref({
   monitor_ids: '', media_types: ['movie', 'tv'], only_complete_series: false,
   tmdb_api_key: '', tmdb_language: 'zh-CN',
@@ -118,11 +118,15 @@ function toggleMedia(type) {
   if (i >= 0) arr.splice(i, 1); else arr.push(type)
 }
 
-onMounted(async () => {
+async function load() {
+  if (!loading.value) loading.value = true
+  loadError.value = ''
   try { const saved = await props.host.getConfig() || {}; for (const field of Object.keys(secretVisible.value)) { if (saved[field] === '********') saved[field] = await props.host.revealSecret(field) } Object.assign(cfg.value, saved) }
-  catch (e) { props.host.toast.error('读取配置失败：' + (e.message || e)) }
+  catch (e) { loadError.value = '读取配置失败：' + (e.message || e); props.host.toast.error(loadError.value) }
+  finally { loading.value = false }
   await Promise.all([loadStatus(), loadLogs(), loadChatNames()])
-})
+}
+onMounted(load)
 
 async function save() {
   saving.value = true
@@ -167,10 +171,14 @@ async function testServices() {
 }
 
 async function loadLogs() {
+  if (logsLoading.value) return
+  logsLoading.value = true
+  logsError.value = ''
   try {
     const r = await props.host.callApi('/logs')
     logs.value = r.logs || []
-  } catch {}
+  } catch (error) { logsError.value = '读取记录失败：' + (error.message || error) }
+  finally { logsLoading.value = false }
 }
 </script>
 

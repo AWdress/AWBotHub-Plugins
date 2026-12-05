@@ -1,8 +1,11 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import IosSettings from '../../../_frontend/IosSettings.vue'
+import { useHostUi } from '../../../_frontend/hostUi.js'
+import HostField from '../../../_frontend/HostField.vue'
 
 const props = defineProps({pluginId: String, host: {type: Object, required: true}})
+const { LoadingState, ErrorState, EmptyState } = useHostUi(props.host)
 const CronInput = computed(() => props.host.ui.CronInput)
 const defaults = {
   enabled: false,
@@ -27,7 +30,7 @@ const running = ref(false)
 const loadError = ref('')
 const resultText = ref('')
 const savedSnapshot = ref('')
-let statusTimer
+let statusTimer, alive = true, loadPending = false
 
 function toast(type, text) { props.host.toast?.[type]?.(text) }
 function snapshot() { return JSON.stringify(form) }
@@ -62,6 +65,7 @@ function validate() {
   return true
 }
 async function refreshStatus() {
+  if (!alive) return
   try {
     const status = await props.host.callApi('/status')
     running.value = Boolean(status?.running)
@@ -77,9 +81,14 @@ async function refreshStatus() {
   } catch {}
 }
 async function load() {
+  if (!alive || loadPending) return
+  loadPending = true
+  clearInterval(statusTimer)
+  loadError.value = ''
   loading.value = true
   try {
     const saved = await props.host.getConfig()
+    if (!alive) return
     Object.assign(form, defaults, saved || {})
     if (saved?.cookies === '********') form.cookies = String(await props.host.revealSecret('cookies') || '')
     if (saved?.accounts === '********') {
@@ -93,8 +102,9 @@ async function load() {
   } finally {
     loading.value = false
   }
-  await refreshStatus()
-  statusTimer = setInterval(refreshStatus, 3000)
+  if (alive) await refreshStatus()
+  if (alive) statusTimer = setInterval(refreshStatus, 3000)
+  loadPending = false
 }
 async function save() {
   if (loadError.value) return toast('error', '配置尚未成功读取，请刷新后重试')
@@ -131,7 +141,7 @@ async function runNow() {
 }
 
 onMounted(load)
-onBeforeUnmount(() => clearInterval(statusTimer))
+onBeforeUnmount(() => { alive = false; clearInterval(statusTimer) })
 </script>
 
 <template>
@@ -145,7 +155,7 @@ onBeforeUnmount(() => clearInterval(statusTimer))
       <span class="nsk-state" :class="{busy: running}">{{ running ? '签到中' : '就绪' }}</span>
     </header>
 
-    <p v-if="loadError" class="nsk-alert" role="alert">{{ loadError }}</p>
+    <ErrorState v-if="loadError" :message="loadError" :busy="loading" @retry="load" />
 
     <section aria-labelledby="account-title">
       <div class="nsk-section-head">
@@ -165,8 +175,8 @@ onBeforeUnmount(() => clearInterval(statusTimer))
         </div>
         <small>留空也可以，插件会使用下方账密登录并获取 Cookie。</small>
       </label>
-      <div v-if="loading" class="nsk-empty">正在安全读取账号配置…</div>
-      <div v-else-if="!form.accounts.length" class="nsk-empty">尚未添加登录账号。已有有效 Cookie 时可以不添加。</div>
+      <LoadingState v-if="loading" label="正在安全读取账号配置…" />
+      <EmptyState v-else-if="!form.accounts.length" title="尚未添加登录账号" description="已有有效 Cookie 时可以不添加。" />
       <div v-else class="nsk-account-list">
         <article v-for="(account, index) in form.accounts" :key="index" class="nsk-account-row">
           <div class="nsk-row-number">{{ index + 1 }}</div>
@@ -198,9 +208,9 @@ onBeforeUnmount(() => clearInterval(statusTimer))
     <section aria-labelledby="schedule-title">
       <h3 id="schedule-title">签到设置</h3>
       <div class="nsk-form-grid">
-        <label class="nsk-field nsk-wide"><span>签到 Cron</span><component :is="CronInput" v-model="form.cron" /><small>标准五段 Cron，默认每天 08:00。</small></label>
-        <label class="nsk-field"><span>请求超时（秒）</span><input v-model.number="form.timeout" type="number" min="5" max="120"></label>
-        <label class="nsk-field"><span>浏览器验证超时（秒）</span><input v-model.number="form.captcha_timeout" type="number" min="30" max="300"></label>
+        <label class="nsk-field nsk-wide"><span>签到 Cron</span><component :is="CronInput" :value="form.cron" @update="form.cron = $event" /><small>标准五段 Cron，默认每天 08:00。</small></label>
+        <HostField :host="host" name="timeout" :spec="{type:'number',label:'请求超时（秒）',min:5,max:120}" :value="form.timeout" @update="form.timeout=$event"><label class="nsk-field"><span>请求超时（秒）</span><input v-model.number="form.timeout" type="number" min="5" max="120"></label></HostField>
+        <HostField :host="host" name="captcha_timeout" :spec="{type:'number',label:'浏览器验证超时（秒）',min:30,max:300}" :value="form.captcha_timeout" @update="form.captcha_timeout=$event"><label class="nsk-field"><span>浏览器验证超时（秒）</span><input v-model.number="form.captcha_timeout" type="number" min="30" max="300"></label></HostField>
       </div>
     </section>
 

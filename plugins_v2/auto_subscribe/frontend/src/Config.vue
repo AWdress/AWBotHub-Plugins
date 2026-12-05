@@ -2,15 +2,23 @@
 // 自动订阅助手 · 配置/管理界面（模块联邦暴露为 ./Config）。
 // 平台注入 props { pluginId, host }；host: getConfig/saveConfig/callApi/toast/token。
 // 三个页签：配置（左侧分组 + 右侧明细，宽屏 master-detail）/ 历史 / 订阅。
-import { ref, reactive, onMounted, computed, nextTick, watch } from 'vue'
+import { ref, reactive, onBeforeUnmount, onMounted, computed, nextTick, watch } from 'vue'
 import IosSettings from '../../../_frontend/IosSettings.vue'
+import { useHostUi } from '../../../_frontend/hostUi.js'
+import HostField from '../../../_frontend/HostField.vue'
 
 const props = defineProps({
   pluginId: { type: String, required: true },
   host: { type: Object, required: true },
   workspace: { type: Boolean, default: false },
 })
+const { LoadingState, ErrorState, EmptyState, DataTable, confirm } = useHostUi(props.host)
+let alive = true
+onBeforeUnmount(() => { alive = false })
 const CronInput = computed(() => props.host.ui.CronInput)
+const historyPage = ref(1), subsPage = ref(1), historyError = ref('')
+const historyColumns = [{ key: 'title', label: '标题' }, { key: 'type', label: '类型' }, { key: 'status', label: '状态' }, { key: 'source', label: '来源' }, { key: 'time', label: '时间' }, { key: 'actions', label: '操作' }]
+const subscriptionColumns = [{ key: 'title', label: '标题' }, { key: 'media_type', label: '类型' }, { key: 'year', label: '年份' }, { key: 'rating', label: '评分' }, { key: 'progress', label: '进度' }, { key: 'status', label: '状态' }, { key: 'actions', label: '操作' }]
 
 // ── 静态选项（与后端取值一一对应）──
 const DOUBAN_RANKS = [
@@ -315,6 +323,7 @@ async function runNow() {
 // ── 历史 ──
 async function loadHistory() {
   historyLoading.value = true
+  historyError.value = ''
   try {
     const r = await props.host.callApi('/history')
     history.value = r.items || []
@@ -322,7 +331,8 @@ async function loadHistory() {
     histStats.value = r.stats || {}
     missingStats.value = r.missing || {}
   } catch (e) {
-    props.host.toast.error('读取历史失败：' + (e.message || e))
+    historyError.value = '读取历史失败：' + (e.message || e)
+    props.host.toast.error(historyError.value)
   } finally {
     historyLoading.value = false
   }
@@ -330,6 +340,7 @@ async function loadHistory() {
 const filteredHistory = computed(() =>
   statusFilter.value === 'all' ? history.value : history.value.filter(h => h.status === statusFilter.value)
 )
+watch(statusFilter, () => { historyPage.value = 1 })
 function typeOfKey(key) { return String(key || '').startsWith('tv:') ? '剧集' : '电影' }
 async function delHistory(key) {
   try {
@@ -339,7 +350,8 @@ async function delHistory(key) {
   } catch (e) { props.host.toast.error('删除失败：' + (e.message || e)) }
 }
 async function clearHistory() {
-  if (!confirm('确定清空全部处理历史？(不影响已在 NextFind 的订阅)')) return
+  if (!await confirm({ title: '清空处理历史', message: '确定清空全部处理历史？不影响已在 NextFind 的订阅。', confirmText: '清空历史', danger: true })) return
+  if (!alive) return
   try {
     const r = await props.host.callApi('/history/delete', { method: 'POST', body: { clear: true } })
     if (r.ok === false) throw new Error(r.message || '历史记录未清空')
@@ -363,7 +375,8 @@ async function loadSubs() {
   }
 }
 async function removeSub(s) {
-  if (!confirm(`取消订阅《${s.title}》？`)) return
+  if (!await confirm({ title: '取消订阅', message: `取消订阅《${s.title}》？`, confirmText: '取消订阅', danger: true })) return
+  if (!alive) return
   try {
     const r = await props.host.callApi('/subscriptions/remove', {
       method: 'POST', body: { tmdb_id: s.tmdb_id, media_type: s.media_type },
@@ -390,9 +403,9 @@ watch(() => props.host.route?.path, () => { if (props.workspace) switchTab(route
   <IosSettings>
   <div class="as-ios">
     <header v-if="workspace" class="as-workspace-head"><h1>订阅工作台</h1><p>先查看运行结果，再管理订阅；连接与自动计划在“订阅配置”中。</p></header>
-    <div v-if="loading" class="as-ios-muted">加载配置…</div>
+    <LoadingState v-if="loading" label="正在读取 NextFind 助手配置…" />
     <template v-else>
-      <div v-if="!configReady" class="as-ios-muted as-ios-err" role="alert">配置读取失败，已禁止保存以保护已有配置。请重新打开配置页重试。</div>
+      <ErrorState v-if="!configReady" title="配置读取失败" message="已禁止保存以保护已有配置，请重新打开配置页重试。" :retryable="false" />
       <div class="as-ios-tabs" :style="{ '--as-ios-tab-index': tab === 'settings' ? 0 : tab === 'history' ? 1 : 2 }" aria-label="NextFind 助手页面">
         <button type="button" :class="['as-ios-tab', { on: tab === 'settings' }]" @click="switchTab('settings')">订阅配置</button>
         <button type="button" :class="['as-ios-tab', { on: tab === 'history' }]" @click="switchTab('history')">订阅历史</button>
@@ -435,7 +448,7 @@ watch(() => props.host.route?.path, () => { if (props.workspace) switchTab(route
                 <label class="as-ios-row as-ios-switch"><span class="as-ios-toggle"><input v-model="cfg.notify" type="checkbox" role="switch" /><span class="as-ios-toggle-track" aria-hidden="true"></span></span><span>推送运行结果</span></label>
                 <label class="as-ios-row as-ios-switch"><span class="as-ios-toggle"><input v-model="cfg.ai_assist_recognition" type="checkbox" role="switch" /><span class="as-ios-toggle-track" aria-hidden="true"></span></span><span>平台 AI 辅助识别</span></label>
                 <label class="as-ios-row as-ios-switch"><span class="as-ios-toggle"><input v-model="cfg.auto_fill_missing" type="checkbox" role="switch" /><span class="as-ios-toggle-track" aria-hidden="true"></span></span><span>自动补缺集</span></label>
-                <label v-if="cfg.auto_fill_missing" class="as-ios-row"><span>每轮补缺上限</span><input v-model.number="cfg.auto_fill_missing_limit" class="as-ios-inp" type="number" min="1" max="100" /></label>
+                <div v-if="cfg.auto_fill_missing" class="as-ios-host-field"><HostField :host="host" name="auto_fill_missing_limit" :spec="{ type: 'number', label: '每轮补缺上限', min: 1, max: 100 }" :value="cfg.auto_fill_missing_limit" @update="cfg.auto_fill_missing_limit = $event"><label class="as-ios-row"><span>每轮补缺上限</span><input v-model.number="cfg.auto_fill_missing_limit" class="as-ios-inp" type="number" min="1" max="100" /></label></HostField></div>
               </div>
               <div v-if="cfg.ai_assist_recognition" class="as-ios-hint">仅在常规搜索无结果时调用平台 AI 清洗片名、判断电影/剧集及季号；识别结果仍须经 NextFind 核验，平台 AI 不可用时自动降级。</div>
               <div v-if="cfg.auto_fill_missing" class="as-ios-hint as-ios-flow-hint">检查已有剧集订阅的入库进度，将明确缺集的项目加入补缺队列，每轮按补缺上限处理。不新增订阅，也无需启用榜单源。</div>
@@ -737,21 +750,15 @@ watch(() => props.host.route?.path, () => { if (props.workspace) switchTab(route
           <button type="button" class="as-ios-btn" @click="loadHistory">刷新</button>
           <button type="button" class="as-ios-btn as-ios-danger" @click="clearHistory">清空</button>
         </div>
-        <div v-if="historyLoading" class="as-ios-muted">加载中…</div>
-        <div v-else-if="!filteredHistory.length" class="as-ios-empty">暂无订阅历史记录<br><span class="as-ios-muted">启用来源并运行后，这里会记录每次订阅结果</span></div>
-        <div v-else class="as-ios-table-wrap" tabindex="0" role="region" aria-label="订阅数据表"><table class="as-ios-tbl">
-          <thead><tr><th>标题</th><th>类型</th><th>状态</th><th>来源</th><th>时间</th><th></th></tr></thead>
-          <tbody>
-            <tr v-for="h in filteredHistory" :key="h.key">
-              <td>{{ h.title }}</td>
-              <td>{{ typeOfKey(h.key) }}</td>
-              <td><span :style="{ color: STATUS_COLORS[h.status] || '#b9c0cc' }">{{ STATUS_LABELS[h.status] || h.status }}</span></td>
-              <td class="as-ios-muted">{{ h.source || '—' }}</td>
-              <td class="as-ios-muted">{{ h.time }}</td>
-              <td><button type="button" class="as-ios-btn as-ios-xs" @click="delHistory(h.key)">删除</button></td>
-            </tr>
-          </tbody>
-        </table></div>
+        <LoadingState v-if="historyLoading" label="正在读取订阅历史…" />
+        <ErrorState v-else-if="historyError" title="订阅历史读取失败" :message="historyError" @retry="loadHistory" />
+        <EmptyState v-else-if="!filteredHistory.length" title="暂无订阅历史记录" description="启用来源并运行后，这里会记录每次订阅结果。" />
+        <DataTable v-else v-model:page="historyPage" :columns="historyColumns" :rows="filteredHistory" row-key="key" caption="订阅历史记录">
+          <template #cell-type="{ row: h }">{{ typeOfKey(h.key) }}</template>
+          <template #cell-status="{ row: h }"><span :style="{ color: STATUS_COLORS[h.status] || 'var(--ios-secondary)' }">{{ STATUS_LABELS[h.status] || h.status }}</span></template>
+          <template #cell-source="{ row: h }">{{ h.source || '—' }}</template>
+          <template #cell-actions="{ row: h }"><button type="button" class="as-ios-btn as-ios-xs" @click="delHistory(h.key)">删除</button></template>
+        </DataTable>
       </div>
 
       <!-- ============ 订阅 ============ -->
@@ -761,23 +768,17 @@ watch(() => props.host.route?.path, () => { if (props.workspace) switchTab(route
           <span class="as-ios-grow"></span>
           <button type="button" class="as-ios-btn" @click="loadSubs">刷新</button>
         </div>
-        <div v-if="subsLoading" class="as-ios-muted">加载中…</div>
-        <div v-else-if="subsError" class="as-ios-muted as-ios-err">读取失败：{{ subsError }}</div>
-        <div v-else-if="!subs.length" class="as-ios-empty">暂无本插件创建的订阅<br><span class="as-ios-muted">启用来源运行后，订阅会出现在这里</span></div>
-        <div v-else class="as-ios-table-wrap" tabindex="0" role="region" aria-label="订阅数据表"><table class="as-ios-tbl">
-          <thead><tr><th>标题</th><th>类型</th><th>年份</th><th>评分</th><th>进度</th><th>状态</th><th></th></tr></thead>
-          <tbody>
-            <tr v-for="s in subs" :key="s.tmdb_id + s.media_type">
-              <td>{{ s.title }}</td>
-              <td>{{ s.media_type === 'tv' ? '剧集' : '电影' }}</td>
-              <td class="as-ios-muted">{{ s.year || '—' }}</td>
-              <td class="as-ios-muted">{{ s.rating || '—' }}</td>
-              <td class="as-ios-muted">{{ s.media_type === 'tv' ? `${s.local_episodes || 0}/${s.total_episodes || 0}` : (s.is_in_library ? '已入库' : '—') }}</td>
-              <td class="as-ios-muted">{{ s.sub_status || s.status || '—' }}</td>
-              <td><button type="button" class="as-ios-btn as-ios-xs as-ios-danger" @click="removeSub(s)">取消</button></td>
-            </tr>
-          </tbody>
-        </table></div>
+        <LoadingState v-if="subsLoading" label="正在读取 NextFind 订阅…" />
+        <ErrorState v-else-if="subsError" title="订阅读取失败" :message="subsError" @retry="loadSubs" />
+        <EmptyState v-else-if="!subs.length" title="暂无本插件创建的订阅" description="启用来源运行后，订阅会出现在这里。" />
+        <DataTable v-else v-model:page="subsPage" :columns="subscriptionColumns" :rows="subs" :row-key="s => `${s.tmdb_id}:${s.media_type}`" caption="NextFind 活跃订阅">
+          <template #cell-media_type="{ row: s }">{{ s.media_type === 'tv' ? '剧集' : '电影' }}</template>
+          <template #cell-year="{ row: s }">{{ s.year || '—' }}</template>
+          <template #cell-rating="{ row: s }">{{ s.rating || '—' }}</template>
+          <template #cell-progress="{ row: s }">{{ s.media_type === 'tv' ? `${s.local_episodes || 0}/${s.total_episodes || 0}` : (s.is_in_library ? '已入库' : '—') }}</template>
+          <template #cell-status="{ row: s }">{{ s.sub_status || s.status || '—' }}</template>
+          <template #cell-actions="{ row: s }"><button type="button" class="as-ios-btn as-ios-xs as-ios-danger" @click="removeSub(s)">取消</button></template>
+        </DataTable>
       </div>
     </template>
   </div>
@@ -789,6 +790,8 @@ watch(() => props.host.route?.path, () => { if (props.workspace) switchTab(route
 .as-workspace-head h1 { margin: 0; font-size: 24px; line-height: 1.4; }
 .as-workspace-head p { margin: 6px 0 0; color: var(--ios-secondary); }
 .as-ios { display: flex; flex-direction: column; gap: 24px; min-width: 0; color: var(--ios-text); }
+.as-ios-host-field { padding: 17px 20px; }
+.as-ios-host-field .as-ios-row { padding: 0; }
 .as-ios *, .as-ios *::before, .as-ios *::after { box-sizing: border-box; }
 .as-ios-tabs { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; isolation: isolate; padding: 4px; border: 1px solid var(--ios-line); border-radius: 16px; background: var(--ios-inset); }
 .as-ios-tabs::before { content: ''; position: absolute; inset: 4px auto 4px 4px; width: calc((100% - 16px) / 3); border-radius: 11px; background: var(--ios-control); box-shadow: 0 2px 5px rgb(0 0 0 / .08); transform: translateX(calc(var(--as-ios-tab-index) * (100% + 4px))); transition: transform var(--ios-duration) var(--ios-ease); z-index: -1; }

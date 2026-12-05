@@ -29,7 +29,7 @@ from ._reply import (
 __plugin__ = {
     "name": "AI 助手",
     "id": "ai",
-    "version": "2.2.3",
+    "version": '2.2.4',
     "author": "AWdress",
     "description": "私聊/群@你时 AI 人形对话，支持主动搭话、/ai 图文解释、文字及参考图生图；复用平台 AI 配置，默认原生富文本回复，非会员自动降级，支持引用、代码块、表格、完整链接与自定义回复模板。自带 Vue 配置界面。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/ai.png",
@@ -41,6 +41,8 @@ __plugin__ = {
     "default_enabled": False,
     "render_mode": "vue",
 }
+
+__plugin__["changelog"] = 'v2.2.4 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
 
 # vue 模式无 config_schema：配置默认值集中在此，供后端读取（前端 Config.vue 用同一套默认
 # 初始化表单）。后端各处 ctx.config.get(key, 默认) 已带默认值，此处仅作文档/单点参考。

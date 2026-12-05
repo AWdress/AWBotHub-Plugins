@@ -1,7 +1,10 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useHostUi } from '../../../_frontend/hostUi.js'
 
 const props = defineProps({ pluginId: String, host: { type: Object, required: true } })
+const { LoadingState, ErrorState, confirm } = useHostUi(props.host)
+const loadError = ref('')
 const cfg = reactive({ cookie_source: 'platform', manual_cookie: '' })
 const loading = ref(true)
 const saving = ref(false)
@@ -36,23 +39,26 @@ async function check() {
 }
 
 async function clearManual() {
-  if (!confirm('清空已保存的手动 Cookie？')) return
+  if (!await confirm({ title: '清空已保存的手动 Cookie？', message: '清空后将切换为读取平台 Cookie。', confirmText: '清空手动 Cookie', danger: true })) return
   cfg.manual_cookie = ''
   if (cfg.cookie_source === 'manual') cfg.cookie_source = 'platform'
   try { await props.host.saveConfig({ ...cfg }); checked.value = null; props.host.toast.success('手动 Cookie 已清空，已切换到平台读取') }
   catch (error) { props.host.toast.error('清空失败：' + (error.message || error)) }
 }
 
-onMounted(async () => {
+async function load() {
+  loading.value = true; loadError.value = ''
   try { const saved = await props.host.getConfig() || {}; if (saved.manual_cookie === '********') saved.manual_cookie = await props.host.revealSecret('manual_cookie'); Object.assign(cfg, saved) }
-  catch (error) { props.host.toast.error('读取登录设置失败：' + (error.message || error)) }
+  catch (error) { loadError.value = error.message || String(error); props.host.toast.error('读取登录设置失败：' + loadError.value) }
   finally { loading.value = false }
-})
+}
+onMounted(load)
 </script>
 
 <template>
   <section class="hh-cookie">
-    <div v-if="loading" class="hh-cookie-loading">正在读取登录设置…</div>
+    <LoadingState v-if="loading" label="正在读取登录设置…" />
+    <ErrorState v-else-if="loadError" title="登录设置读取失败" :message="loadError" @retry="load" />
     <template v-else>
       <header><div><p class="hh-cookie-eyebrow">ACCOUNT ACCESS</p><h2>登录设置</h2><p>选择憨憨小助手访问 HHanClub 时使用的 Cookie 来源。</p></div><span class="hh-cookie-source-badge">{{ cfg.cookie_source === 'manual' ? '手动 Cookie' : '平台同步' }}</span></header>
 

@@ -1,11 +1,14 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import IosSettings from '../../../_frontend/IosSettings.vue'
+import { useHostUi } from '../../../_frontend/hostUi.js'
+import HostField from '../../../_frontend/HostField.vue'
 
 const props = defineProps({
   pluginId: {type: String, required: true},
   host: {type: Object, required: true},
 })
+const { LoadingState, ErrorState, EmptyState } = useHostUi(props.host)
 
 const TABS = [
   {key: 'forward', label: '消息转发'},
@@ -270,8 +273,8 @@ onMounted(load)
       <span v-if="!loading && !loadError" class="tga-save-state" :class="{changed: dirty}">{{ dirty ? '有未保存修改' : '配置已同步' }}</span>
     </header>
 
-    <p v-if="loadError" class="tga-alert" role="alert">{{ loadError }}</p>
-    <div v-if="loading" class="tga-loading" role="status">正在读取 Telegram 助手配置…</div>
+    <ErrorState v-if="loadError" title="配置读取失败" :message="loadError" :busy="loading" retry-label="重新读取配置" @retry="load" />
+    <LoadingState v-if="loading" label="正在读取 Telegram 助手配置…" />
 
     <div v-else class="tga-workspace">
       <nav class="tga-section-nav" :style="{ '--tga-tab-index': TABS.findIndex(item => item.key === activeTab) }" role="tablist" aria-label="Telegram 助手配置分组">
@@ -309,7 +312,7 @@ onMounted(load)
               <div><h4>转发规则</h4><span>{{ form.forward_rules.length }} 条</span></div>
               <div class="tga-rule-actions"><button class="tga-secondary" type="button" :disabled="!form.forward_enable || !form.forward_rules.some(rule => rule.history_enabled) || startingHistory" @click="runHistory">{{ startingHistory ? '正在启动…' : '继续全量转发' }}</button><button class="tga-secondary" type="button" @click="addRule">添加规则</button></div>
             </div>
-            <div v-if="!form.forward_rules.length" class="tga-empty">尚未添加转发规则</div>
+            <EmptyState v-if="!form.forward_rules.length" title="尚未添加转发规则" description="点击“添加规则”选择来源和目标。" />
             <div v-else class="tga-rule-list">
               <article v-for="(rule, index) in form.forward_rules" :key="index" class="tga-rule-item">
                 <div class="tga-rule-head"><b>规则 {{ index + 1 }}</b><button class="tga-text-danger" type="button" @click="removeRule(index)">删除</button></div>
@@ -344,7 +347,7 @@ onMounted(load)
             <div class="tga-subsection-head"><div><h4>回复复读</h4></div></div>
             <div class="tga-form-grid tga-three">
               <label><span>复读命令</span><input v-model.trim="form.forward_repeat_command"></label>
-              <label><span>间隔（秒）</span><input v-model.number="form.forward_repeat_interval" type="number" min="0" max="5" step="0.1"></label>
+              <HostField :host="host" name="forward_repeat_interval" :spec="{ type: 'number', label: '间隔（秒）', min: 0, max: 5, step: 0.1 }" :value="form.forward_repeat_interval" @update="form.forward_repeat_interval = $event"><label><span>间隔（秒）</span><input v-model.number="form.forward_repeat_interval" type="number" min="0" max="5" step="0.1"></label></HostField>
               <label><span>最多次数</span><input v-model.number="form.forward_repeat_max_times" type="number" min="1" max="500"></label>
               <label class="tga-inline-check"><input v-model="form.forward_repeat_mode" type="checkbox" role="switch"><span>复制重发，不显示转发来源</span></label>
             </div>

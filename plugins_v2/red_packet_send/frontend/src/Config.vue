@@ -4,12 +4,15 @@
 // 两个页签：配置（左侧分组 + 右侧明细）/ 红包监控（进行中活动、可手动结束、战绩历史）。
 import { ref, reactive, onMounted } from 'vue'
 import IosSettings from '../../../_frontend/IosSettings.vue'
+import { useHostUi } from '../../../_frontend/hostUi.js'
+import HostField from '../../../_frontend/HostField.vue'
 
 const props = defineProps({
   pluginId: { type: String, required: true },
   host: { type: Object, required: true },
   operate: { type: Boolean, default: false },
 })
+const { LoadingState, ErrorState, DataTable, confirm } = useHostUi(props.host)
 
 const DEFAULTS = {
   enabled: true, create_word: '创建红包', status_word: '红包状态', end_word: '结束红包',
@@ -40,7 +43,23 @@ const cfg = reactive({ ...DEFAULTS })
 const activities = ref([])
 const history = ref([])
 const monLoading = ref(false)
+const monitorError = ref('')
 const ending = ref('')
+const confirmingEnd = ref(false)
+const activityPage = ref(1)
+const historyPage = ref(1)
+const activityColumns = [
+  { key: 'rp_id', label: '编号' }, { key: 'chat_title', label: '群' },
+  { key: 'total_amount', label: '总额', numeric: true }, { key: 'progress', label: '进度' },
+  { key: 'remaining_amount', label: '剩余金额', numeric: true }, { key: 'participants', label: '已参与', numeric: true },
+  { key: 'keyword', label: '口令' }, { key: 'actions', label: '操作' },
+]
+const historyColumns = [
+  { key: 'rp_id', label: '编号' }, { key: 'chat_title', label: '群' },
+  { key: 'total_amount', label: '总额', numeric: true }, { key: 'packet_count', label: '个数', numeric: true },
+  { key: 'participants', label: '参与', numeric: true }, { key: 'distributed', label: '发放', numeric: true },
+  { key: 'time', label: '时间', format: value => value || '—' },
+]
 
 onMounted(async () => {
   if (props.operate) { loading.value = false; await loadMonitor(); return }
@@ -79,20 +98,28 @@ async function save() {
 
 // ── 监控 ──
 async function loadMonitor() {
+  if (monLoading.value) return
   monLoading.value = true
+  monitorError.value = ''
   try {
     const a = await props.host.callApi('/activities')
     activities.value = a.items || []
     const h = await props.host.callApi('/history')
     history.value = h.items || []
   } catch (e) {
-    props.host.toast.error('读取红包活动失败：' + (e.message || e))
+    monitorError.value = '读取红包活动失败：' + (e.message || e)
+    props.host.toast.error(monitorError.value)
   } finally {
     monLoading.value = false
   }
 }
 async function endOne(item) {
-  if (!confirm(`提前结束红包 #${item.rp_id}？剩余 ${item.remaining_count} 个未抢的将不再发放。`)) return
+  if (ending.value || confirmingEnd.value) return
+  confirmingEnd.value = true
+  let approved = false
+  try { approved = await confirm({ title: '提前结束红包', message: `提前结束红包 #${item.rp_id}？剩余 ${item.remaining_count} 个未抢的将不再发放。`, confirmText: '结束红包', cancelText: '继续发放', danger: true }) }
+  finally { confirmingEnd.value = false }
+  if (!approved) return
   ending.value = item.key
   try {
     const r = await props.host.callApi('/end', { method: 'POST', body: { key: item.key } })
@@ -111,14 +138,14 @@ function switchTab(t) {
 <template>
   <IosSettings>
   <div class="rp-send">
-    <div v-if="loading" class="rp-send-loading" role="status">加载配置…</div>
+    <LoadingState v-if="loading" label="正在读取配置…" />
     <template v-else>
       <div v-if="!operate" class="rp-send-tabs" :style="{ '--rp-send-tab-index': tab === 'settings' ? 0 : 1 }" aria-label="发红包页面">
         <button type="button" :class="['rp-send-tab', { on: tab === 'settings' }]" :aria-pressed="tab === 'settings'" @click="switchTab('settings')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>功能设置</button>
         <button type="button" :class="['rp-send-tab', { on: tab === 'monitor' }]" :aria-pressed="tab === 'monitor'" @click="switchTab('monitor')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v12H4zM8 21h8m-4-4v4M7 12l3-3 3 3 4-5"/></svg>红包监控</button>
       </div>
 
-      <div v-if="loadError" class="rp-send-load-error" role="alert"><p>{{ loadError }}。请重新读取，成功前不能保存，以免覆盖原设置。</p><button type="button" class="rp-send-button" @click="loadConfig">重新读取配置</button></div>
+      <ErrorState v-if="loadError" title="配置读取失败" :message="loadError + '。请重新读取，成功前不能保存，以免覆盖原设置。'" retry-label="重新读取配置" @retry="loadConfig" />
       <!-- ============ 配置 ============ -->
       <div v-if="!operate && tab === 'settings'" class="rp-send-layout">
         <aside class="rp-send-sidebar" aria-label="设置分组">
@@ -140,7 +167,7 @@ function switchTab(t) {
           <template v-else-if="group === 'command'">
             <h3 class="rp-send-title">命令词</h3>
             <section class="rp-send-group">
-              <label class="rp-send-row"><span class="rp-send-label">创建命令词</span><input v-model="cfg.create_word" class="rp-send-input" placeholder="默认：创建红包" /></label>
+              <HostField :host="host" name="create_word" :spec="{ type: 'string', label: '创建命令词' }" :value="cfg.create_word" @update="cfg.create_word = $event"><label class="rp-send-row"><span class="rp-send-label">创建命令词</span><input v-model="cfg.create_word" class="rp-send-input" placeholder="默认：创建红包" /></label></HostField>
               <label class="rp-send-row"><span class="rp-send-label">查看状态词</span><input v-model="cfg.status_word" class="rp-send-input" placeholder="默认：红包状态" /></label>
               <label class="rp-send-row"><span class="rp-send-label">结束命令词</span><input v-model="cfg.end_word" class="rp-send-input" placeholder="默认：结束红包" /></label>
             </section>
@@ -195,41 +222,25 @@ function switchTab(t) {
           <h3 class="rp-send-title">进行中的红包 <span class="rp-send-count">{{ activities.length }}</span></h3>
           <button type="button" class="rp-send-button" @click="loadMonitor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M6 7a7 7 0 0 1 11.5-2L20 8M4 16l2.5 3A7 7 0 0 0 18 17"/></svg>刷新</button>
         </div>
-        <div v-if="monLoading" class="rp-send-loading" role="status">加载中…</div>
+        <LoadingState v-if="monLoading" label="正在读取红包活动…" />
+        <ErrorState v-else-if="monitorError" title="红包活动读取失败" :message="monitorError" @retry="loadMonitor" />
         <template v-else>
-          <div v-if="!activities.length" class="rp-send-empty"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16v13H4zM3 4h18v4H3zM12 4v17M12 4C6-2 3 3 7 4m5 0c6-6 9-1 5 0"/></svg><h3>当前没有进行中的红包</h3><p>在群里用创建命令词发红包后会显示在这里</p></div>
-          <div v-else class="rp-send-table-wrap" tabindex="0" role="region" aria-label="进行中的红包列表"><table class="rp-send-table">
-            <thead><tr><th>编号</th><th>群</th><th>总额</th><th>进度</th><th>剩余金额</th><th>已参与</th><th>口令</th><th></th></tr></thead>
-            <tbody>
-              <tr v-for="a in activities" :key="a.key">
-                <td class="rp-send-mono">#{{ a.rp_id }}</td>
-                <td>{{ a.chat_title || a.chat_id }}</td>
-                <td>{{ a.total_amount }}</td>
-                <td>{{ a.packet_count - a.remaining_count }}/{{ a.packet_count }}</td>
-                <td class="rp-send-muted">{{ a.remaining_amount }}</td>
-                <td>{{ a.participants }}</td>
-                <td class="rp-send-mono">{{ a.keyword }}</td>
-                <td><button type="button" class="rp-send-button rp-send-danger" :disabled="ending" @click="endOne(a)">{{ ending === a.key ? '结束中…' : '结束' }}</button></td>
-              </tr>
-            </tbody>
-          </table></div>
+          <DataTable v-model:page="activityPage" :columns="activityColumns" :rows="activities" row-key="key" caption="进行中的红包" empty-title="当前没有进行中的红包">
+            <template #empty><p class="rp-send-note">在群里用创建命令词发红包后会显示在这里。</p></template>
+            <template #cell-rp_id="{ value }"><span class="rp-send-mono">#{{ value }}</span></template>
+            <template #cell-chat_title="{ row }">{{ row.chat_title || row.chat_id }}</template>
+            <template #cell-progress="{ row }">{{ row.packet_count - row.remaining_count }}/{{ row.packet_count }}</template>
+            <template #cell-keyword="{ value }"><span class="rp-send-mono">{{ value }}</span></template>
+            <template #cell-actions="{ row }"><button type="button" class="rp-send-button rp-send-danger" :disabled="!!ending || confirmingEnd" @click="endOne(row)">{{ ending === row.key ? '结束中…' : '结束' }}</button></template>
+          </DataTable>
 
           <div v-if="history.length" class="rp-send-history">
             <h3 class="rp-send-title">红包战绩 <span class="rp-send-note">最近 {{ history.length }} 条</span></h3>
-            <div class="rp-send-table-wrap" tabindex="0" role="region" aria-label="红包历史战绩"><table class="rp-send-table">
-              <thead><tr><th>编号</th><th>群</th><th>总额</th><th>个数</th><th>参与</th><th>发放</th><th>时间</th></tr></thead>
-              <tbody>
-                <tr v-for="(h, i) in history" :key="i">
-                  <td class="rp-send-mono">#{{ h.rp_id }}</td>
-                  <td>{{ h.chat_title || h.chat_id }} <span class="rp-send-muted">({{ h.chat_id }})</span></td>
-                  <td>{{ h.total_amount }}</td>
-                  <td>{{ h.packet_count }}</td>
-                  <td>{{ h.participants }}</td>
-                  <td class="rp-send-success">{{ h.distributed }}</td>
-                  <td class="rp-send-muted">{{ h.time || '—' }}</td>
-                </tr>
-              </tbody>
-            </table></div>
+            <DataTable v-model:page="historyPage" :columns="historyColumns" :rows="history" caption="红包历史战绩" empty-title="暂无红包战绩">
+              <template #cell-rp_id="{ value }"><span class="rp-send-mono">#{{ value }}</span></template>
+              <template #cell-chat_title="{ row }">{{ row.chat_title || row.chat_id }} <span class="rp-send-muted">({{ row.chat_id }})</span></template>
+              <template #cell-distributed="{ value }"><span class="rp-send-success">{{ value }}</span></template>
+            </DataTable>
           </div>
         </template>
       </div>

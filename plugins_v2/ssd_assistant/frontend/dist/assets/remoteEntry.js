@@ -2,8 +2,8 @@ const currentImports = {};
       const exportSet = new Set(['Module', '__esModule', 'default', '_export_sfc']);
       let moduleMap = {
 "./Config":()=>{
-      dynamicLoadingCss(["__federation_expose_Config-YdjG5ZAZ.css"], false, './Config');
-      return __federation_import('/api/plugins/ssd_assistant/fe/assets/__federation_expose_Config-SZDryI1X.js').then(module =>Object.keys(module).every(item => exportSet.has(item)) ? () => module.default : () => module)},};
+      dynamicLoadingCss(["__federation_expose_Config-Cgpb6SUb.css"], false, './Config');
+      return __federation_import("./__federation_expose_Config-DM4ISxDt.js").then(module =>Object.keys(module).every(item => exportSet.has(item)) ? () => module.default : () => module)},};
       const seen = {};
       const dynamicLoadingCss = (cssFilePaths, dontAppendStylesToHead, exposeItemName) => {
         const metaUrl = import.meta.url;
@@ -13,7 +13,7 @@ const currentImports = {};
         }
 
         const curUrl = metaUrl.substring(0, metaUrl.lastIndexOf('remoteEntry.js'));
-        const base = '/api/plugins/ssd_assistant/fe/';
+        const base = "";
         'assets';
 
         cssFilePaths.forEach(cssPath => {

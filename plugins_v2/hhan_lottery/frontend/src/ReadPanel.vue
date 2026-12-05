@@ -1,10 +1,12 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { useHostUi } from '../../../_frontend/hostUi.js'
 
 const props = defineProps({
   pluginId: { type: String, required: true },
   host: { type: Object, required: true },
 })
+const { LoadingState, ErrorState, EmptyState, confirm } = useHostUi(props.host)
 
 const cfg = reactive({ enabled: true, notify_result: true, page_delay: 1, max_pages: 200 })
 const status = ref({
@@ -20,6 +22,7 @@ const stopping = ref(false)
 const checking = ref(false)
 const clearing = ref(false)
 const apiError = ref('')
+const loadError = ref('')
 let timer = null
 
 const phaseLabel = computed(() => ({
@@ -92,7 +95,7 @@ async function run() {
 }
 
 async function runDelete() {
-  if (!confirm('确定删除 HHanClub 收件箱中的全部消息吗？\n\n已读和未读消息都会被永久删除，此操作无法撤销。')) return
+  if (!await confirm({ title: '删除收件箱全部消息？', message: 'HHanClub 收件箱中的已读和未读消息都会被永久删除，此操作无法撤销。', confirmText: '删除全部消息', danger: true })) return
   deleting.value = true
   try {
     await props.host.saveConfig({ ...cfg })
@@ -126,7 +129,7 @@ async function checkCookie() {
 }
 
 async function clearHistory() {
-  if (!confirm('清空最近运行记录？')) return
+  if (!await confirm({ title: '清空最近运行记录？', message: '清空后无法恢复。', confirmText: '清空记录', danger: true })) return
   clearing.value = true
   try {
     const result = await props.host.callApi('/read/history/clear', { method: 'POST', body: {} })
@@ -143,13 +146,18 @@ function historyStatus(item) {
 
 function operationLabel(item) { return item.operation === 'delete' ? '删除' : '已读' }
 
-onMounted(async () => {
+async function load() {
+  loading.value = true; loadError.value = ''
   try {
     Object.assign(cfg, await props.host.getConfig() || {})
     await Promise.all([loadStatus(), loadHistory()])
   } catch (error) {
+    loadError.value = error.message || String(error)
     props.host.toast.error('读取插件数据失败：' + (error.message || error))
   } finally { loading.value = false }
+}
+onMounted(async () => {
+  await load()
   timer = window.setInterval(async () => {
     const wasRunning = status.value.running
     await loadStatus()
@@ -162,12 +170,11 @@ onBeforeUnmount(() => { if (timer) window.clearInterval(timer) })
 
 <template>
   <div class="hh-read">
-    <div v-if="loading" class="hh-read-skeleton" aria-label="正在加载">
-      <span></span><span></span><span></span>
-    </div>
+    <LoadingState v-if="loading" label="正在读取消息管理设置…" />
+    <ErrorState v-else-if="loadError" title="消息管理设置读取失败" :message="loadError" @retry="load" />
 
     <template v-else>
-      <p v-if="apiError" class="hh-read-api-error">无法读取消息管理状态：{{ apiError }}。请检查插件是否完整启动。</p>
+      <ErrorState v-if="apiError" title="消息管理状态读取失败" :message="apiError" @retry="loadStatus" />
       <header class="hh-read-header">
         <div class="hh-read-title-wrap">
           <svg class="hh-read-title-icon" viewBox="0 0 24 24" aria-hidden="true" v-html="iconPath('inbox')"></svg>
@@ -244,10 +251,7 @@ onBeforeUnmount(() => { if (timer) window.clearInterval(timer) })
               </button>
             </div>
           </div>
-          <div v-if="!history.length" class="hh-read-empty">
-            <svg viewBox="0 0 24 24" aria-hidden="true" v-html="iconPath('inbox')"></svg>
-            <b>还没有运行记录</b><span>首次执行后，处理数量和结果会显示在这里。</span>
-          </div>
+          <EmptyState v-if="!history.length" title="还没有运行记录" description="首次执行后，处理数量和结果会显示在这里。" />
           <div v-else class="hh-read-history-list">
             <article v-for="(item, index) in history" :key="item.time + index" class="hh-read-history-item">
               <span class="hh-read-history-status" :class="item.status">{{ historyStatus(item) }}</span>
