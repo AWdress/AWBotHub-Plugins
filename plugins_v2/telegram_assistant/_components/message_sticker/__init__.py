@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import copy
 import re
 import time
 from io import BytesIO
@@ -9,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from telethon import functions, types
+from ..._command_runtime import CommandTasks
 
 
 __plugin__ = {
@@ -766,16 +768,32 @@ async def _avatar_bytes(client, sender: Any) -> bytes | None:
 
 
 async def setup(ctx):
-    @ctx.on_message(incoming=False, outgoing=True)
+    commands = CommandTasks(ctx)
+    @ctx.on_message(
+        pattern=lambda text: _command_args(text, ctx.config.get("command", ".贴图")) is not None,
+        incoming=False, outgoing=True, interactive=True, priority=100,
+    )
     async def make_sticker(event):
         override = _command_args(event.raw_text or "", ctx.config.get("command", ".贴图"))
         if override is None:
             return
-        source = await event.get_reply_message()
-        if source is None:
-            await event.edit("请先回复一条要生成贴图的消息")
+        if not commands.claim(event, "command:message-sticker"):
             return
-        try:
+        original = copy.copy(getattr(event, "message", event))
+        has_media = bool(getattr(event, "media", None))
+        status = await event.reply("处理中…") if has_media else event
+        if not has_media:
+            await status.edit("处理中…")
+
+        async def fail(message):
+            if commands.active:
+                await status.edit(message)
+
+        async def work():
+            source = await original.get_reply_message()
+            if source is None:
+                await fail("请先回复一条要生成贴图的消息")
+                return
             sender = await source.get_sender()
             sender_id = getattr(source, "sender_id", None)
             name = _display_name(sender, sender_id)
@@ -816,14 +834,17 @@ async def setup(ctx):
             )
             if ctx.config.get("delete_command", True):
                 try:
-                    await event.delete()
+                    if commands.active:
+                        # Attached command media must remain intact.
+                        await status.delete()
                 except Exception as error:
-                    ctx.log.debug("[消息贴图] 删除命令失败: %r", error)
+                    ctx.log.debug("[消息贴图] 删除命令失败: %s", type(error).__name__)
             else:
-                await event.edit("贴图已发送 ✓")
-        except Exception as error:
-            ctx.log.error("[消息贴图] 生成或发送失败: %r", error)
-            await event.edit(f"贴图发送失败：{type(error).__name__}")
+                await fail("贴图已发送 ✓")
+
+        await commands.submit(
+            "command:message-sticker", work, name="message-sticker-command", on_failure=fail,
+        )
 
 
 async def teardown(ctx):

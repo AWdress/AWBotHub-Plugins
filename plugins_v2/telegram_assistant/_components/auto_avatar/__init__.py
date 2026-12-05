@@ -1,7 +1,9 @@
 """AWBotHub 原生自动换头像插件。"""
 from __future__ import annotations
+import copy
 import random
 from telethon import functions
+from ..._command_runtime import CommandTasks
 
 __plugin__={"id":"auto_avatar","name":"自动换头像","version":"2.0.0","author":"AWdress","scope":"user","plugin_api_version":2,"requirements":[],"render_mode":"schema","description":"定时从每账号图片池随机更换头像，并提供添加、查看和清空命令。","icon":"https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/family_media.png","tags":["头像轮换","图片池","定时任务"],"config_schema":{"delete_old":{"type":"boolean","default":True,"label":"删除旧头像","section":"功能开关","order":1},"interval_min":{"type":"number","default":60,"label":"换头像间隔(分钟)","min":10,"max":1440,"step":10,"section":"头像轮换","order":10},"add_command":{"type":"string","default":".avataradd","label":"加图命令","section":"图片池命令","order":20},"list_command":{"type":"string","default":".avatarlist","label":"查看命令","section":"图片池命令","order":21},"clear_command":{"type":"string","default":".avatarclear","label":"清空命令","section":"图片池命令","order":22}},"resources":{"timeout_seconds":120,"max_concurrency":4},"changelog":"v2.0.0 原生 AWBotHub 迁移\n- 使用 Telethon 原生头像上传与删除接口\n- 使用平台异步存储记录插件设置的头像\n- 图片池限制在插件数据目录并移除旧版兼容层"}
 
@@ -33,6 +35,7 @@ async def _change(ctx,client):
     ctx.log.info("[自动换头像] 账号 %s 已完成头像轮换",name);return True
 
 async def setup(ctx):
+    commands=CommandTasks(ctx)
     async def tick():
         for client in tuple(ctx.users):
             try:await _change(ctx,client)
@@ -41,25 +44,38 @@ async def setup(ctx):
     except (TypeError,ValueError):minutes=60
     ctx.schedule_interval("自动换头像",tick,seconds=minutes*60)
 
-    @ctx.on_message(incoming=False,outgoing=True)
+    def command_pattern(text):
+        return any(_matches(text,ctx.config.get(key,default)) for key,default in (
+            ("add_command",".avataradd"),("list_command",".avatarlist"),("clear_command",".avatarclear")))
+
+    @ctx.on_message(pattern=command_pattern,incoming=False,outgoing=True,interactive=True,priority=100)
     async def manage(event):
         text=event.raw_text or "";cfg=ctx.config
         if _matches(text,cfg.get("add_command",".avataradd")):action="add"
         elif _matches(text,cfg.get("list_command",".avatarlist")):action="list"
         elif _matches(text,cfg.get("clear_command",".avatarclear")):action="clear"
         else:return
-        name=await _identity(event.client)
-        if action=="add":
-            source=event if getattr(event,"photo",None) else await event.get_reply_message()
-            if not source or not getattr(source,"photo",None):await event.edit("请回复一张图片，或发图并附加图命令");return
-            target=_pool(ctx,name)/f"{source.id}.jpg";await event.client.download_media(source,file=target)
-            await event.edit(f"已存入图片池（账号 {name}，共 {len(_images(ctx,name))} 张）");return
-        if action=="list":await event.edit(f"账号 {name} 图片池：{len(_images(ctx,name))} 张");return
-        if action=="clear":
+        if not commands.claim(event,"command:avatar"):return
+        # Retain the original media/reply reference before changing any text.
+        original=copy.copy(getattr(event,"message",event))
+        has_media=bool(getattr(event,"media",None) or getattr(event,"photo",None))
+        status=await event.reply("处理中…") if has_media else event
+        if not has_media:await status.edit("处理中…")
+        async def fail(message):
+            if commands.active:await status.edit(message)
+        async def work():
+            name=await _identity(event.client)
+            if action=="add":
+                source=original if getattr(original,"photo",None) else await original.get_reply_message()
+                if not source or not getattr(source,"photo",None):await fail("请回复一张图片，或发图并附加图命令");return
+                target=_pool(ctx,name)/f"{source.id}.jpg";await event.client.download_media(source,file=target)
+                await fail(f"已存入图片池（账号 {name}，共 {len(_images(ctx,name))} 张）");return
+            if action=="list":await fail(f"账号 {name} 图片池：{len(_images(ctx,name))} 张");return
             removed=0
             for path in _images(ctx,name):
                 try:path.unlink();removed+=1
                 except OSError:pass
-            await event.edit(f"已清空 {removed} 张（账号 {name}）")
+            await fail(f"已清空 {removed} 张（账号 {name}）")
+        await commands.submit("command:avatar",work,name="avatar-command",on_failure=fail)
 
 async def teardown(ctx):ctx.log.info("[自动换头像] 已停用")

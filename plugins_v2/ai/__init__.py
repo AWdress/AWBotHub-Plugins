@@ -5,7 +5,8 @@ from .core import setup as _core_setup, teardown as _core_teardown
 
 __plugin__ = {'name': 'AI 助手',
  'id': 'ai',
- 'version': '2.2.5',
+ 'version': '2.2.6',
+ 'min_platform_version': '2.0.4.3',
  'author': 'AWdress',
  'description': '私聊/群@你时 AI 人形对话，支持主动搭话、/ai 图文解释、文字及参考图生图；复用平台 AI 配置，默认原生富文本回复，非会员自动降级，支持引用、代码块、表格、完整链接与自定义回复模板。自带 Vue 配置界面。',
  'icon': 'https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/ai.png',
@@ -106,3 +107,4 @@ __plugin__["name"] = 'AI 助手'
 
 __plugin__["changelog"] = 'v2.2.4 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
 __plugin__["changelog"] = "v2.2.5 修复会话范围识别\n- 各配置字段仅显示当前填写的会话，不再混入其他字段或历史会话\n- 会话名单支持中英文逗号、空白和数组；非空无效名单不再误放行，保留原有权限语义\n\n" + __plugin__["changelog"]
+__plugin__["changelog"] = "v2.2.6 命令优先响应与受控后台执行\n- 解释和生图采用精确优先短入口，先反馈再读取引用、下载图片及调用模型，带图命令保留原图\n- 长任务继续受平台授权重检、资源准入、超时与停用取消管理，补齐满额和失败反馈及消息去重\n- 拆分首次反馈、后台准入和模型耗时；需要支持 priority 的 AWBotHub 2.0.4.3 或更新平台\n\n" + __plugin__["changelog"]

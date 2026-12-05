@@ -19,6 +19,9 @@ class CommandTiming:
         self._entered = self._clock()
         self._matched = None
         self._first_result = None
+        self._first_feedback = None
+        self._admission_started = None
+        self._finished = False
         self._branch = "plain"
         self._durations = {}
         self.outcome = "ok"
@@ -34,6 +37,18 @@ class CommandTiming:
         if self._first_result is None:
             self._first_result = self._clock()
 
+    def first_feedback(self):
+        if self._first_feedback is None:
+            self._first_feedback = self._clock()
+
+    def admission_started(self):
+        self._admission_started = self._clock()
+
+    def admission_finished(self):
+        if self._admission_started is not None:
+            self._durations["admission"] = self._clock() - self._admission_started
+            self._admission_started = None
+
     async def wait(self, stage, awaitable):
         started = self._clock()
         try:
@@ -42,8 +57,9 @@ class CommandTiming:
             self._durations[stage] = self._durations.get(stage, 0) + self._clock() - started
 
     def finish(self):
-        if self._matched is None:
+        if self._matched is None or self._finished:
             return
+        self._finished = True
         # Diagnostics must never turn an otherwise successful command into a failure.
         try:
             def ms(value):
@@ -52,11 +68,14 @@ class CommandTiming:
             self._log.info(
                 "[AI] 插件内耗时(不含进入插件前等待) command=%s branch=%s recognize_ms=%s reply_ms=%s "
                 "status_rpc_ms=%s reference_ms=%s model_ms(含服务排队/上游)=%s "
-                "send_ms(图片含上传)=%s matched_to_first_result_ms=%s matched_execution_ms=%s outcome=%s",
+                "send_ms(图片含上传)=%s matched_to_first_result_ms=%s matched_execution_ms=%s outcome=%s "
+                "matched_to_first_feedback_ms=%s admission_ms=%s",
                 self._operation, self._branch, ms(self._matched - self._entered),
                 *(ms(self._durations.get(stage)) for stage in _STAGES),
                 ms(None if self._first_result is None else self._first_result - self._matched),
                 ms(self._clock() - self._matched), self.outcome,
+                ms(None if self._first_feedback is None else self._first_feedback - self._matched),
+                ms(self._durations.get("admission")),
             )
         except Exception:
             pass

@@ -173,6 +173,11 @@ def _parse_repeat(text,command,max_times):
     try:limit=max(1,min(int(max_times or 50),500))
     except (TypeError,ValueError):limit=50
     return max(1,min(value,limit))
+def _repeat_pattern(command):
+    # Keep the existing dot/slash aliases, case folding and leading whitespace
+    # accepted by str.split(), without invoking this handler for normal chat.
+    bare=str(command or "zf").lstrip("/.").strip().lower() or "zf"
+    return rf"(?i)^\s*[./]{re.escape(bare)}(?=\s|$)"
 def _label(entity,fallback):
     return getattr(entity,"title",None) or " ".join(filter(None,(getattr(entity,"first_name",None),getattr(entity,"last_name",None)))) or (f"@{entity.username}" if getattr(entity,"username",None) else str(fallback))
 def _source_matches(chat_id,chat,source):
@@ -621,8 +626,10 @@ async def _backfill(client, rules, limit, sent, log, resolve, forward_album=True
 
 async def setup(ctx):
     from pathlib import Path
+    from ..._command_runtime import CommandTasks
     _migrate_zf_config(ctx)
     _normalize_repeat_mode(ctx)
+    command_tasks=CommandTasks(ctx)
     seen={};names={}
     repeat_sources = _RepeatSourceCache()
     ctx.add_cleanup(repeat_sources.clear)
@@ -719,19 +726,12 @@ async def setup(ctx):
                 except asyncio.CancelledError:raise
                 except Exception as error:ctx.log.warning("[消息转发助手] 转发失败 %s -> %s: %r",event.chat_id,target,error)
 
-    @ctx.on_message(incoming=False,outgoing=True)
-    async def repeat(event):
-        cfg=ctx.config
-        if not cfg.get("repeat_enabled",True):return
-        times=_parse_repeat(
-            event.raw_text or "",cfg.get("repeat_command",".zf"),
-            cfg.get("repeat_max_times",50),
-        )
-        if times is None:return
+    async def run_repeat(event,cfg,times,started,source,command_topic,read_reply):
         # 只计已匹配命令在本插件内的耗时；不推算 Telegram 更新抵达前或
         # 平台分发前的排队时间。首条成功后即停止计时，不计后续复读间隔。
-        started=time.perf_counter()
         lookup_seconds=delivery_seconds=wait_seconds=0.0
+        lookup_started=time.perf_counter()
+        admission_seconds=lookup_started-started
         lookup_method="查询"
         reported=False
         def report(outcome):
@@ -742,25 +742,24 @@ async def setup(ctx):
                 ctx.log.info(
                     "[Telegram 助手][命令耗时] 复读 插件内至首条结果=%.0fms，"
                     f"读取原消息=%.0fms（{lookup_method}），转发/复制流程=%.0fms，"
-                    "重试间隔=%.0fms，结果=%s（不含进入插件前等待）",
+                    "重试间隔=%.0fms，结果=%s（不含进入插件前等待），后台准入=%.0fms",
                     (time.perf_counter()-started)*1000,lookup_seconds*1000,
-                    delivery_seconds*1000,wait_seconds*1000,outcome,
+                    delivery_seconds*1000,wait_seconds*1000,outcome,admission_seconds*1000,
                 )
             except Exception:pass  # 诊断日志不能改变发送、失败与取消行为。
         try:
-            source=repeat_sources.resolve(event)
             source_is_reference=source is not None
             if source_is_reference:
                 lookup_method="本地引用"
             else:
-                source=await event.get_reply_message()
+                source=await read_reply()
                 if source is not None:
                     repeat_sources.remember(event, source)
         except BaseException:
-            lookup_seconds=time.perf_counter()-started
+            lookup_seconds=time.perf_counter()-lookup_started
             report("读取中断")
             raise
-        lookup_seconds=time.perf_counter()-started
+        lookup_seconds=time.perf_counter()-lookup_started
         if source is None:
             report("未提供原消息")
             await event.edit("请先回复一条要转发或复制的消息")
@@ -769,7 +768,7 @@ async def setup(ctx):
         except (TypeError,ValueError):interval=0.3
         raw_mode=cfg.get("repeat_mode",False)
         mode="copy" if (raw_mode is True or isinstance(raw_mode,str) and raw_mode.strip().lower()=="copy") else "forward"
-        topic=_repeat_topic(event,source)
+        topic=command_topic or _repeat_topic(None,source)
         completed=0
         for index in range(times):
             if index > 0 and interval:
@@ -802,7 +801,7 @@ async def setup(ctx):
                         and isinstance(error, MessageIdInvalidError)):
                     lookup_started=time.perf_counter()
                     try:
-                        current=await event.get_reply_message()
+                        current=await read_reply()
                     except BaseException:
                         lookup_seconds+=time.perf_counter()-lookup_started
                         report("读取中断")
@@ -815,7 +814,7 @@ async def setup(ctx):
                         return
                     source=current
                     repeat_sources.remember(event, source)
-                    topic=_repeat_topic(event,source)
+                    topic=command_topic or _repeat_topic(None,source)
                 action="复制" if mode=="copy" else "转发"
                 ctx.log.warning("[消息转发助手] 第 %d/%d 次%s失败: %r",index+1,times,action,error)
             else:
@@ -823,9 +822,38 @@ async def setup(ctx):
                 completed+=1
                 report("已发出")
         report("未发出结果")
+        if not completed:
+            await event.edit("复读未完成，请稍后重试；未自动补发")
+            return
         try:await event.delete()
         except Exception:pass
         ctx.log.info("[消息转发助手] 回复复读完成：%s/%s，模式=%s，会话=%s",completed,times,mode,event.chat_id)
+
+    @ctx.on_message(
+        pattern=lambda text:re.match(_repeat_pattern(ctx.config.get("repeat_command",".zf")),text or ""),
+        incoming=False,outgoing=True,interactive=True,priority=100,
+    )
+    async def repeat(event):
+        cfg=dict(ctx.config)
+        if not cfg.get("repeat_enabled",True) or not getattr(event,"out",True):return
+        command_text=event.raw_text or ""
+        times=_parse_repeat(command_text,cfg.get("repeat_command",".zf"),cfg.get("repeat_max_times",50))
+        if times is None or not command_tasks.claim(event,"command:repeat"):return
+        started=time.perf_counter()
+        # Capture the original reply/topic metadata before yielding the short
+        # entry. No reply RPC, storage access or status animation is added here.
+        source=repeat_sources.resolve(event)
+        command_topic=_repeat_topic(event,None)
+        command_message=getattr(event,"message",None)
+        read_reply=getattr(command_message,"get_reply_message",None) or event.get_reply_message
+        if getattr(event,"is_reply",None) is False:
+            await event.edit("请先回复一条要转发或复制的消息")
+            return
+        await command_tasks.submit(
+            "command:repeat",
+            lambda:run_repeat(event,cfg,times,started,source,command_topic,read_reply),
+            name="repeat-command",on_failure=event.edit,
+        )
 
     # 高频旁路仅做有界内存快照，不联网、不读写 Storage、不执行转发。
     # 业务处理器仍走原有调度，且不改变其他插件的事件传播。
