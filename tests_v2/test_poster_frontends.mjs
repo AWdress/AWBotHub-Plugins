@@ -77,18 +77,21 @@ try {
 const failures = []
 const blocked = []
 
-async function revealStyle(page, name) {
+async function revealOutput(page, name) {
   await page.waitForFunction(() => window.fixtureReady, { timeout: 10000 })
   const errors = await page.evaluate(() => window.errors)
   assert.deepEqual(errors, [], `${name}: mounting distributed Config`)
   const section = { red_packet_send: ['.rp-send-side-item', '发放与文案'],
     transfer: ['.tf-side-item', '排行榜'], zhuque_lottery: ['.side-item', '通知'] }[name]
   if (section) await page.locator(section[0]).filter({ hasText: section[1] }).click()
-  const select = page.locator('select:has(option[value="receipt"])')
+  const isTransfer = name === 'transfer'
+  const select = page.locator(isTransfer ? 'select:has(option[value="rich_table"])' : 'select:has(option[value="receipt"])')
   await select.waitFor({ state: 'visible', timeout: 10000 })
-  assert.equal(await select.count(), 1, `${name}: one visible message style control`)
+  assert.equal(await select.count(), 1, `${name}: one visible output control`)
   assert.deepEqual(await select.locator('option').evaluateAll(options => options.map(option => option.value)),
-    ['poster', 'receipt'], `${name}: available styles`)
+    isTransfer ? ['image', 'rich_table', 'text'] : ['poster', 'receipt'], `${name}: available output options`)
+  if (isTransfer) assert.equal(await page.locator('select:has(option[value="receipt"])').count(), 0,
+    'transfer: poster controls must not replace historical leaderboard output modes')
   return select
 }
 
@@ -108,32 +111,32 @@ try {
     })
     try {
       await page.goto(`${origin}/tests_v2/poster_frontend_fixture.html?plugin=${name}`)
-      let select = await revealStyle(page, name)
-      assert.equal(await select.inputValue(), 'poster', `${name}: missing configuration defaults to poster`)
-      await select.selectOption('receipt')
-      await page.getByRole('button', { name: /^保存(?:配置|设置|并应用)?$/ }).click()
-      await page.waitForFunction(() => window.saves.length === 1)
-      let saved = await page.evaluate(() => window.saves[0])
-      assert.equal(saved.message_style, 'receipt', `${name}: receipt saved`)
-      assert.deepEqual(saved.offline_preserved, { values: ['alpha', 'beta'], disabled: false },
-        `${name}: existing unrelated nested configuration preserved`)
-      await page.reload()
-      select = await revealStyle(page, name)
-      assert.equal(await select.inputValue(), 'receipt', `${name}: receipt retained after browser reload`)
-      await select.selectOption('poster')
-      await page.getByRole('button', { name: /^保存(?:配置|设置|并应用)?$/ }).click()
-      await page.waitForFunction(() => window.saves.length === 1)
-      saved = await page.evaluate(() => window.saves[0])
-      assert.equal(saved.message_style, 'poster', `${name}: poster saved again`)
-      await page.reload()
-      select = await revealStyle(page, name)
-      assert.equal(await select.inputValue(), 'poster', `${name}: poster retained after browser reload`)
+      const transfer = name === 'transfer'
+      const field = transfer ? 'rank_output' : 'message_style'
+      const initial = transfer ? 'image' : 'poster'
+      let select = await revealOutput(page, name)
+      assert.equal(await select.inputValue(), initial, `${name}: historical default preserved`)
+      // Transfer retains all three original modes, not compact poster/receipt;
+      // every saved mode must survive a fresh distributed-module mount.
+      for (const value of transfer ? ['rich_table', 'text', 'image'] : ['receipt', 'poster']) {
+        await select.selectOption(value)
+        await page.getByRole('button', { name: /^保存(?:配置|设置|并应用)?$/ }).click()
+        await page.waitForFunction(() => window.saves.length === 1)
+        const saved = await page.evaluate(() => window.saves[0])
+        assert.equal(saved[field], value, `${name}: ${value} saved`)
+        if (transfer) assert.equal(saved.message_style, undefined, 'transfer: do not add poster configuration')
+        assert.deepEqual(saved.offline_preserved, { values: ['alpha', 'beta'], disabled: false },
+          `${name}: existing unrelated nested configuration preserved`)
+        await page.reload()
+        select = await revealOutput(page, name)
+        assert.equal(await select.inputValue(), value, `${name}: ${value} retained after browser reload`)
+      }
       assert.deepEqual(await page.evaluate(() => window.errors), [], `${name}: Vue errors`)
       assert.deepEqual(await page.evaluate(() => window.toasts.filter(item => item.level === 'error')), [],
         `${name}: unexpected errors reported by production page`)
       assert.deepEqual(errors, [], `${name}: browser script errors`)
       assert.deepEqual(missing, [], `${name}: missing distributed assets`)
-      console.log(`PASS ${name}: built Config, default poster, receipt/poster save and browser reload`)
+      console.log(`PASS ${name}: built Config, ${transfer ? 'original image/rich_table/text' : 'poster/receipt'} save and browser reload`)
     } catch (error) {
       failures.push({ name, error: error.stack || String(error),
         fixtureErrors: await page.evaluate(() => window.errors || []).catch(() => []),

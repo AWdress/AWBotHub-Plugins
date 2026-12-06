@@ -10,7 +10,7 @@ VERSIONS = {
     'red_packet_send': '2.0.9', 'human_lottery': '2.0.9', 'hhan_lottery': '2.1.1',
     'u2_dmhy': '2.0.5', 'pterclub_bonus': '2.0.7', 'bomb_game': '2.0.4',
     'quiz_game': '2.0.8', 'keyword_auto_reply': '2.0.6', 'platform_release': '0.1.0',
-    'transfer': '2.1.3', 'digital_pet': '2.1.5', 'zhuque_lottery': '2.1.2',
+    'transfer': '2.1.4', 'digital_pet': '2.1.5', 'zhuque_lottery': '2.1.2',
 }
 
 
@@ -36,7 +36,8 @@ class MetadataTests(unittest.TestCase):
                 self.assertIn('Pillow>=10.0', entry['requirements'])
                 self.assertEqual(manifest[plugin_id]['version'], version)
                 self.assertEqual(sorted(manifest[plugin_id]['requirements']), sorted(entry['requirements']))
-                self.assertTrue(manifest[plugin_id]['changelog'].startswith('v' + version + ' 单条海报图文'))
+                heading = ' 恢复原排行榜样式' if plugin_id == 'transfer' else ' 单条海报图文'
+                self.assertTrue(manifest[plugin_id]['changelog'].startswith('v' + version + heading))
                 for source in [base / 'core.py']:
                     if source.exists() and (core := metadata(source)):
                         self.assertEqual(core['version'], version)
@@ -64,6 +65,13 @@ class MetadataTests(unittest.TestCase):
         for plugin_id in VERSIONS:
             with self.subTest(plugin_id=plugin_id):
                 base = ROOT / 'plugins_v2' / plugin_id
+                if plugin_id == 'transfer':
+                    source = (base / 'frontend' / 'src' / 'Config.vue').read_text(encoding='utf-8')
+                    self.assertIn('rank_output', source)
+                    self.assertNotIn('message_style', source)
+                    for value in ('image', 'rich_table', 'text'):
+                        self.assertIn("v: '" + value + "'", source)
+                    continue
                 entry = metadata(base / '__init__.py')
                 if entry.get('render_mode') != 'vue':
                     self.assert_style_schema(base / '__init__.py', entry['config_schema'])
@@ -87,11 +95,19 @@ class MetadataTests(unittest.TestCase):
                 self.assertGreaterEqual(source.count('message_style'), 3, str(base))
                 self.assertTrue('saveConfig' in source and 'getConfig' in source, str(base))
 
-    def test_all_twelve_plugins_ship_identical_local_style_helpers_and_fonts(self):
+    def test_eleven_poster_plugins_ship_identical_helpers_transfer_keeps_original_renderer(self):
         helpers = []
         for plugin_id in VERSIONS:
             with self.subTest(plugin_id=plugin_id):
                 base = ROOT / 'plugins_v2' / plugin_id
+                if plugin_id == 'transfer':
+                    self.assertFalse((base / '_poster.py').exists())
+                    self.assertFalse((base / '_poster_assets').exists())
+                    source = (base / 'core.py').read_text(encoding='utf-8')
+                    self.assertNotIn('send_poster', source)
+                    self.assertIn('lb.render_image(', source)
+                    self.assertIn('lb.render_rich_table(', source)
+                    continue
                 helpers.append((base / '_poster.py').read_bytes())
                 self.assertTrue((base / '_poster_assets' / 'NotoSerifSC-Regular.otf').is_file())
                 module = ast.parse(helpers[-1])

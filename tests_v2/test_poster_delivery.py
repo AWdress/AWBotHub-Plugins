@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PACKAGES = (
     "bomb_game", "digital_pet", "hhan_lottery", "human_lottery",
     "keyword_auto_reply", "platform_release", "pterclub_bonus", "quiz_game",
-    "red_packet_send", "transfer", "u2_dmhy", "zhuque_lottery",
+    "red_packet_send", "u2_dmhy", "zhuque_lottery",
 )
 
 

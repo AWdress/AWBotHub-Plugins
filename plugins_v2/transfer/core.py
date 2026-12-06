@@ -43,7 +43,6 @@ from ._ssd_receipt import (
 )
 from . import _leaderboard as lb
 from ._command_runtime import CommandTasks
-from ._poster import send_poster
 
 # 站点（群组ID/转账bot/货币/解析方式）全部内置写死在 _sites.py 的 _BUILTIN_SITES，
 # 用户只通过 Vue 界面（frontend/src/Config.vue）的每站点开关决定是否监听/致谢/上榜。
@@ -52,7 +51,7 @@ from ._poster import send_poster
 __plugin__ = {
     "name": "多站点转账",
     "id": "transfer",
-    "version": "2.1.3",
+    "version": "2.1.4",
     "requirements": ["Pillow>=10.0", "imgkit>=1.2"],
     "author": "AWdress",
     "scope": "user",
@@ -70,10 +69,13 @@ __plugin__["changelog"] = "v2.1.1 人形命令优先响应\n- 精确筛选本人
 
 __plugin__["changelog"] = "v2.1.2 修复 SSD 成功回执关联\n- 兼容新版内联确认按钮，可靠缓存确认消息与实际金额，预览不记账\n- 区分论坛话题根引用与真实转账回复，按同话题和已核实双方严格关联\n- 细分缺失缓存、引用不匹配、身份金额冲突和多候选原因，不猜测同额历史转账\n- 保留本人请求校验、持久防重和成功后通知排行榜；本插件不点击确认按钮\n\n" + __plugin__["changelog"]
 
+__plugin__["changelog"] = "v2.1.3 单条海报图文\n- 致谢、自动榜单和榜单查询统一单条海报，保留独立开关、回复对象与自动清理。\n- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n\n" + __plugin__["changelog"]
+
+__plugin__["changelog"] = "v2.1.4 恢复原排行榜样式\n- 恢复原有排行榜图片、Premium 富文本表格和文本输出，沿用已保存的输出形式\n- 移除误加入的典藏海报／简洁票据样式，不改变其他插件的展示\n- 保留 SSD 成功回执关联、记账防重、原有致谢及自动清理行为\n\n" + __plugin__["changelog"]
+
 # vue 模式无 config_schema：配置默认值集中此处备查（后端各处 ctx.config.get(k, 默认) 已带默认，
 # 前端 Config.vue 用同一套默认初始化表单）。站点默认标签见 _sites._BUILTIN_SITES 的 default_on。
 DEFAULTS = {
-    "message_style": "poster",
     "site_audiences": ["on", "notify", "lb_in", "lb_out"],
     "site_hddolby": ["on", "notify", "lb_in", "lb_out"],
     "site_azusa": ["on", "notify", "lb_in", "lb_out"],
@@ -320,7 +322,7 @@ async def setup(ctx):
             own_media = bool(getattr(message, "media", None) or getattr(message, "photo", None) or getattr(message, "document", None))
             status = await message.reply("处理中…") if own_media else (await message.edit("处理中…") or message)
             await command_tasks.submit(
-                "command:rank", lambda: _do_rank_command(ctx, store, status, args, _rank_size, client=event.client),
+                "command:rank", lambda: _do_rank_command(ctx, store, status, args, _rank_size),
                 name="transfer-rank-command", on_failure=status.edit,
             )
         except Exception as e:
@@ -911,8 +913,8 @@ def user_identity_from_user(fu) -> tuple[int, str]:
 # ─── 记录 + 通知 ───────────────────────────────────────────────────────────────
 # 对齐原项目 core/services/transfer_service.py::_send_combined_notification：
 #   - 记录 → 组合致谢；致谢/榜单回复「对手方消息」（target），而非 bot 确认消息。
-#   - 致谢及榜单统一为单条海报＋图注，历史输出配置继续保留。
-#   - 仅本地出图失败允许文字降级；发送结果未知时不补发。
+#   - 图片模式：致谢正文 + <i>附注</i> 作为图片 caption；发图失败回退精修版文字榜。
+#   - 文字模式/无图能力：致谢正文 + <blockquote>精修版文字榜</blockquote>。
 async def _record_and_notify(ctx, store, client, message, target, site, direction,
                              user_id, user_name, amount, rank_size_fn, *, source_key=None):
     if source_key and store.is_source_duplicate(site.site_name, source_key):
@@ -984,43 +986,71 @@ async def _record_and_notify(ctx, store, client, message, target, site, directio
             me = None
     owner_name = getattr(me, "first_name", "") if me else ""
     chat_id = message.chat_id
-    parts = [text] if text else []
-    if entries:
-        parts.append(lb.render_rich_table(
-            entries, site.site_name, site.bonus_name, direction, owner_name
-        ))
-    word = "打赏" if direction == "in" else "赏赐"
-    details = []
-    if notif_on:
-        details = [
-            ("累计次数", f"{stat['count']} 次"),
-            ("累计金额", f"{lb._fmt_plain(stat['total'])} {site.bonus_name}"),
-        ]
+    sent = None
+    output_mode = str(ctx.config.get("rank_output", "text") or "text").strip().lower()
+    want_image = output_mode == "image"
+    want_rich_table = output_mode == "rich_table"
     try:
-        sent = await send_poster(
-            client, chat_id, "\n".join(parts),
-            reply_to=getattr(target, "id", None) if target is not None else None,
-            title=f"{site.site_name} · {word}{'回执' if notif_on else '总榜'}",
-            value=lb._fmt_amount(abs(amount)) if notif_on else f"TOP {len(entries)}",
-            unit=site.bonus_name if notif_on else "",
-            details=details, theme="gold" if direction == "in" else "indigo",
-            style=ctx.config.get("message_style", "poster"),
-        )
-    except asyncio.CancelledError:
-        raise
-    except Exception as error:
-        ctx.log.warning("致谢/排行榜海报未确认（%s），未自动补发", type(error).__name__)
-        return
-    if not sent.confirmed:
-        ctx.log.warning("致谢/排行榜海报未返回已确认的消息 ID，未自动补发")
+        if entries and want_image:
+            img = lb.render_image(entries, site.site_name, site.bonus_name,
+                                  direction, owner_name, ctx.data_dir)
+            if img:
+                caption_parts = []
+                if text:
+                    caption_parts.append(text)
+                caption_parts.append(lb.render_extra(owner_name, direction, len(entries)).strip())
+                try:
+                    sent = await _send_reply(client, chat_id, target, photo=img,
+                                             caption="\n".join(caption_parts))
+                except Exception as photo_err:  # noqa: BLE001 - 发图失败回退文本
+                    ctx.log.warning("[排行榜] 发图失败，回退文本: %r", photo_err)
+                finally:
+                    try:
+                        import os
+                        if os.path.exists(img):
+                            os.unlink(img)
+                    except Exception:
+                        pass
+            else:
+                ctx.log.warning("[排行榜] 出图未生成（imgkit=%s pil=%s），回退文本",
+                                lb._imgkit_available(), lb._pil_available())
+        if sent is None and want_rich_table and entries:
+            rich_parts = []
+            if text:
+                rich_parts.append(text)
+            rich_parts.append(lb.render_rich_table(
+                entries, site.site_name, site.bonus_name, direction, owner_name
+            ))
+            try:
+                sent = await _send_rich_reply(ctx, chat_id, target, "\n".join(rich_parts))
+            except Exception as rich_err:  # noqa: BLE001 - Premium 能力不可用时回退
+                ctx.log.warning("[排行榜] Premium 富文本表格发送失败，回退文本: %r", rich_err)
+        if sent is None:
+            parts = []
+            if text:
+                parts.append(text)
+            if entries:
+                table = lb.render_text_fallback(entries, owner_name, direction,
+                                                site.bonus_name)
+                parts.append(f"<blockquote>{table}</blockquote>")
+            if not parts:
+                return
+            sent = await _send_reply(client, chat_id, target, text="\n".join(parts))
+    except Exception as e:
+        ctx.log.warning("发送致谢/排行榜消息失败: %r", e)
         return
 
-    # 仅清理发送回执确认属于当前会话的消息；榜单仍按原规则保留 15 秒。
-    for sent_id in sent.ids:
-        ctx.create_task(
-            _auto_delete(ctx, client, message.chat_id, sent_id, 15),
-            name=f"transfer-auto-delete:{message.chat_id}:{sent_id}",
-        )
+    # 15 秒后自删。不要依赖不同发送接口返回对象上的 delete() 实现；统一使用
+    # 当前用户客户端按 chat_id/message_id 删除，兼容文本、图片与富文本返回值。
+    if sent is not None:
+        sent_id = _sent_message_id(sent)
+        if sent_id:
+            ctx.create_task(
+                _auto_delete(ctx, client, message.chat_id, sent_id, 15),
+                name=f"transfer-auto-delete:{message.chat_id}:{sent_id}",
+            )
+        else:
+            ctx.log.warning("排行榜消息已发送，但返回值缺少消息 ID，无法自动删除")
 
 
 def _sent_message_id(value) -> int:
@@ -1075,8 +1105,21 @@ async def _send_reply(client, chat_id, target, text=None, photo=None, caption=No
     return await client.send_message(chat_id, text, parse_mode="html")
 
 
+async def _send_rich_reply(ctx, chat_id, target, html_text):
+    """Use the platform Rich Message proxy; ordinary HTML cannot render tables."""
+    user_proxy = getattr(ctx, "user", None)
+    if user_proxy is None or not await user_proxy.supports_native_rich():
+        raise RuntimeError("当前用户账号不支持原生 Rich Message")
+    # Kurigram 2.2.24 Rich Message replies require a ReplyParameters object.
+    # The plugin contract forbids importing Pyrogram types directly and the
+    # platform proxy intentionally accepts no numeric reply shortcut yet, so
+    # send the native table as a standalone message instead of passing the
+    # unsupported reply_to_message_id keyword.
+    return await user_proxy.send_rich(chat_id, html_text, format="html")
+
+
 # ─── 排行榜命令 ──────────────────────────────────────────────────────────────
-async def _do_rank_command(ctx, store, message, args, rank_size_fn, *, client=None):
+async def _do_rank_command(ctx, store, message, args, rank_size_fn):
     """.<命令词> [站点名] [in/out]"""
     site_filter = None
     direction = None
@@ -1109,47 +1152,37 @@ async def _do_rank_command(ctx, store, message, args, rank_size_fn, *, client=No
         for s in lst:
             bonus_by_site.setdefault(s.site_name, s.bonus_name)
 
+    blocks = []
     rich_blocks = []
-    row_count = 0
     for site_name in sites:
         bonus = bonus_by_site.get(site_name, "")
         for d in directions:
             entries = store.leaderboard(site_name, d, size)
             if not entries:
                 continue
+            blocks.append(lb.render_text(entries, site_name, bonus, d))
             rich_blocks.append(lb.render_rich_table(entries, site_name, bonus, d))
-            row_count += len(entries)
-    if not rich_blocks:
+    if not blocks:
         await message.edit("暂无符合条件的排行榜数据。")
         return
 
-    try:
-        sent = await send_poster(
-            client if client is not None else message.client,
-            message.chat_id, "\n\n".join(rich_blocks), reply_to=message.id,
-            title="转账排行榜", value=str(row_count), unit="条榜单记录",
-            details=[("站点", "、".join(sites)), ("榜单数", str(len(rich_blocks)))], theme="blue",
-            style=ctx.config.get("message_style", "poster"),
-        )
-        if not sent.confirmed:
-            raise RuntimeError("Leaderboard delivery was not confirmed")
-    except asyncio.CancelledError:
-        raise
-    except Exception as error:
-        ctx.log.warning("[排行榜命令] 海报发送未确认（%s），未自动补发", type(error).__name__)
+    out = "\n\n".join(blocks)
+    output_mode = str(ctx.config.get("rank_output", "text") or "text").strip().lower()
+    rich_out = "\n\n".join(rich_blocks) if output_mode == "rich_table" else ""
+    if rich_out:
         try:
-            await message.edit("排行榜发送结果未确认，请先查看群内消息。", parse_mode=None)
-        except asyncio.CancelledError:
-            raise
-        except Exception as edit_error:
-            ctx.log.warning("[排行榜命令] 状态更新未确认（%s）", type(edit_error).__name__)
-        return
+            await _send_rich_reply(ctx, message.chat_id, None, rich_out)
+            try:
+                await message.delete()
+            except Exception:
+                pass
+            return
+        except Exception as rich_err:  # noqa: BLE001 - Premium 能力不可用时回退
+            ctx.log.warning("[排行榜命令] Premium 富文本表格发送失败，回退文本: %r", rich_err)
     try:
-        await message.delete()
-    except asyncio.CancelledError:
-        raise
-    except Exception as error:
-        ctx.log.warning("[排行榜命令] 海报已发送，命令提示清理失败（%s）", type(error).__name__)
+        await message.edit(out)
+    except Exception:
+        await message.reply(out)
 
 
 def _safe_int(v, default):
@@ -1167,5 +1200,3 @@ async def _auto_delete(ctx, client, chat_id: int, message_id: int, delay: int):
     except Exception as error:
         ctx.log.warning("排行榜消息自动删除失败 chat_id=%s message_id=%s: %r",
                         chat_id, message_id, error)
-
-__plugin__["changelog"] = "v2.1.3 单条海报图文\n- 致谢、自动榜单和榜单查询统一单条海报，保留独立开关、回复对象与自动清理。\n- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n\n" + __plugin__.get("changelog", "")

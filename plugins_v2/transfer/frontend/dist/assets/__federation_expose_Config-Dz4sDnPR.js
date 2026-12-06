@@ -191,35 +191,48 @@ const _hoisted_13 = { class: "tf-site-controls" };
 const _hoisted_14 = ["checked", "aria-label", "disabled", "onChange"];
 const _hoisted_15 = { class: "tf-group" };
 const _hoisted_16 = { class: "tf-row" };
-const _hoisted_17 = { class: "tf-row tf-row-separated" };
-const _hoisted_18 = { class: "tf-row tf-row-separated" };
-const _hoisted_19 = { class: "tf-group" };
-const _hoisted_20 = { class: "tf-range" };
-const _hoisted_21 = { class: "tf-row" };
-const _hoisted_22 = { class: "tf-unit" };
-const _hoisted_23 = { class: "tf-row" };
-const _hoisted_24 = { class: "tf-unit" };
-const _hoisted_25 = { class: "tf-group" };
-const _hoisted_26 = { class: "tf-switch-row tf-row-separated" };
-const _hoisted_27 = { class: "tf-savebar" };
-const _hoisted_28 = ["disabled"];
-const _hoisted_29 = {
+const _hoisted_17 = ["value"];
+const _hoisted_18 = {
+  key: 0,
+  class: "tf-tip tf-row-note"
+};
+const _hoisted_19 = {
+  key: 1,
+  class: "tf-tip tf-row-note"
+};
+const _hoisted_20 = {
+  key: 2,
+  class: "tf-tip tf-row-note"
+};
+const _hoisted_21 = { class: "tf-row tf-row-separated" };
+const _hoisted_22 = { class: "tf-row tf-row-separated" };
+const _hoisted_23 = { class: "tf-group" };
+const _hoisted_24 = { class: "tf-range" };
+const _hoisted_25 = { class: "tf-row" };
+const _hoisted_26 = { class: "tf-unit" };
+const _hoisted_27 = { class: "tf-row" };
+const _hoisted_28 = { class: "tf-unit" };
+const _hoisted_29 = { class: "tf-group" };
+const _hoisted_30 = { class: "tf-switch-row tf-row-separated" };
+const _hoisted_31 = { class: "tf-savebar" };
+const _hoisted_32 = ["disabled"];
+const _hoisted_33 = {
   class: "tf-pane",
   "aria-label": "排行榜与最近流水"
 };
-const _hoisted_30 = { class: "tf-toolbar" };
-const _hoisted_31 = ["disabled"];
-const _hoisted_32 = {
+const _hoisted_34 = { class: "tf-toolbar" };
+const _hoisted_35 = ["disabled"];
+const _hoisted_36 = {
   key: 0,
   value: ""
 };
-const _hoisted_33 = ["value"];
-const _hoisted_34 = ["aria-pressed", "disabled"];
-const _hoisted_35 = ["aria-pressed", "disabled"];
-const _hoisted_36 = ["disabled"];
-const _hoisted_37 = ["disabled"];
-const _hoisted_38 = { class: "tf-rank" };
-const _hoisted_39 = {
+const _hoisted_37 = ["value"];
+const _hoisted_38 = ["aria-pressed", "disabled"];
+const _hoisted_39 = ["aria-pressed", "disabled"];
+const _hoisted_40 = ["disabled"];
+const _hoisted_41 = ["disabled"];
+const _hoisted_42 = { class: "tf-rank" };
+const _hoisted_43 = {
   key: 0,
   class: "tf-history"
 };
@@ -246,8 +259,8 @@ const SITES = [
   { key: 'site_mocktest', label: 'MockTest', bonus: '测试', note: '默认关' },
 ];
 const TOGGLES = [{ v: 'on', l: '启用' }, { v: 'notify', l: '群内致谢' }, { v: 'lb_in', l: '打赏榜' }, { v: 'lb_out', l: '赏赐榜' }];
+const RANK_OUTPUTS = [{ v: 'image', l: '图片（默认）' }, { v: 'rich_table', l: '富文本表格（Premium）' }, { v: 'text', l: '文本' }];
 const DEFAULTS = {
-  message_style: 'poster',
   site_audiences: ['on', 'notify', 'lb_in', 'lb_out'], site_hddolby: ['on', 'notify', 'lb_in', 'lb_out'],
   site_azusa: ['on', 'notify', 'lb_in', 'lb_out'], site_zm: ['on', 'notify', 'lb_in', 'lb_out'],
   site_springsunday: ['on', 'notify', 'lb_in', 'lb_out'], site_hdsky: ['on', 'notify', 'lb_in', 'lb_out'],
@@ -294,9 +307,9 @@ async function loadConfig() {
     const saved = await props.host.getConfig();
     if (saved != null && (typeof saved !== 'object' || Array.isArray(saved))) throw new Error('配置格式不正确')
     Object.assign(cfg, DEFAULTS, saved || {});
-    cfg.message_style = cfg.message_style === 'receipt' ? 'receipt' : 'poster';
     // 不再把已迁走的自动确认字段写回排行榜配置。
     delete cfg['ssd_click_mode'];
+    if (!RANK_OUTPUTS.some(item => item.v === cfg.rank_output)) cfg.rank_output = 'text';
     for (const site of SITES) if (!Array.isArray(cfg[site.key])) cfg[site.key] = [];
     configReady.value = true;
   } catch (error) {
@@ -319,7 +332,7 @@ function toggle(key, value) {
 async function save() {
   if (!configReady.value || saving.value) return
   saving.value = true;
-  try { await props.host.saveConfig({ ...cfg, message_style: cfg.message_style === 'receipt' ? 'receipt' : 'poster' }); props.host.toast.success('配置已保存'); }
+  try { await props.host.saveConfig({ ...cfg }); props.host.toast.success('配置已保存'); }
   catch (error) { props.host.toast.error('保存失败：' + errorText(error)); }
   finally { saving.value = false; }
 }
@@ -489,25 +502,33 @@ return (_ctx, _cache) => {
                           ], 64))
                         : (group.value === 'rank')
                           ? (_openBlock(), _createElementBlock(_Fragment, { key: 1 }, [
-                              _cache[24] || (_cache[24] = _createElementVNode("div", { class: "tf-section-heading" }, [
+                              _cache[22] || (_cache[22] = _createElementVNode("div", { class: "tf-section-heading" }, [
                                 _createElementVNode("h3", null, "排行榜")
                               ], -1)),
                               _createElementVNode("section", _hoisted_15, [
                                 _createElementVNode("label", _hoisted_16, [
-                                  _cache[19] || (_cache[19] = _createElementVNode("span", null, "消息样式", -1)),
+                                  _cache[18] || (_cache[18] = _createElementVNode("span", null, "输出形式", -1)),
                                   _withDirectives(_createElementVNode("select", {
-                                    "onUpdate:modelValue": _cache[2] || (_cache[2] = $event => ((cfg.message_style) = $event)),
+                                    "onUpdate:modelValue": _cache[2] || (_cache[2] = $event => ((cfg.rank_output) = $event)),
                                     class: "tf-input"
-                                  }, [...(_cache[18] || (_cache[18] = [
-                                    _createElementVNode("option", { value: "poster" }, "典藏海报", -1),
-                                    _createElementVNode("option", { value: "receipt" }, "简洁票据", -1)
-                                  ]))], 512), [
-                                    [_vModelSelect, cfg.message_style]
+                                  }, [
+                                    (_openBlock(), _createElementBlock(_Fragment, null, _renderList(RANK_OUTPUTS, (option) => {
+                                      return _createElementVNode("option", {
+                                        key: option.v,
+                                        value: option.v
+                                      }, _toDisplayString(option.l), 9, _hoisted_17)
+                                    }), 64))
+                                  ], 512), [
+                                    [_vModelSelect, cfg.rank_output]
                                   ])
                                 ]),
-                                _cache[22] || (_cache[22] = _createElementVNode("p", { class: "tf-tip tf-row-note" }, "图片仅保留顶部摘要，正文放在同条消息图注；长名单仅展示前几名与总数，无需 Premium。", -1)),
-                                _createElementVNode("label", _hoisted_17, [
-                                  _cache[20] || (_cache[20] = _createElementVNode("span", null, "排行榜人数", -1)),
+                                (cfg.rank_output === 'rich_table')
+                                  ? (_openBlock(), _createElementBlock("p", _hoisted_18, "仅 Telegram Premium 会员账号可使用原生富文本表格；普通账号或发送失败时，会自动回退为正常文本排行榜。"))
+                                  : (cfg.rank_output === 'image')
+                                    ? (_openBlock(), _createElementBlock("p", _hoisted_19, "图片生成或发送失败时会自动回退为文本排行榜。"))
+                                    : (_openBlock(), _createElementBlock("p", _hoisted_20, "文本模式兼容所有账号。")),
+                                _createElementVNode("label", _hoisted_21, [
+                                  _cache[19] || (_cache[19] = _createElementVNode("span", null, "排行榜人数", -1)),
                                   _withDirectives(_createElementVNode("input", {
                                     "onUpdate:modelValue": _cache[3] || (_cache[3] = $event => ((cfg.rank_size) = $event)),
                                     class: "tf-input tf-small",
@@ -531,8 +552,8 @@ return (_ctx, _cache) => {
                                   onUpdate: _cache[5] || (_cache[5] = $event => (cfg.rank_command = $event))
                                 }, {
                                   default: _withCtx(() => [
-                                    _createElementVNode("label", _hoisted_18, [
-                                      _cache[21] || (_cache[21] = _createElementVNode("span", null, "命令词", -1)),
+                                    _createElementVNode("label", _hoisted_22, [
+                                      _cache[20] || (_cache[20] = _createElementVNode("span", null, "命令词", -1)),
                                       _withDirectives(_createElementVNode("input", {
                                         "onUpdate:modelValue": _cache[4] || (_cache[4] = $event => ((cfg.rank_command) = $event)),
                                         class: "tf-input"
@@ -543,20 +564,20 @@ return (_ctx, _cache) => {
                                   ]),
                                   _: 1
                                 }, 8, ["host", "value"]),
-                                _cache[23] || (_cache[23] = _createElementVNode("p", { class: "tf-tip tf-row-note" }, "在任意聊天发「.命令词 [站点] [in/out]」拉排行榜，如 .转账排行 hdsky in。", -1))
+                                _cache[21] || (_cache[21] = _createElementVNode("p", { class: "tf-tip tf-row-note" }, "在任意聊天发「.命令词 [站点] [in/out]」拉排行榜，如 .转账排行 hdsky in。", -1))
                               ])
                             ], 64))
                           : (group.value === 'delay')
                             ? (_openBlock(), _createElementBlock(_Fragment, { key: 2 }, [
-                                _cache[30] || (_cache[30] = _createElementVNode("div", { class: "tf-section-heading" }, [
+                                _cache[28] || (_cache[28] = _createElementVNode("div", { class: "tf-section-heading" }, [
                                   _createElementVNode("h3", null, "致谢延迟")
                                 ], -1)),
-                                _createElementVNode("section", _hoisted_19, [
-                                  _cache[29] || (_cache[29] = _createElementVNode("p", { class: "tf-tip tf-group-note" }, "记录到转账后等待若干秒再发致谢，模拟人工（0=不等）。", -1)),
-                                  _createElementVNode("div", _hoisted_20, [
-                                    _createElementVNode("label", _hoisted_21, [
-                                      _cache[26] || (_cache[26] = _createElementVNode("span", null, "最小", -1)),
-                                      _createElementVNode("div", _hoisted_22, [
+                                _createElementVNode("section", _hoisted_23, [
+                                  _cache[27] || (_cache[27] = _createElementVNode("p", { class: "tf-tip tf-group-note" }, "记录到转账后等待若干秒再发致谢，模拟人工（0=不等）。", -1)),
+                                  _createElementVNode("div", _hoisted_24, [
+                                    _createElementVNode("label", _hoisted_25, [
+                                      _cache[24] || (_cache[24] = _createElementVNode("span", null, "最小", -1)),
+                                      _createElementVNode("div", _hoisted_26, [
                                         _withDirectives(_createElementVNode("input", {
                                           "onUpdate:modelValue": _cache[6] || (_cache[6] = $event => ((cfg.notify_delay_min) = $event)),
                                           class: "tf-input tf-small",
@@ -571,12 +592,12 @@ return (_ctx, _cache) => {
                                             { number: true }
                                           ]
                                         ]),
-                                        _cache[25] || (_cache[25] = _createElementVNode("span", null, "秒", -1))
+                                        _cache[23] || (_cache[23] = _createElementVNode("span", null, "秒", -1))
                                       ])
                                     ]),
-                                    _createElementVNode("label", _hoisted_23, [
-                                      _cache[28] || (_cache[28] = _createElementVNode("span", null, "最大", -1)),
-                                      _createElementVNode("div", _hoisted_24, [
+                                    _createElementVNode("label", _hoisted_27, [
+                                      _cache[26] || (_cache[26] = _createElementVNode("span", null, "最大", -1)),
+                                      _createElementVNode("div", _hoisted_28, [
                                         _withDirectives(_createElementVNode("input", {
                                           "onUpdate:modelValue": _cache[7] || (_cache[7] = $event => ((cfg.notify_delay_max) = $event)),
                                           class: "tf-input tf-small",
@@ -591,7 +612,7 @@ return (_ctx, _cache) => {
                                             { number: true }
                                           ]
                                         ]),
-                                        _cache[27] || (_cache[27] = _createElementVNode("span", null, "秒", -1))
+                                        _cache[25] || (_cache[25] = _createElementVNode("span", null, "秒", -1))
                                       ])
                                     ])
                                   ])
@@ -599,13 +620,13 @@ return (_ctx, _cache) => {
                               ], 64))
                             : (group.value === 'adv')
                               ? (_openBlock(), _createElementBlock(_Fragment, { key: 3 }, [
-                                  _cache[33] || (_cache[33] = _createElementVNode("div", { class: "tf-section-heading" }, [
+                                  _cache[31] || (_cache[31] = _createElementVNode("div", { class: "tf-section-heading" }, [
                                     _createElementVNode("h3", null, "进阶")
                                   ], -1)),
-                                  _createElementVNode("section", _hoisted_25, [
-                                    _cache[32] || (_cache[32] = _createElementVNode("p", { class: "tf-tip tf-group-note" }, "SSD 自动确认转账已移到「SSD 助手」，请在新插件中单独开启。本插件不再点击确认，继续依据成功回执记账和发送排行榜。", -1)),
-                                    _createElementVNode("label", _hoisted_26, [
-                                      _cache[31] || (_cache[31] = _createElementVNode("span", null, "每笔转账推送给平台主人", -1)),
+                                  _createElementVNode("section", _hoisted_29, [
+                                    _cache[30] || (_cache[30] = _createElementVNode("p", { class: "tf-tip tf-group-note" }, "SSD 自动确认转账已移到「SSD 助手」，请在新插件中单独开启。本插件不再点击确认，继续依据成功回执记账和发送排行榜。", -1)),
+                                    _createElementVNode("label", _hoisted_30, [
+                                      _cache[29] || (_cache[29] = _createElementVNode("span", null, "每笔转账推送给平台主人", -1)),
                                       _withDirectives(_createElementVNode("input", {
                                         "onUpdate:modelValue": _cache[8] || (_cache[8] = $event => ((cfg.owner_notify) = $event)),
                                         type: "checkbox",
@@ -617,20 +638,20 @@ return (_ctx, _cache) => {
                                   ])
                                 ], 64))
                               : _createCommentVNode("", true),
-                      _createElementVNode("footer", _hoisted_27, [
-                        _cache[34] || (_cache[34] = _createElementVNode("p", null, "修改后请保存，配置仅在保存后生效。", -1)),
+                      _createElementVNode("footer", _hoisted_31, [
+                        _cache[32] || (_cache[32] = _createElementVNode("p", null, "修改后请保存，配置仅在保存后生效。", -1)),
                         _createElementVNode("button", {
                           type: "button",
                           class: "tf-button tf-primary",
                           disabled: saving.value || !configReady.value,
                           onClick: save
-                        }, _toDisplayString(saving.value ? '保存中…' : '保存配置'), 9, _hoisted_28)
+                        }, _toDisplayString(saving.value ? '保存中…' : '保存配置'), 9, _hoisted_32)
                       ])
                     ])
                   ]))
                 : _createCommentVNode("", true),
-              _withDirectives(_createElementVNode("section", _hoisted_29, [
-                _createElementVNode("div", _hoisted_30, [
+              _withDirectives(_createElementVNode("section", _hoisted_33, [
+                _createElementVNode("div", _hoisted_34, [
                   _withDirectives(_createElementVNode("select", {
                     "onUpdate:modelValue": _cache[9] || (_cache[9] = $event => ((lbSite).value = $event)),
                     class: "tf-input tf-site-select",
@@ -639,15 +660,15 @@ return (_ctx, _cache) => {
                     onChange: loadLeaderboard
                   }, [
                     (!sites.value.length)
-                      ? (_openBlock(), _createElementBlock("option", _hoisted_32, "（无数据）"))
+                      ? (_openBlock(), _createElementBlock("option", _hoisted_36, "（无数据）"))
                       : _createCommentVNode("", true),
                     (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(sites.value, (site) => {
                       return (_openBlock(), _createElementBlock("option", {
                         key: site.name,
                         value: site.name
-                      }, _toDisplayString(site.name) + _toDisplayString(site.has_data ? '' : '（空）'), 9, _hoisted_33))
+                      }, _toDisplayString(site.name) + _toDisplayString(site.has_data ? '' : '（空）'), 9, _hoisted_37))
                     }), 128))
-                  ], 40, _hoisted_31), [
+                  ], 40, _hoisted_35), [
                     [_vModelSelect, lbSite.value]
                   ]),
                   _createElementVNode("div", {
@@ -661,28 +682,28 @@ return (_ctx, _cache) => {
                       "aria-pressed": lbDir.value === 'in',
                       disabled: resetting.value,
                       onClick: _cache[10] || (_cache[10] = $event => {lbDir.value = 'in'; loadLeaderboard();})
-                    }, "打赏榜(转入)", 10, _hoisted_34),
+                    }, "打赏榜(转入)", 10, _hoisted_38),
                     _createElementVNode("button", {
                       type: "button",
                       class: _normalizeClass(['tf-direction-button', { on: lbDir.value === 'out' }]),
                       "aria-pressed": lbDir.value === 'out',
                       disabled: resetting.value,
                       onClick: _cache[11] || (_cache[11] = $event => {lbDir.value = 'out'; loadLeaderboard();})
-                    }, "赏赐榜(转出)", 10, _hoisted_35)
+                    }, "赏赐榜(转出)", 10, _hoisted_39)
                   ], 4),
-                  _cache[35] || (_cache[35] = _createElementVNode("span", { class: "tf-grow" }, null, -1)),
+                  _cache[33] || (_cache[33] = _createElementVNode("span", { class: "tf-grow" }, null, -1)),
                   _createElementVNode("button", {
                     type: "button",
                     class: "tf-button",
                     disabled: lbLoading.value || resetting.value,
                     onClick: loadSites
-                  }, "刷新", 8, _hoisted_36),
+                  }, "刷新", 8, _hoisted_40),
                   _createElementVNode("button", {
                     type: "button",
                     class: "tf-button tf-danger",
                     disabled: !lbSite.value || lbLoading.value || resetting.value,
                     onClick: resetSite
-                  }, _toDisplayString(resetting.value?'清空中…':'清空该站'), 9, _hoisted_37)
+                  }, _toDisplayString(resetting.value?'清空中…':'清空该站'), 9, _hoisted_41)
                 ]),
                 _createVNode(_unref(DataTable), {
                   page: rankPage.value,
@@ -697,14 +718,14 @@ return (_ctx, _cache) => {
                   onRetry: loadSites
                 }, {
                   "cell-rank": _withCtx(({ value }) => [
-                    _createElementVNode("span", _hoisted_38, _toDisplayString(value), 1)
+                    _createElementVNode("span", _hoisted_42, _toDisplayString(value), 1)
                   ]),
                   _: 1
                 }, 8, ["page", "columns", "rows", "loading", "error", "empty-title"]),
                 (recent.value.length)
-                  ? (_openBlock(), _createElementBlock("div", _hoisted_39, [
+                  ? (_openBlock(), _createElementBlock("div", _hoisted_43, [
                       _createElementVNode("h3", null, [
-                        _cache[36] || (_cache[36] = _createTextVNode("最近流水", -1)),
+                        _cache[34] || (_cache[34] = _createTextVNode("最近流水", -1)),
                         _createElementVNode("span", null, _toDisplayString(recent.value.length) + " 条", 1)
                       ]),
                       _createVNode(_unref(DataTable), {
@@ -729,6 +750,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-f36b6ee3"]]);
+const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-25bcadb9"]]);
 
 export { IosSettings as I, _export_sfc as _, Config as default };
