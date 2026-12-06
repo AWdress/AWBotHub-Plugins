@@ -10,14 +10,15 @@ import random
 import re
 import time
 from ._command_runtime import CommandTasks
-from ._rich import send_rich
+from ._poster import send_poster
 
 
 
 __plugin__ = {
     "name": "幸运抽奖",
     "id": "human_lottery",
-    "version": "2.0.8",
+    "version": "2.0.9",
+    "requirements": ["Pillow>=10.0"],
     "author": "AWdress",
     "scope": "user",
     "default_enabled": False,
@@ -34,6 +35,7 @@ __plugin__["changelog"] = "v2.0.8 抽奖富文本展示\n- 公告、开奖结果
 
 
 DEFAULTS = {
+    "message_style": "poster",
     "enabled": True,
     "create_word": "创建抽奖",
     "status_word": "抽奖状态",
@@ -256,9 +258,12 @@ class LotteryManager:
         )
         announcement_ids = set()
         try:
-            announcement = await send_rich(
+            announcement = await send_poster(
                 client, message.chat_id, text,
                 on_sent=lambda delivery: announcement_ids.update(delivery.ids),
+                title=f"幸运抽奖 #{lottery_id}", value=params["prize"],
+                details=(f"{params['winners']} 个中奖名额", draw_rule), theme="gold",
+                style=self.ctx.config.get("message_style", "poster"),
             )
         except (Exception, asyncio.CancelledError):
             if announcement_ids:
@@ -443,10 +448,13 @@ class LotteryManager:
                 lottery_id=activity["lottery_id"], keyword=html.escape(activity["keyword"]),
                 announcement_link=activity["announcement_link"],
             )
-            result_message = await send_rich(
+            result_message = await send_poster(
                 activity["client"], activity["chat_id"], text,
                 reply_to=activity["announcement_id"],
                 on_sent=lambda delivery: activity["message_ids"].update(delivery.ids),
+                title=f"幸运开奖 #{activity['lottery_id']}", value=activity["prize"],
+                details=(f"{len(participants)} 人参与 · {len(winners)} 人中奖",), theme="gold",
+                style=self.ctx.config.get("message_style", "poster"),
             )
             activity["message_ids"].update(result_message.ids)
             award_result = await self._send_awards(activity, winners)
@@ -458,10 +466,13 @@ class LotteryManager:
                 prize=html.escape(activity["prize"]), participants=len(participants),
                 minimum=minimum, lottery_id=activity["lottery_id"],
             )
-            result_message = await send_rich(
+            result_message = await send_poster(
                 activity["client"], activity["chat_id"], text,
                 reply_to=activity["announcement_id"],
                 on_sent=lambda delivery: activity["message_ids"].update(delivery.ids),
+                title=f"幸运抽奖 #{activity['lottery_id']} · 人数不足", value=activity["prize"],
+                details=(f"{len(participants)} 人参与 · 至少需要 {minimum} 人",), theme="gold",
+                style=self.ctx.config.get("message_style", "poster"),
             )
             activity["message_ids"].update(result_message.ids)
             status = "人数不足"
@@ -548,11 +559,14 @@ class LotteryManager:
         if task and task is not asyncio.current_task() and not task.done():
             task.cancel()
         try:
-            cancel_message = await send_rich(
+            cancel_message = await send_poster(
                 activity["client"], activity["chat_id"],
                 f"<b>抽奖 #{activity['lottery_id']} 已取消</b>\n大家不用再发参与关键词啦～",
                 reply_to=activity["announcement_id"],
                 on_sent=lambda delivery: activity["message_ids"].update(delivery.ids),
+                title=f"幸运抽奖 #{activity['lottery_id']} · 已取消", value=activity["prize"],
+                details=(f"{len(activity['participants'])} 人参与",), theme="gold",
+                style=self.ctx.config.get("message_style", "poster"),
             )
         except (Exception, asyncio.CancelledError):
             if self.active.get(key) is activity and activity["status"] == "取消中":
@@ -612,18 +626,20 @@ class LotteryManager:
             if activity["draw_mode"] == "time"
             else f"开奖条件：满 {activity['participant_target']} 人（还差 {max(0, activity['participant_target'] - len(activity['participants']))} 人）"
         )
-        status_message = await send_rich(
+        status_message = await send_poster(
             client, chat_id,
-            f"<b>🎟 抽奖 #{activity['lottery_id']} 状态</b>"
-            "<table><tr><th>项目</th><th>内容</th></tr>"
-            f"<tr><td>奖品</td><td>{html.escape(activity['prize'])}</td></tr>"
-            f"<tr><td>参与人数</td><td>{len(activity['participants'])} 人</td></tr>"
-            f"<tr><td>中奖名额</td><td>{activity['winner_count']} 人</td></tr>"
-            f"<tr><td>开奖</td><td>{html.escape(rule)}</td></tr>"
-            f"<tr><td>参与关键词</td><td><code>{html.escape(activity['keyword'])}</code></td></tr>"
-            "</table>",
+            f"<b>🎟 抽奖 #{activity['lottery_id']} 状态</b>\n\n"
+            f"奖品：{html.escape(activity['prize'])}\n"
+            f"参与人数：{len(activity['participants'])} 人\n"
+            f"中奖名额：{activity['winner_count']} 人\n"
+            f"{html.escape(rule)}\n\n"
+            f"参与关键词：<code>{html.escape(activity['keyword'])}</code>",
             reply_to=activity["announcement_id"],
             on_sent=lambda delivery: activity["message_ids"].update(delivery.ids),
+            title=f"幸运抽奖 #{activity['lottery_id']} · 进行中", value=activity["prize"],
+            details=(f"{len(activity['participants'])} 人参与 · {activity['winner_count']} 个中奖名额", rule),
+            style=self.ctx.config.get("message_style", "poster"),
+            theme="gold",
         )
         activity["message_ids"].update(status_message.ids)
 
@@ -794,3 +810,5 @@ async def teardown(ctx):
         _manager.close()
     _manager = None
     ctx.log.info("幸运抽奖插件已停用")
+
+__plugin__["changelog"] = "v2.0.9 单条海报图文\n- 公告、状态、开奖结果和取消通知统一海报；保留模板、引用参与与中奖名单。\n- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n\n" + __plugin__.get("changelog", "")

@@ -15,6 +15,7 @@ const props = defineProps({
 const { LoadingState, ErrorState, DataTable, confirm } = useHostUi(props.host)
 
 const DEFAULTS = {
+  message_style: 'poster',
   enabled: true, create_word: '创建红包', status_word: '红包状态', end_word: '结束红包',
   code_length: 4, text_mode: false, rotate_code: false,
   max_amount: 0, max_count: 0, activity_timeout_minutes: 30, end_delete_delay: 10,
@@ -74,6 +75,7 @@ async function loadConfig() {
     const saved = await props.host.getConfig()
     if (saved != null && (typeof saved !== 'object' || Array.isArray(saved))) throw new Error('配置格式不正确')
     Object.assign(cfg, DEFAULTS, saved || {})
+    cfg.message_style = cfg.message_style === 'receipt' ? 'receipt' : 'poster'
     configReady.value = true
   } catch (e) {
     loadError.value = '读取配置失败：' + (e.message || e)
@@ -87,7 +89,7 @@ async function save() {
   if (!configReady.value || saving.value) return
   saving.value = true
   try {
-    await props.host.saveConfig({ ...cfg })
+    await props.host.saveConfig({ ...cfg, message_style: cfg.message_style === 'receipt' ? 'receipt' : 'poster' })
     props.host.toast.success('配置已保存')
   } catch (e) {
     props.host.toast.error('保存失败：' + (e.message || e))
@@ -177,7 +179,7 @@ function switchTab(t) {
           <template v-else-if="group === 'captcha'">
             <h3 class="rp-send-title">口令与验证码</h3>
             <section class="rp-send-group">
-              <label class="rp-send-switch-row"><span class="rp-send-label">文字口令（不用图片）<span id="text-mode-help" class="rp-send-note">默认关闭，使用验证码图片。开启后直接公布完整口令，点击或长按口令复制，再发到群里参与；文字模式不防复制脚本。</span></span><span class="rp-send-switch"><input v-model="cfg.text_mode" type="checkbox" role="switch" aria-describedby="text-mode-help" /><span class="rp-send-switch-track" aria-hidden="true"></span></span></label>
+              <label class="rp-send-switch-row"><span class="rp-send-label">文字口令（可复制）<span id="text-mode-help" class="rp-send-note">默认关闭，验证码嵌入海报。开启后在海报说明中公布完整口令，点击或长按复制，再发到群里参与；文字模式不防复制脚本。</span></span><span class="rp-send-switch"><input v-model="cfg.text_mode" type="checkbox" role="switch" aria-describedby="text-mode-help" /><span class="rp-send-switch-track" aria-hidden="true"></span></span></label>
               <label class="rp-send-switch-row"><span class="rp-send-label">口令一次性有效<span id="rotate-code-help" class="rp-send-note">默认关闭，同一口令可供多人领取。开启后，每领取一份就换新口令，旧口令立即失效；图片、文字模式都适用。无论是否开启，每人都只能领一次。</span></span><span class="rp-send-switch"><input v-model="cfg.rotate_code" type="checkbox" role="switch" aria-describedby="rotate-code-help" /><span class="rp-send-switch-track" aria-hidden="true"></span></span></label>
               <label class="rp-send-row"><span class="rp-send-label">验证码位数<span class="rp-send-note">4–8 位，默认 4 位，不区分大小写</span></span>
                 <input v-model.number="cfg.code_length" class="rp-send-input rp-send-small" type="number" min="4" max="8" /></label>
@@ -198,6 +200,7 @@ function switchTab(t) {
           <template v-else-if="group === 'send'">
             <h3 class="rp-send-title">发放与文案</h3>
             <section class="rp-send-group">
+              <label class="rp-send-row"><span class="rp-send-label">消息样式<span class="rp-send-note">图片仅保留顶部摘要，正文放在同条消息图注；长名单仅展示前几名与总数。</span></span><select v-model="cfg.message_style" class="rp-send-input"><option value="poster">典藏海报</option><option value="receipt">简洁票据</option></select></label>
               <label class="rp-send-row"><span class="rp-send-label">转账金额前缀<span class="rp-send-note">群转账 Bot 据此打款，默认 +</span></span><input v-model="cfg.transfer_prefix" class="rp-send-input rp-send-small" /></label>
               <label class="rp-send-row rp-send-stacked"><span class="rp-send-label">祝贺文案<span class="rp-send-note">可用 {name}、{amount}、{id} 占位</span></span>
                 <textarea v-model="cfg.congrats_text" class="rp-send-input" rows="3" placeholder="可用 {name} {amount} {id} 占位"></textarea></label>

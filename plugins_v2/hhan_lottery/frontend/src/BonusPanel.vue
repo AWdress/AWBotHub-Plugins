@@ -6,7 +6,7 @@ import HostField from '../../../_frontend/HostField.vue'
 const props = defineProps({ pluginId: String, host: { type: Object, required: true } })
 const { LoadingState, ErrorState } = useHostUi(props.host)
 const loadError = ref('')
-const cfg = reactive({ bonus_enabled: true, auto_confirm_bonus_transfer: false, notify_cookie_error: true, single_command: '.hh', batch_command: '.hhs', cooldown_seconds: 10, result_delete: 90 })
+const cfg = reactive({ message_style: 'poster', bonus_enabled: true, auto_confirm_bonus_transfer: false, notify_cookie_error: true, single_command: '.hh', batch_command: '.hhs', cooldown_seconds: 10, result_delete: 90 })
 const loading = ref(true)
 const saving = ref(false)
 const checking = ref(false)
@@ -18,7 +18,7 @@ async function save() {
     cfg.batch_command = String(cfg.batch_command || '.hhs').trim() || '.hhs'
     cfg.cooldown_seconds = Math.max(0, Math.min(Number(cfg.cooldown_seconds) || 0, 600))
     cfg.result_delete = Math.max(10, Math.min(Number(cfg.result_delete) || 90, 600))
-    await props.host.saveConfig({ ...cfg })
+    await props.host.saveConfig({ ...cfg, message_style: cfg.message_style === 'receipt' ? 'receipt' : 'poster' })
     props.host.toast.success('赠豆配置已保存')
   } catch (error) { props.host.toast.error('保存失败：' + (error.message || error)) }
   finally { saving.value = false }
@@ -35,7 +35,7 @@ async function checkCookie() {
 
 async function load() {
   loading.value = true; loadError.value = ''
-  try { Object.assign(cfg, await props.host.getConfig() || {}) }
+  try { Object.assign(cfg, await props.host.getConfig() || {}); cfg.message_style = cfg.message_style === 'receipt' ? 'receipt' : 'poster' }
   catch (error) { loadError.value = error.message || String(error); props.host.toast.error('读取配置失败：' + loadError.value) }
   finally { loading.value = false }
 }
@@ -59,6 +59,7 @@ onMounted(load)
           <label class="hh-bonus-switch-row"><span><b>自动确认憨豆转赠</b><small>仅确认官方机器人 8780479105 对本账号赠豆命令发出的二次确认</small></span><input v-model="cfg.auto_confirm_bonus_transfer" type="checkbox" role="switch"><span class="hh-bonus-track" aria-hidden="true"><span></span></span></label>
           <label class="hh-bonus-switch-row"><span><b>Cookie 异常时通知</b><small>登录态失效时通过平台通知提醒</small></span><input v-model="cfg.notify_cookie_error" type="checkbox" role="switch"><span class="hh-bonus-track" aria-hidden="true"><span></span></span></label>
           <div class="hh-bonus-fields">
+            <label><span>消息样式</span><select v-model="cfg.message_style"><option value="poster">典藏海报</option><option value="receipt">简洁票据</option></select><small>图片仅保留顶部摘要，正文在同条图注；长名单仅展示前几名与总数。</small></label>
             <HostField :host="host" name="single_command" :spec="{ type: 'string', label: '单人命令', placeholder: '.hh' }" :value="cfg.single_command" @update="cfg.single_command = $event"><label><span>单人命令</span><input v-model="cfg.single_command" type="text" placeholder=".hh"></label></HostField>
             <label><span>批量命令</span><input v-model="cfg.batch_command" type="text" placeholder=".hhs"></label>
             <label><span>赠送冷却</span><div><input v-model.number="cfg.cooldown_seconds" type="number" min="0" max="600"><em>秒</em></div></label>
@@ -111,7 +112,7 @@ onMounted(load)
 .hh-bonus-fields, .hh-bonus-delay-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 17px 14px; padding-top: 20px; }
 .hh-bonus-fields label, .hh-bonus-delay-fields label { display: grid; min-width: 0; gap: 8px; color: var(--ios-secondary); font-size: 12px; line-height: 1.5; }
 .hh-bonus-fields label > div, .hh-bonus-delay-fields label > div { display: flex; align-items: center; }
-.hh-bonus input[type='text'], .hh-bonus input[type='number'] { width: 100%; min-width: 0; min-height: 42px; padding: 10px 12px; border: 1px solid var(--ios-line); border-radius: 12px; background: var(--ios-control); color: var(--ios-text); font: inherit; font-size: 13px; }
+.hh-bonus input[type='text'], .hh-bonus input[type='number'], .hh-bonus select { width: 100%; min-width: 0; min-height: 42px; padding: 10px 12px; border: 1px solid var(--ios-line); border-radius: 12px; background: var(--ios-control); color: var(--ios-text); font: inherit; font-size: 13px; }
 .hh-bonus input[type='number'] { padding-right: 38px; font-variant-numeric: tabular-nums; }
 .hh-bonus em { margin-left: -29px; color: var(--ios-secondary); font-size: 11px; font-style: normal; pointer-events: none; }
 .hh-bonus-guide ul { margin: 18px 0; padding-inline-start: 17px; color: var(--ios-secondary); font-size: 12px; line-height: 1.9; }

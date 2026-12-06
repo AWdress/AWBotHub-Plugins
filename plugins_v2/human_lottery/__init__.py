@@ -9,7 +9,8 @@ except ImportError:
 
 __plugin__ = {'name': '幸运抽奖',
  'id': 'human_lottery',
- 'version': "2.0.8",
+ 'version': "2.0.9",
+ 'requirements': ["Pillow>=10.0"],
  'author': 'AWdress',
  'scope': 'user',
  'description': '用用户账号在群里像真人一样发起抽奖：群友发送关键词参与，到时随机开奖，支持状态、提前开奖、取消和历史记录。',
@@ -84,3 +85,5 @@ __plugin__["name"] = '幸运抽奖'
 __plugin__["min_platform_version"] = "2.0.4.3"
 __plugin__["changelog"] = "v2.0.7 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
 __plugin__["changelog"] = "v2.0.8 抽奖富文本展示\n- 公告、开奖结果与状态支持原生富文本，保留自定义模板与链接地址\n- 分段公告支持回复参与并统一清理；发奖指令保持纯文本，超时不自动重发\n\n" + __plugin__.get("changelog", "")
+
+__plugin__["changelog"] = "v2.0.9 单条海报图文\n- 公告、状态、开奖结果和取消通知统一海报；保留模板、引用参与与中奖名单。\n- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n\n" + __plugin__.get("changelog", "")

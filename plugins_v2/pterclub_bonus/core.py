@@ -12,11 +12,13 @@ from urllib.parse import urljoin, urlparse
 import httpx
 from bs4 import BeautifulSoup
 
+from ._poster import send_poster
+
 
 __plugin__ = {
     "name": "猫站赠粮",
     "id": "pterclub_bonus",
-    "version": "2.0.6",
+    "version": "2.0.7",
     "author": "AWdress",
     "description": "使用平台同步的 PTerClub Cookie，通过用户账号命令单人或批量赠送猫粮。",
     "icon": "https://pterclub.net/favicon.ico",
@@ -33,8 +35,15 @@ __plugin__ = {
         "failure_threshold": 5,
         "recovery_seconds": 60,
     },
-    "requirements": ["httpx>=0.27", "beautifulsoup4>=4.12"],
+    "requirements": ["httpx>=0.27", "beautifulsoup4>=4.12", "Pillow>=10.0"],
     "config_schema": {
+        "message_style": {
+            "type": "select", "default": "poster", "label": "消息样式",
+            "enum": ["poster", "receipt"],
+            "options": [{"value": "poster", "label": "典藏海报"}, {"value": "receipt", "label": "简洁票据"}],
+            "section": "限频与清理", "order": 19,
+            "help": "图片仅显示顶部摘要，正文保留在同条消息图注；长名单仅展示前几名与总数。",
+        },
         "enabled": {
             "type": "boolean", "default": True, "label": "启用赠粮命令",
             "section": "功能开关", "cols": 6, "order": 1,
@@ -337,6 +346,73 @@ def _plain_result(users: list[str], amount: int, note: str,
     )
 
 
+def _poster_result(users: list[str], amount: int, note: str,
+                   rows: list[tuple[str, bool, str]]) -> dict:
+    """Keep tax estimates separate from the recorded gift outcome."""
+    if len(users) == 1:
+        username, ok, detail = rows[0]
+        details = [("接收用户", username)]
+        if ok:
+            details.extend([("预计到账", f"{_estimated_received(amount):,} 猫粮"), ("留言", note)])
+        else:
+            details.append(("失败原因", detail or "未知错误"))
+        return {
+            "title": "猫站赠粮完成" if ok else "猫站赠粮失败",
+            "value": f"{amount:,}" if ok else "未完成",
+            "unit": "猫粮" if ok else "",
+            "details": details,
+            "theme": "amber",
+        }
+    success_count = sum(bool(ok) for _, ok, _ in rows)
+    return {
+        "title": "猫站批量赠粮",
+        "value": f"{success_count}/{len(rows)}",
+        "unit": "份完成",
+        "details": [
+            ("每份赠送", f"{amount:,} 猫粮"),
+            ("每份预计到账", f"{_estimated_received(amount):,} 猫粮"),
+            ("未完成", f"{len(rows) - success_count} 份"),
+            ("留言", note),
+        ],
+        "theme": "amber",
+    }
+
+
+async def _show_result(client, chat_id, status, rich, plain, *, cleanup, delay, log, poster=None, style="poster"):
+    """Report completed gifts once; unknown delivery must never trigger a gift retry."""
+    def remember(delivery):
+        if delivery.id is not None:
+            cleanup(delivery, delay)
+
+    try:
+        delivered = await send_poster(
+            client, chat_id, rich, reply_to=status.id, on_sent=remember, style=style, **(poster or {})
+        )
+        if not delivered.confirmed:
+            raise RuntimeError("Result delivery was not confirmed")
+    except asyncio.CancelledError:
+        raise
+    except Exception as error:  # noqa: BLE001 - gift requests are already completed
+        log.warning("[猫站赠粮] 赠送已处理，海报结果未确认（%s）；仅更新原提示，不重发赠送", type(error).__name__)
+        try:
+            await status.edit(plain, parse_mode=None)
+        except asyncio.CancelledError:
+            raise
+        except Exception as edit_error:  # noqa: BLE001
+            log.warning("[猫站赠粮] 最终结果提示未确认（%s），请到站点核对，勿重复赠送", type(edit_error).__name__)
+        else:
+            cleanup(status, delay)
+        return
+
+    try:
+        await status.delete()
+    except asyncio.CancelledError:
+        raise
+    except Exception as error:  # noqa: BLE001 - result was already delivered
+        log.warning("[猫站赠粮] 结果已发送，执行提示清理失败（%s）", type(error).__name__)
+        cleanup(status, delay)
+
+
 async def setup(ctx):
     global _gift_lock
     from ._command_runtime import CommandTasks, MemoryBusy, command_pattern
@@ -466,20 +542,14 @@ async def setup(ctx):
                     })
                 except Exception:
                     ctx.log.warning("[猫站赠粮] 仪表盘结果保存失败，请以本次赠粮回执为准")
-                rich = _rich_result(users, amount, note, rows)
-                plain = _plain_result(users, amount, note, rows)
-                try:
-                    supports_rich = bool(ctx.user and await ctx.user.supports_native_rich())
-                except asyncio.CancelledError:
-                    raise
-                except Exception:
-                    supports_rich = False  # No result was sent yet; plain text remains safe.
-                if supports_rich:
-                    sent = await ctx.user.send_rich(message.chat_id, rich, format="html")
-                    await status.delete()
-                else:
-                    sent = await status.edit(plain)
-                _schedule_delete(sent, delete_after)
+                await _show_result(
+                    client, event.chat_id, status,
+                    _rich_result(users, amount, note, rows),
+                    _plain_result(users, amount, note, rows),
+                    cleanup=_schedule_delete, delay=delete_after, log=ctx.log,
+                    poster=_poster_result(users, amount, note, rows),
+                    style=ctx.config.get("message_style", "poster"),
+                )
             finally:
                 gift_busy.release()
 
@@ -507,3 +577,5 @@ async def self_check(ctx):
         "ok": bool(cookie),
         "detail": "已读取 pterclub.net Cookie" if cookie else error,
     }
+
+__plugin__["changelog"] = "v2.0.7 单条海报图文\n- 单人和批量赠粮的最终结果使用琥珀海报，保留预计到账和逐人结果。\n- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n\n" + __plugin__.get("changelog", "")

@@ -14,7 +14,7 @@ import httpx
 from bs4 import BeautifulSoup
 
 from ._auth import cookie_header
-from ._rich import send_rich
+from ._poster import send_poster
 
 
 _OFFICIAL_BOT_ID = 8780479105
@@ -252,7 +252,7 @@ def _estimated_received(amount: int) -> int:
 
 def _rich_result(users: list[str], amount: int, note: str,
                  rows: list[tuple[str, bool, str]]) -> str:
-    """生成 Premium 原生表格；普通账号由平台 send_rich 自动转为文本。"""
+    """转义站点及用户数据，供单条海报及图注展示完整结果。"""
     esc = lambda value: html.escape(str(value), quote=True)
     if len(users) == 1:
         username, ok, detail = rows[0]
@@ -317,20 +317,54 @@ def _plain_result(users: list[str], amount: int, note: str,
     )
 
 
-async def _show_result(client, chat_id, status, rich, plain, *, cleanup, delay, log):
+def _poster_result(users: list[str], amount: int, note: str,
+                   rows: list[tuple[str, bool, str]]) -> dict:
+    """Derive display metadata only from the completed gift results."""
+    if len(users) == 1:
+        username, ok, detail = rows[0]
+        details = [("接收用户", username)]
+        if ok:
+            details.extend([("预计到账", f"{_estimated_received(amount):,} 憨豆"), ("留言", note)])
+        else:
+            details.append(("失败原因", detail or "未知错误"))
+        return {
+            "title": "憨憨赠豆完成" if ok else "憨憨赠豆失败",
+            "value": f"{amount:,}" if ok else "未完成",
+            "unit": "憨豆" if ok else "",
+            "details": details,
+            "theme": "green",
+        }
+    success_count = sum(bool(ok) for _, ok, _ in rows)
+    return {
+        "title": "憨憨批量赠豆",
+        "value": f"{success_count}/{len(rows)}",
+        "unit": "份完成",
+        "details": [
+            ("每份赠送", f"{amount:,} 憨豆"),
+            ("每份预计到账", f"{_estimated_received(amount):,} 憨豆"),
+            ("未完成", f"{len(rows) - success_count} 份"),
+            ("留言", note),
+        ],
+        "theme": "green",
+    }
+
+
+async def _show_result(client, chat_id, status, rich, plain, *, cleanup, delay, log, poster=None, style="poster"):
     """Display already-completed gifts without retrying any gift or send RPC."""
     def remember(delivery):
         if delivery.id is not None:
             cleanup(delivery, delay)
 
     try:
-        delivered = await send_rich(client, chat_id, rich, reply_to=status.id, on_sent=remember)
+        delivered = await send_poster(
+            client, chat_id, rich, reply_to=status.id, on_sent=remember, style=style, **(poster or {})
+        )
         if not delivered.confirmed:
             raise RuntimeError("Result delivery was not confirmed")
     except asyncio.CancelledError:
         raise
     except Exception as error:  # noqa: BLE001 - display must not repeat gifts
-        log.warning("[憨憨赠豆] 赠送已处理，富文本结果未确认（%s）；仅更新原提示，不重发赠送", type(error).__name__)
+        log.warning("[憨憨赠豆] 赠送已处理，海报结果未确认（%s）；仅更新原提示，不重发赠送", type(error).__name__)
         try:
             await status.edit(plain, parse_mode=None)
         except asyncio.CancelledError:
@@ -472,6 +506,8 @@ async def setup(ctx):
                     client, event.chat_id, status,
                     _rich_result(users, amount, note, result_rows), plain,
                     cleanup=_schedule_delete, delay=delete_after, log=ctx.log,
+                    poster=_poster_result(users, amount, note, result_rows),
+                    style=ctx.config.get("message_style", "poster"),
                 )
             finally:
                 gift_busy.release()

@@ -16,12 +16,13 @@ from urllib.parse import urljoin, urlparse
 
 import httpx
 
-from ._rich import send_rich
+from ._poster import send_poster
 
 __plugin__ = {
     "name": "U2送糖",
     "id": "u2_dmhy",
-    "version": "2.0.4",
+    "version": "2.0.5",
+    "requirements": ["httpx>=0.27", "beautifulsoup4>=4.12", "Pillow>=10.0"],
     "author": "AWdress",
     "description": "用 /u2 或 /u2s 带 cookie 给 u2.dmhy.org 用户赠送 UCoin。单人/批量，自带站点限频冷却。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/u2_dmhy.png",
@@ -29,6 +30,13 @@ __plugin__ = {
     "scope": "user",
     "default_enabled": False,
     "config_schema": {
+        "message_style": {
+            "type": "select", "default": "poster", "label": "消息样式",
+            "enum": ["poster", "receipt"],
+            "options": [{"value": "poster", "label": "典藏海报"}, {"value": "receipt", "label": "简洁票据"}],
+            "section": "限频与清理", "order": 29,
+            "help": "图片仅显示顶部摘要，正文保留在同条消息图注；长名单仅展示前几名与总数。",
+        },
         "cookie": {
             "type": "password", "default": "", "label": "u2 Cookie",
             "section": "凭据", "order": 10,
@@ -155,7 +163,7 @@ async def _gift(cookie: str, recv_id: str, amount: str, note: str, log):
 
 
 def _rich_result(users, amount, note, rows):
-    """Escape site/user data and let the platform downgrade non-Premium output."""
+    """Escape site/user data for the single poster and its result caption."""
     esc = lambda value: html.escape(str(value), quote=True)
     if len(users) == 1:
         user, ok, detail = rows[0]
@@ -193,20 +201,46 @@ def _plain_result(users, amount, note, rows):
             + "\n".join(details) + f"\n{line}\n成功 {success}/{len(rows)}")
 
 
-async def _show_result(client, chat_id, status, rich, plain, *, cleanup, delay, log):
+def _poster_result(users, amount, note, rows):
+    """Describe the recorded response without claiming a verified balance."""
+    if len(users) == 1:
+        user, ok, detail = rows[0]
+        details = [("接收用户", user)]
+        details.append(("附言", note) if ok else ("失败原因", detail or "未知错误"))
+        return {
+            "title": "U2 送糖完成" if ok else "U2 送糖失败",
+            "value": str(amount) if ok else "未完成",
+            "unit": "UCoin" if ok else "",
+            "details": details,
+            "theme": "indigo",
+        }
+    success_count = sum(bool(ok) for _, ok, _ in rows)
+    return {
+        "title": "U2 批量送糖",
+        "value": f"{success_count}/{len(rows)}",
+        "unit": "份完成",
+        "details": [("每份赠送", f"{amount} UCoin"),
+                    ("未完成", f"{len(rows) - success_count} 份"), ("附言", note)],
+        "theme": "indigo",
+    }
+
+
+async def _show_result(client, chat_id, status, rich, plain, *, cleanup, delay, log, poster=None, style="poster"):
     """A failed result display must never repeat a completed gift request."""
     def remember(delivery):
         if delivery.id is not None:
             cleanup(delivery, delay)
 
     try:
-        delivered = await send_rich(client, chat_id, rich, reply_to=status.id, on_sent=remember)
+        delivered = await send_poster(
+            client, chat_id, rich, reply_to=status.id, on_sent=remember, style=style, **(poster or {})
+        )
         if not delivered.confirmed:
             raise RuntimeError("Result delivery was not confirmed")
     except asyncio.CancelledError:
         raise
     except Exception as error:  # noqa: BLE001
-        log.warning("[U2送糖] 赠送已处理，富文本结果未确认（%s）；仅更新原提示，不重发赠送", type(error).__name__)
+        log.warning("[U2送糖] 赠送已处理，海报结果未确认（%s）；仅更新原提示，不重发赠送", type(error).__name__)
         try:
             await status.edit(plain, parse_mode=None)
         except asyncio.CancelledError:
@@ -324,6 +358,8 @@ async def setup(ctx):
                     _rich_result(users, bonus, note, rows),
                     _plain_result(users, bonus, note, rows),
                     cleanup=commands.cleanup_later, delay=delete_after, log=ctx.log,
+                    poster=_poster_result(users, bonus, note, rows),
+                    style=ctx.config.get("message_style", "poster"),
                 )
             finally:
                 gift_busy.release()
@@ -335,3 +371,5 @@ async def teardown(ctx):
     commands = getattr(ctx, "_plugin_command_tasks", None)
     if commands is not None:
         commands.close()
+
+__plugin__["changelog"] = "v2.0.5 单条海报图文\n- 单人和批量送糖的最终结果使用靛蓝海报，保留逐人赠送结果。\n- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n\n" + __plugin__.get("changelog", "")

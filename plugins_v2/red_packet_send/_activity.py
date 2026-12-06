@@ -21,7 +21,7 @@ import time
 from typing import Dict, Optional, Tuple
 
 from ._captcha import generate_code, render_captcha
-from ._rich import send_rich
+from ._poster import send_poster
 
 # 后台任务集合（超时结算 + 延迟删除），teardown 时统一 cancel
 _BG_TASKS: set = set()
@@ -272,7 +272,7 @@ class ActivityManager:
 
     @staticmethod
     def _code_html(activity: Dict, *, kind: str = "create") -> str:
-        """Text announcements use a compact table; the complete keyword stays copyable."""
+        """Keep copyable words exclusive to text mode, including local fallback."""
         suffix = {"create": "", "rotate": " · 新口令", "status": " · 进行中"}[kind]
         rows = []
         if kind != "rotate":
@@ -286,24 +286,25 @@ class ActivityManager:
             ])
         if kind == "status":
             rows.append(("已参与", f"{len(activity['participants'])} 人"))
-        table = "".join(f"<tr><th>{escape(label)}</th><td>{escape(value)}</td></tr>" for label, value in rows)
         parts = [
-            f"<h3>🧧 幸运红包 #{activity['rp_id']}{suffix}</h3>",
-            f"<table>{table}</table>",
+            f"<b>🧧 幸运红包 #{activity['rp_id']}{suffix}</b>",
+            "\n".join(f"{escape(label)}：{escape(value)}" for label, value in rows),
         ]
         if kind == "rotate":
             parts.append("<blockquote>上一个口令已失效</blockquote>")
-        parts.extend([
-            f"<p><b>参与口令</b>：<code>{escape(activity['keyword'])}</code></p>",
-            "<p>点击或长按口令复制，再发送到群里参与（不区分大小写）。</p>",
-            "<p>每领取一份会换新口令，每人限领一次。</p>" if activity.get("rotate_code")
-            else "<p>同一口令可供多人领取，每人限领一次。</p>",
-        ])
-        return "".join(parts)
+        if activity.get("text_mode"):
+            parts.extend([
+                f"<b>参与口令</b>：<code>{escape(activity['keyword'])}</code>",
+                "点击或长按口令复制，再发送到群里参与（不区分大小写）。",
+            ])
+        else:
+            parts.append("识别图中验证码，发送完整字符参与（不区分大小写）。")
+        parts.append("每领取一份会换新口令，每人限领一次。" if activity.get("rotate_code")
+                     else "同一口令可供多人领取，每人限领一次。")
+        return "\n\n".join(parts)
 
     async def _publish_code(self, client, activity: Dict, *, kind: str = "create", reply_to=None):
-        """文字模式不生成或发送图片；图片不可用时仍用可复制文字公布口令。"""
-        sent = None
+        """Publish one poster; captcha mode never falls back to a visible keyword."""
         announcement_id = None
 
         def record_code(delivered):
@@ -318,25 +319,23 @@ class ActivityManager:
                 announcement_id = getattr(delivered, "id", None)
             activity["captcha_msg_id"] = announcement_id
 
-        path = activity.get("captcha_path")
-        if not activity.get("text_mode") and path and os.path.exists(path):
-            try:
-                sent = await client.send_file(
-                    activity["chat_id"], path,
-                    caption=self._code_caption(activity, kind=kind),
-                    reply_to=reply_to, parse_mode="html",
-                )
-            except (FileNotFoundError, PermissionError) as e:
-                # Only local file failures are safe to retry as text. A network
-                # timeout may already have delivered the image announcement.
-                self.ctx.log.warning("[发红包] 验证码图片发送失败，改发文字口令: %r", e)
-        if sent is None:
-            sent = await send_rich(
-                client, activity["chat_id"], self._code_html(activity, kind=kind),
-                reply_to=reply_to, on_sent=record_code,
-            )
-        else:
-            record_code(sent)
+        path = None
+        if not activity.get("text_mode"):
+            path = activity.get("captcha_path")
+            if not path or not os.path.isfile(path):
+                raise RuntimeError("验证码图片不可用，未公开参与口令")
+        suffix = {"create": "", "rotate": " · 新口令", "status": " · 进行中"}[kind]
+        details = (
+            f"{activity['packet_count']} 个红包 · 每人限领一次",
+            f"剩余 {activity['remaining_count']} 个 · {int(round(activity['remaining_amount']))} 魔力",
+        )
+        sent = await send_poster(
+            client, activity["chat_id"], self._code_html(activity, kind=kind),
+            reply_to=reply_to, on_sent=record_code,
+            title=f"幸运红包 #{activity['rp_id']}{suffix}",
+            value=activity["total_amount"], unit="魔力", details=details,
+            theme="red", image_path=path, style=self.ctx.config.get("message_style", "poster"),
+        )
         if sent is None:
             raise RuntimeError("未能发布参与口令")
         # An accepted send without a returned ID must not be resent. Keyword
@@ -444,6 +443,7 @@ class ActivityManager:
         activity["keyword"] = ""
         old_ids = activity["code_msg_ids"]
         activity["code_msg_ids"] = []
+        activity["captcha_msg_id"] = None
         old_path = activity.get("captcha_path")
         activity["captcha_path"] = None
         try:
@@ -637,9 +637,8 @@ class ActivityManager:
             participants = activity["participants"]
             rp_id = activity.get("rp_id", 0)
             sorted_p = sorted(participants, key=lambda p: p["amount"], reverse=True)
-            detail_rows = "".join(
-                f"<tr><td>{i + 1}</td><td>{_user_html(p)}</td>"
-                f"<td>{int(round(p['amount']))} 魔力</td></tr>"
+            detail_rows = "\n".join(
+                f"{i + 1}. {_user_html(p)} · {int(round(p['amount']))} 魔力"
                 for i, p in enumerate(sorted_p)
             )
             if sorted_p:
@@ -649,12 +648,11 @@ class ActivityManager:
                 lucky_line = ""
 
             end_msg = (
-                f"<h3>🧧 幸运红包 #{rp_id} · 已结束</h3>"
-                f"<table><tr><th>参与人数</th><td>{len(participants)} 人</td></tr>"
-                f"<tr><th>发放金额</th><td>{int(round(activity['distributed_amount']))} 魔力</td></tr>"
-                f"<tr><th>红包个数</th><td>{activity['packet_count']} 个</td></tr></table>"
-                + ("<h4>领取明细</h4><table><tr><th>排名</th><th>领取人</th><th>金额</th></tr>"
-                   + detail_rows + "</table>" if detail_rows else "")
+                f"<b>🧧 幸运红包 #{rp_id} · 已结束</b>\n\n"
+                f"参与人数：{len(participants)} 人\n"
+                f"发放金额：{int(round(activity['distributed_amount']))} 魔力\n"
+                f"红包个数：{activity['packet_count']} 个\n\n"
+                + ("<b>领取明细</b>\n" + detail_rows + "\n\n" if detail_rows else "")
                 + lucky_line
             )
 
@@ -663,9 +661,13 @@ class ActivityManager:
                 # announcement as the reply target, without retrying an
                 # uncertain result and accidentally publishing twice.
                 try:
-                    await send_rich(
+                    await send_poster(
                         client, chat_id, end_msg, reply_to=activity.get("captcha_msg_id"),
                         on_sent=lambda delivered: activity["msg_ids"].extend(delivered.ids),
+                        title=f"幸运红包 #{rp_id} · 已结束",
+                        value=int(round(activity["distributed_amount"])), unit="魔力",
+                        details=(f"{len(participants)} 人领取 · 共 {activity['packet_count']} 个红包",),
+                        theme="red", style=self.ctx.config.get("message_style", "poster"),
                     )
                 except Exception as e:  # noqa: BLE001
                     self.ctx.log.error("[发红包] 发送结算消息失败，未重复发送: %r", e)

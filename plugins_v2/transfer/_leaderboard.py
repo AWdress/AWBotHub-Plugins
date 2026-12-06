@@ -147,7 +147,7 @@ def render_text(entries: list[dict], site_name: str, bonus_name: str,
 
 def render_rich_table(entries: list[dict], site_name: str, bonus_name: str,
                       direction: str, owner_name: str = "") -> str:
-    """Kurigram Premium 富文本表格。不支持时由调用方回退文本榜。"""
+    """生成已转义的榜单 HTML，供单条海报及可读图注共用。"""
     title_word = "打赏" if direction == "in" else "赏赐"
     owner_prefix = f"{_html_escape(owner_name)} · " if owner_name else ""
     heading = f"📊 {owner_prefix}{_html_escape(site_name)} {title_word}总榜 TOP{len(entries)}"

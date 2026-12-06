@@ -27,7 +27,7 @@ def _ensure_config_defaults(ctx) -> None:
 
 __plugin__ = {'name': '猫站赠粮',
  'id': 'pterclub_bonus',
- 'version': "2.0.6",
+ 'version': "2.0.7",
  'plugin_api_version': 2,
  'author': 'AWdress',
  'description': '使用平台同步的 PTerClub Cookie，通过用户账号命令单人或批量赠送猫粮。',
@@ -62,8 +62,13 @@ __plugin__ = {'name': '猫站赠粮',
                'max_background_tasks': 16,
                'failure_threshold': 5,
                'recovery_seconds': 60},
- 'requirements': ['httpx>=0.27', 'beautifulsoup4>=4.12'],
- 'config_schema': {'enabled': {'type': 'boolean',
+ 'requirements': ['httpx>=0.27', 'beautifulsoup4>=4.12', "Pillow>=10.0"],
+ 'config_schema': {'message_style': {'type': 'select', 'default': 'poster', 'label': '消息样式',
+                                     'enum': ['poster', 'receipt'],
+                                     'options': [{'value': 'poster', 'label': '典藏海报'}, {'value': 'receipt', 'label': '简洁票据'}],
+                                     'section': '限频与清理', 'order': 19,
+                                     'help': '图片仅显示顶部摘要，正文保留在同条消息图注；长名单仅展示前几名与总数。'},
+                   'enabled': {'type': 'boolean',
                                'default': True,
                                'label': '启用赠粮命令',
                                'section': '功能开关',
@@ -133,3 +138,5 @@ async def setup(ctx):
 
 async def teardown(ctx):
     await _native_teardown(ctx)
+
+__plugin__["changelog"] = "v2.0.7 单条海报图文\n- 单人和批量赠粮的最终结果使用琥珀海报，保留预计到账和逐人结果。\n- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n\n" + __plugin__.get("changelog", "")

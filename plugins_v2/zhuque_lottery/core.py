@@ -38,12 +38,14 @@ from ._helpers import (
     parse_blacklist, safe_int,
 )
 from . import _ydx
+from ._poster import send_poster
 
 
 __plugin__ = {
     "name": "朱雀",
     "id": "zhuque_lottery",
-    "version": "2.1.1",
+    "version": "2.1.2",
+    "requirements": ["httpx>=0.27", "numpy>=1.24", "pandas>=2.0", "Pillow>=10.0"],
     "author": "AWdress",
     "scope": "user",
     "default_enabled": False,
@@ -63,6 +65,7 @@ __plugin__["changelog"] = "v2.1.1 人形命令优先响应\n- 精确筛选本人
 # vue 模式无 config_schema：配置默认值集中此处备查（后端各处 ctx.config.get(k, 默认) 已带默认，
 # 前端 Config.vue 用同一套默认初始化表单）。
 DEFAULTS = {
+    "message_style": "poster",
     "cookie": "", "xcsrf": "", "my_name": "我",
     "enable_getinfo": True, "getinfo_command": "getinfo",
     "enable_prizewheel": True, "prizewheel_command": "prizewheel", "prize_tasks": 4,
@@ -228,13 +231,13 @@ async def setup(ctx):
                 return
             try:
                 if route == "getinfo":
-                    await _handle_getinfo(ctx, api_fn, message, status=status)
+                    await _handle_getinfo(ctx, api_fn, message, status=status, client=client)
                 elif route == "prizewheel":
                     await _handle_prizewheel(ctx, api_fn, client, message, args, status=status)
                 elif route == "betbonus":
                     await _handle_betbonus(ctx, message, args, status=status)
                 elif route == "card":
-                    await _handle_card(ctx, api_fn, message, args, status=status)
+                    await _handle_card(ctx, api_fn, message, args, status=status, client=client)
             finally:
                 if uses_balance:
                     consuming.release()
@@ -412,8 +415,20 @@ async def teardown(ctx):
 # 子功能实现
 # ═══════════════════════════════════════════════════════════════════════════
 
+async def _send_final_result(ctx, client, message, content, **poster):
+    client = client or getattr(message, "client", None) or getattr(message, "_client", None) or getattr(ctx, "user", None)
+    sent = await send_poster(client, message.chat_id, content, theme="gold",
+                             style=ctx.config.get("message_style", "poster"), **poster)
+    if sent.id:
+        try:
+            await message.delete()
+        except Exception:
+            ctx.log.debug("朱雀结果海报已发送，清理进度消息失败")
+    return sent
+
+
 # ─── 1. 个人信息查询 ─────────────────────────────────────────────────────────
-async def _handle_getinfo(ctx, api_fn, message, *, status=None):
+async def _handle_getinfo(ctx, api_fn, message, *, status=None, client=None):
     starttime = time.time()
     waiting = status if status is not None else await message.edit("```\n信息查询中……```")
     info = await api_fn().get_info()
@@ -432,8 +447,11 @@ async def _handle_getinfo(ctx, api_fn, message, *, status=None):
         body += f"\n{INFO_FIELDS['upload']} : {up:.2f} TiB\n{INFO_FIELDS['download']} : {dn:.2f} TiB"
     except (ValueError, TypeError):
         pass
-    await waiting.edit(
-        f"**查询完成：**耗时：{(time.time() - starttime):.3f} Sec \n**个人信息如下：**\n{body}"
+    await _send_final_result(
+        ctx, client, waiting,
+        f"<b>朱雀信息查询完成</b>\n耗时：{(time.time() - starttime):.3f} 秒\n\n{html.escape(body)}",
+        title="朱雀 · 个人信息", value=str(info.get("bonus", "—")), unit="灵石",
+        details=(str(info.get("username", "")), str(info.get("name", ""))),
     )
 
 
@@ -526,6 +544,17 @@ async def _spin_wheel(ctx, api, draws, client, message):
                 )
             except Exception as e:
                 ctx.log.debug("转盘进度更新失败: %s", e)
+    await _send_final_result(
+        ctx, client, message,
+        f"<b>朱雀转盘抽奖完成</b>\n已处理 {draws} 次 · 成功 {stats['cost'] // SPIN_COST} 次\n"
+        f"耗时：{time.time() - start_time:.3f} 秒\n"
+        f"上传灵石比：{efficiency:.2f} GB/万灵石\n"
+        f"按86.98 GB/万灵石计算净赚：{net:.1f}\n\n"
+        f"耗费灵石：{cost}\n道具回血：{int(bonus_back)}\n获得上传：{gb} GB\n\n"
+        f"<b>奖品明细</b>\n{html.escape(summary)}",
+        title="朱雀 · 转盘结算", value=str(gb), unit="GB 上传",
+        details=(f"耗费 {cost:,} 灵石", f"道具回血 {int(bonus_back):,} 灵石"),
+    )
     return stats
 
 
@@ -551,7 +580,7 @@ def _card_id_map(ctx) -> dict:
     return out
 
 
-async def _handle_card(ctx, api_fn, message, args, *, status=None):
+async def _handle_card(ctx, api_fn, message, args, *, status=None, client=None):
     """
     回收朱雀道具卡换灵石。迁移自原 plugins/bot/commands/zhuqe_card.py +
     libs/zhuque_listBackpack.py / zhuque_recycleMagicCard.py。
@@ -605,7 +634,12 @@ async def _handle_card(ctx, api_fn, message, args, *, status=None):
         result_lines.append(f"{CARD_NAMES[slot]}：回收 {success}/{number} 张，约 {back:,.0f} 灵石")
 
     body = "\n".join(result_lines) or "无可回收道具"
-    await waiting.edit(f"**朱雀道具卡回收完成：**\n{body}\n\n合计回血约 **{total_back:,.0f}** 灵石")
+    await _send_final_result(
+        ctx, client, waiting,
+        f"<b>朱雀道具卡回收完成</b>\n{html.escape(body)}\n\n合计回血约 <b>{total_back:,.0f}</b> 灵石",
+        title="朱雀 · 道具回收", value=f"{total_back:,.0f}", unit="预计回血灵石",
+        details=(f"检查 {len(slots)} 类道具",),
+    )
     if ctx.config.get("owner_notify", True) and total_back > 0:
         await ctx.notify(
             {"状态": "回收完成", "预计回血": f"{total_back:,.0f} 灵石"},
@@ -1138,3 +1172,5 @@ def _schedule_delete(message, delay: int):
         commands = getattr(_runtime_ctx, "_plugin_command_tasks", None)
         if commands is not None:
             commands.cleanup_later(message, delay)
+
+__plugin__["changelog"] = "v2.1.2 单条海报图文\n- 查询、回收和转盘最终结果统一海报，中途进度继续原地更新。\n- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n\n" + __plugin__.get("changelog", "")

@@ -5,9 +5,9 @@ from .core import setup as _native_setup, teardown as _native_teardown
 
 __plugin__ = {'name': 'U2送糖',
  'id': 'u2_dmhy',
- 'version': "2.0.4",
+ 'version': "2.0.5",
  'plugin_api_version': 2,
- 'requirements': ['httpx>=0.27', 'beautifulsoup4>=4.12'],
+ 'requirements': ['httpx>=0.27', 'beautifulsoup4>=4.12', "Pillow>=10.0"],
  'author': 'AWdress',
  'description': '用 /u2 或 /u2s 带 cookie 给 u2.dmhy.org 用户赠送 UCoin。单人/批量，自带站点限频冷却。',
  'icon': 'https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/u2_dmhy.png',
@@ -36,7 +36,12 @@ __plugin__ = {'name': 'U2送糖',
               'v1.0.5 更新插件 Logo\n'
               '- 增加与插件功能匹配的酷炫专属图标，并同步插件卡片与市场展示',
  'scope': 'user',
- 'config_schema': {'cookie': {'type': 'password',
+ 'config_schema': {'message_style': {'type': 'select', 'default': 'poster', 'label': '消息样式',
+                                     'enum': ['poster', 'receipt'],
+                                     'options': [{'value': 'poster', 'label': '典藏海报'}, {'value': 'receipt', 'label': '简洁票据'}],
+                                     'section': '限频与清理', 'order': 29,
+                                     'help': '图片仅显示顶部摘要，正文保留在同条消息图注；长名单仅展示前几名与总数。'},
+                   'cookie': {'type': 'password',
  'secret': True,
                               'default': '',
                               'label': 'u2 Cookie',
@@ -88,3 +93,5 @@ async def setup(ctx):
 
 async def teardown(ctx):
     await _native_teardown(ctx)
+
+__plugin__["changelog"] = "v2.0.5 单条海报图文\n- 单人和批量送糖的最终结果使用靛蓝海报，保留逐人赠送结果。\n- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n\n" + __plugin__.get("changelog", "")

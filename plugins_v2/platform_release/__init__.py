@@ -3,7 +3,7 @@
 __plugin__ = {
     "id": "platform_release",
     "name": "开发者助手",
-    "version": "0.0.9",
+    "version": "0.1.0",
     "author": "AWdress",
     "scope": "bot",
     "instance_mode": "shared",
@@ -15,9 +15,16 @@ __plugin__ = {
               "v0.0.8\n- 平台发布迁移到 AWBotHub，文档来源改用官方 main/docs/guide，更新品牌与仓库链接\n- 保留旧发布与消息记录，精确迁移旧仓库缓存并失效旧接口 ETag；同版本编辑原公告，不重发\nv0.0.7\n- 同步 2026-11-03 官方 v2.0.2.7 Wiki，内置 12 篇文档、80 条简明问答\n- 新增系统助手配对、图片语音、预约、修改确认、源码排障与能力边界问答\n- 更新快捷入口、内存回收、匿名统计、企微文件回传和开放 API 说明，避免通用 Bot/AI 答案抢占系统助手问题\nv0.0.6\n- 同版本发布标题或正文更新时编辑原公告，不重复发送或置顶\n- 分段正文逐段同步并保存进度，失败或重启后继续编辑，保留旧发布记录\n- 缩短正文时替换过期续段，后续内容增加优先复用原消息\nv0.0.5\n- 群内直接提问，不必输入命令或 @Bot；识别口语求助和故障描述\n- 区分 Cookie 同步失败、Bot 收不到通知和企微接收图片等问题，优先给出对应排障要点\n- 保留 49 条问答、11 篇手册离线简答及来源链接，不额外请求 Wiki 或调用 AI\nv0.0.4\n- 关键词回复到期同时清理 Bot 答复和触发消息，Wiki 问题与反馈原文保留\n- 内置 49 条有来源的简明问答，覆盖 11 个文档领域，不再粘贴长篇原文\n- 支持别称、短句以及 /wiki、/问答、@当前Bot 提问，不调用网络或 AI 作答\n- 无删除权限等明确拒绝停止重试，网络与限流错误退避处理\nv0.0.3\n- 更名开发者助手，保留发布缓存和原有发布设置\n- 新增自定义关键词回复，内置 v2.0.1.6 手册的 11 篇文档，离线检索原文与来源链接\n- 问答不请求 GitHub Wiki，手册随插件升级更新\n- 新增 #bug反馈 通知平台主人，不规范时提示填写方式\n- 临时答复支持延迟删除、持久队列与重启恢复，不删除公告和用户原文\nv0.0.2\n- 新增包含预发行版开关，按发布时间只选最新一条，草稿不发送\n- 分页及条件缓存按接口隔离，切换版本类型不回发旧版\n- 通知标注预发行版，同一发布转为正式版不重复发送，兼容原缓存\nv0.0.1 首次发布\n- 使用平台 Telegram Bot 发布最新正式版本并置顶\n- 持久化缓存及逐目标防重，默认关闭自动检查，检查间隔 15 分钟",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/platform_release/icon.svg?v=0.0.8",
     "tags": ["开发者助手", "版本更新", "Telegram Bot", "Wiki问答"],
-    "requirements": [],
+    "requirements": ["Pillow>=10.0"],
     "resources": {"timeout_seconds": 300, "max_concurrency": 4, "max_background_tasks": 1},
     "config_schema": {
+        "message_style": {
+            "type": "select", "default": "poster", "label": "消息样式",
+            "enum": ["poster", "receipt"],
+            "options": [{"value": "poster", "label": "典藏海报"}, {"value": "receipt", "label": "简洁票据"}],
+            "section": "发布设置", "order": 5,
+            "help": "图片仅显示顶部摘要，更新节选保留在同条消息图注，完整发布说明通过 GitHub 原文链接查看。",
+        },
         "auto_check": {
             "type": "boolean", "default": False, "label": "自动检查最新版本",
             "help": "默认关闭。开启并保存后按下方间隔检查；首次发布所选类型中的最新版本。同版本的标题或正文修改后编辑原公告，不重复发送；不补发历史。",
@@ -132,3 +139,5 @@ async def setup(ctx):
     from .core import setup as setup_core
 
     await setup_core(ctx)
+
+__plugin__["changelog"] = "v0.1.0 单条海报图文\n- 新发布公告使用单张海报、原文链接并置顶；同版本更新编辑原图，历史文本公告不重发。\n- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n\n" + __plugin__.get("changelog", "")

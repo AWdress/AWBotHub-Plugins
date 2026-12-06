@@ -19,7 +19,7 @@ from ._auth import cookie_header
 __plugin__ = {
     "name": "憨憨小助手",
     "id": "hhan_lottery",
-    "version": "2.1.0",
+    "version": "2.1.1",
     "author": "AWdress",
     "description": "HHanClub 综合助手：赠豆、官方红包与抽奖自动参与、幸运转盘及消息管理。",
     "icon": "https://hhanclub.net/favicon.ico",
@@ -38,7 +38,7 @@ __plugin__ = {
         "failure_threshold": 5,
         "recovery_seconds": 60,
     },
-    "requirements": ["httpx>=0.27", "beautifulsoup4>=4.12"],
+    "requirements": ["httpx>=0.27", "beautifulsoup4>=4.12", "Pillow>=10.0"],
 }
 
 __plugin__["changelog"] = 'v2.0.8 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
@@ -48,6 +48,7 @@ __plugin__["changelog"] = "v2.1.0 赠豆富文本结果\n- 单人及批量赠豆
 
 
 DEFAULTS = {
+    "message_style": "poster",
     "cookie_source": "platform",
     "manual_cookie": "",
     "enabled": True,
@@ -611,3 +612,5 @@ async def self_check(ctx):
         "id": "cookie_sync", "name": "平台 Cookie 同步", "ok": bool(cookie),
         "detail": "已读取 hhanclub.net Cookie" if cookie else error,
     }
+
+__plugin__["changelog"] = "v2.1.1 单条海报图文\n- 单人和批量赠豆的最终结果使用绿色海报，保留预计到账和逐人结果。\n- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n\n" + __plugin__.get("changelog", "")

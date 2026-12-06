@@ -18,8 +18,8 @@ const SITES = [
   { key: 'site_mocktest', label: 'MockTest', bonus: '测试', note: '默认关' },
 ]
 const TOGGLES = [{ v: 'on', l: '启用' }, { v: 'notify', l: '群内致谢' }, { v: 'lb_in', l: '打赏榜' }, { v: 'lb_out', l: '赏赐榜' }]
-const RANK_OUTPUTS = [{ v: 'image', l: '图片（默认）' }, { v: 'rich_table', l: '富文本表格（Premium）' }, { v: 'text', l: '文本' }]
 const DEFAULTS = {
+  message_style: 'poster',
   site_audiences: ['on', 'notify', 'lb_in', 'lb_out'], site_hddolby: ['on', 'notify', 'lb_in', 'lb_out'],
   site_azusa: ['on', 'notify', 'lb_in', 'lb_out'], site_zm: ['on', 'notify', 'lb_in', 'lb_out'],
   site_springsunday: ['on', 'notify', 'lb_in', 'lb_out'], site_hdsky: ['on', 'notify', 'lb_in', 'lb_out'],
@@ -66,9 +66,9 @@ async function loadConfig() {
     const saved = await props.host.getConfig()
     if (saved != null && (typeof saved !== 'object' || Array.isArray(saved))) throw new Error('配置格式不正确')
     Object.assign(cfg, DEFAULTS, saved || {})
+    cfg.message_style = cfg.message_style === 'receipt' ? 'receipt' : 'poster'
     // 不再把已迁走的自动确认字段写回排行榜配置。
     delete cfg['ssd_click_mode']
-    if (!RANK_OUTPUTS.some(item => item.v === cfg.rank_output)) cfg.rank_output = 'text'
     for (const site of SITES) if (!Array.isArray(cfg[site.key])) cfg[site.key] = []
     configReady.value = true
   } catch (error) {
@@ -91,7 +91,7 @@ function toggle(key, value) {
 async function save() {
   if (!configReady.value || saving.value) return
   saving.value = true
-  try { await props.host.saveConfig({ ...cfg }); props.host.toast.success('配置已保存') }
+  try { await props.host.saveConfig({ ...cfg, message_style: cfg.message_style === 'receipt' ? 'receipt' : 'poster' }); props.host.toast.success('配置已保存') }
   catch (error) { props.host.toast.error('保存失败：' + errorText(error)) }
   finally { saving.value = false }
 }
@@ -178,10 +178,8 @@ function switchTab(value) { tab.value = value; if (value === 'rank' && !sites.va
             <template v-else-if="group === 'rank'">
               <div class="tf-section-heading"><h3>排行榜</h3></div>
               <section class="tf-group">
-                <label class="tf-row"><span>输出形式</span><select v-model="cfg.rank_output" class="tf-input"><option v-for="option in RANK_OUTPUTS" :key="option.v" :value="option.v">{{ option.l }}</option></select></label>
-                <p v-if="cfg.rank_output === 'rich_table'" class="tf-tip tf-row-note">仅 Telegram Premium 会员账号可使用原生富文本表格；普通账号或发送失败时，会自动回退为正常文本排行榜。</p>
-                <p v-else-if="cfg.rank_output === 'image'" class="tf-tip tf-row-note">图片生成或发送失败时会自动回退为文本排行榜。</p>
-                <p v-else class="tf-tip tf-row-note">文本模式兼容所有账号。</p>
+                <label class="tf-row"><span>消息样式</span><select v-model="cfg.message_style" class="tf-input"><option value="poster">典藏海报</option><option value="receipt">简洁票据</option></select></label>
+                <p class="tf-tip tf-row-note">图片仅保留顶部摘要，正文放在同条消息图注；长名单仅展示前几名与总数，无需 Premium。</p>
                 <label class="tf-row tf-row-separated"><span>排行榜人数</span><input v-model.number="cfg.rank_size" class="tf-input tf-small" type="number" min="3" max="30" /></label>
                 <HostField :host="host" name="rank_command" :spec="{ type: 'string', label: '命令词' }" :value="cfg.rank_command" @update="cfg.rank_command = $event"><label class="tf-row tf-row-separated"><span>命令词</span><input v-model="cfg.rank_command" class="tf-input" /></label></HostField>
                 <p class="tf-tip tf-row-note">在任意聊天发「.命令词 [站点] [in/out]」拉排行榜，如 .转账排行 hdsky in。</p>

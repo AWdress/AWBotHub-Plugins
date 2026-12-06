@@ -1,7 +1,7 @@
 """Latest-release announcements, delivered exclusively by the platform Telegram Bot.
 
-Read layout: version first, Beijing publication time, separated changelog paragraphs,
-then the original release link. Telegram owns typography and light/dark styling.
+New announcements use one poster and a caption with the original release link.
+Existing text announcements keep their message IDs and original edit workflow.
 No history replay, user-account fallback, or AI-generated changelog summaries.
 """
 from __future__ import annotations
@@ -28,6 +28,8 @@ STATE_KEY = "release_publisher_v1"
 TZ = timezone(timedelta(hours=8))
 MESSAGE_LIMIT = 3900
 MESSAGE_BUDGET = 12
+POSTER_SOURCE_LIMIT = 3200
+POSTER_LINE_LIMIT = 80
 
 
 class PublishError(ValueError):
@@ -207,6 +209,8 @@ def _target_parts(release, parts, record):
     Telegram cannot always delete older messages. Replace surplus continuation
     text instead, and reuse those slots if a later edit grows the changelog.
     """
+    if record.get("media"):
+        return [render_photo_content(release)[0]]
     surplus = max(0, len(record.get("message_ids", [])) - len(parts))
     notice = ("<b>AWBotHub " + html.escape(release["tag"]) + " · 更新内容已调整</b>\n"
               "本续段已不再使用，请查看首条公告。\n"
@@ -214,11 +218,65 @@ def _target_parts(release, parts, record):
     return parts + [notice] * surplus
 
 
-def _record_complete(record, release, parts):
+def _photo_style(config):
+    return "receipt" if config.get("message_style", "poster") == "receipt" else "poster"
+
+
+def _record_complete(record, release, parts, style="poster"):
+    media = record.get("media")
+    media_synced = not media or (media.get("digest") == media.get("sent_digest") == _photo_digest(release)
+                                and media.get("style", "poster") == style)
     return (record.get("release_id") == release["id"] and record.get("pinned")
             and record.get("inflight") is None and not record.get("error")
             and len(record.get("message_ids", [])) == len(parts)
-            and record.get("parts") == parts and record.get("sent_parts") == parts)
+            and record.get("parts") == parts and record.get("sent_parts") == parts and media_synced)
+
+
+def _photo_digest(release):
+    """Track all official source changes, even beyond the visible excerpt."""
+    source = json.dumps(release, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(source.encode("utf-8")).hexdigest()
+
+
+def render_photo_content(release, *, source_limit=POSTER_SOURCE_LIMIT, line_limit=POSTER_LINE_LIMIT):
+    """Bound image copy explicitly; the original release always remains linked."""
+    date = datetime.fromisoformat(release["published_at"]).astimezone(TZ).strftime("%Y-%m-%d %H:%M")
+    kind = "预发行版" if release.get("prerelease") else "正式发布"
+    body = release["body"].strip() or "此版本未填写更新说明，请查看原始发布页面。"
+    excerpt = re.sub(r"\s+", " ", body).strip()
+    excerpt_shortened = _units(excerpt) > 220
+    if excerpt_shortened:
+        excerpt = next(_pieces(excerpt, 220))
+    footer = '<a href="' + html.escape(release["url"], quote=True) + '">GitHub 完整发布说明</a>'
+    caption = ("<b>AWBotHub " + html.escape(release["tag"]) + " · " + kind + "</b>\n"
+               + date + "（北京时间）\n\n"
+               + ("更新摘录：\n" if excerpt_shortened else "更新内容：\n")
+               + html.escape(excerpt) + ("\n（节选，完整内容见原文）" if excerpt_shortened else "")
+               + "\n\n" + footer)
+    selected = []
+    size = 0
+    shortened = False
+    for line in body.split("\n"):
+        remaining = source_limit - size
+        if len(selected) >= line_limit or remaining <= 0:
+            shortened = True
+            break
+        if _units(line) > remaining:
+            selected.append(next(_pieces(line, remaining)))
+            shortened = True
+            break
+        selected.append(line)
+        size += _units(line) + 1
+    # Image text is readable source, not another copyable-action caption.
+    # The real caption above already retains the clickable official link;
+    # a percent-encoded long tag must not hit the helper's stricter caption cap.
+    content = "\n".join(html.escape(line) for line in selected)
+    if shortened:
+        content += "\n\n<blockquote>发布说明较长，海报仅展示部分原文；完整内容请打开 GitHub 发布链接。</blockquote>"
+    content += "\n\nGitHub 完整发布说明：" + html.escape(release["url"])
+    details = (kind + " · " + date + " 北京时间", release["name"],
+               "发布说明为节选，完整内容请打开原文。" if shortened else "更新内容与原文链接见下方。")
+    return caption, content, details
 
 
 def _selected_bot(ctx):
@@ -307,6 +365,18 @@ class ReleasePublisher:
                     or len(record["sent_parts"]) != len(record["message_ids"])
                     or any(not isinstance(part, str) for part in record["sent_parts"])):
                 raise PublishError("正文同步进度异常，已停止发布，避免误改消息")
+            media = record.get("media")
+            if media is not None:
+                if (not isinstance(media, dict) or media.get("type") != "photo"
+                        or type(media.get("revision")) is not int or media.get("revision") != 1 or len(record["parts"]) != 1
+                        or len(record["message_ids"]) > 1
+                        or any(type(mid) is not int or mid <= 0 for mid in record["message_ids"])
+                        or any(not isinstance(part, str) for part in record["parts"])
+                        or (record.get("inflight") is not None and (type(record["inflight"]) is not int or record["inflight"] != 0))
+                        or media.get("style", "poster") not in ("poster", "receipt")
+                        or not re.fullmatch(r"[0-9a-f]{64}", str(media.get("digest", "")))
+                        or not re.fullmatch(r"[0-9a-f]{64}" if record["message_ids"] else r"", str(media.get("sent_digest", "")))):
+                    raise PublishError("海报发送记录异常，已停止发布，避免重复发送或误改消息")
         if migrating_repository and candidate.get("latest") is None and candidate["targets"]:
             raise PublishError("旧仓库发布记录缺少最新版本依据，已停止迁移，避免重复发送")
         if migrating_repository:
@@ -464,22 +534,29 @@ class ReleasePublisher:
         await self._save()
         return release
 
-    async def _bot(self, token, method, payload):
+    async def _bot(self, token, method, payload, *, files=None):
+        creates_message = method in {"sendMessage", "sendPhoto"}
+        options = {"json": payload}
+        if files is not None:
+            # httpx encodes the upload through the platform's existing HTTP
+            # client, keeping its configured proxy and transport ownership.
+            options = {"data": {key: value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+                                for key, value in payload.items()}, "files": files}
         try:
             status, _, body = await self._read("POST", "https://api.telegram.org/bot" + token + "/" + method,
-                                             limit=256 * 1024, json=payload)
+                                             limit=256 * 1024, **options)
         except Exception as exc:
             raise BotError("Telegram %s 请求中断（%s）" % (method, type(exc).__name__),
-                           uncertain=method == "sendMessage") from None
+                           uncertain=creates_message) from None
         try:
             data = json.loads(body)
         except (ValueError, UnicodeDecodeError):
             raise BotError("Telegram %s 返回非 JSON（HTTP %s）" % (method, status),
-                           uncertain=method == "sendMessage", http_status=status) from None
+                           uncertain=creates_message, http_status=status) from None
         if not isinstance(data, dict) or data.get("ok") is not True or status != 200:
             description = str(data.get("description") or "响应异常") if isinstance(data, dict) else "响应异常"
             description = description.replace(token, "***")[:220]
-            if (method == "editMessageText" and status == 400 and isinstance(data, dict)
+            if (method in {"editMessageText", "editMessageMedia"} and status == 400 and isinstance(data, dict)
                     and data.get("ok") is False and data.get("error_code") == 400
                     and description.lower().startswith("bad request: message is not modified")):
                 # The previous edit may have reached Telegram before a timeout
@@ -492,7 +569,7 @@ class ReleasePublisher:
                 retry = 0
             explicit_rejection = isinstance(data, dict) and data.get("ok") is False and status < 500
             raise BotError("Telegram %s：%s" % (method, description),
-                           uncertain=method == "sendMessage" and not explicit_rejection, retry_after=retry,
+                           uncertain=creates_message and not explicit_rejection, retry_after=retry,
                            error_code=data.get("error_code", 0) if isinstance(data, dict) else 0, http_status=status)
         return data.get("result")
 
@@ -504,6 +581,30 @@ class ReleasePublisher:
                 raise PublishError("平台凭据不是有效 Telegram Bot，禁止使用用户账号发布")
             self.identity, self.identity_key = me["id"], key
         return self.identity
+
+    async def _photo_bytes(self, release, *, style=None):
+        caption = render_photo_content(release)[0]
+        try:
+            from ._poster import prepare_poster
+            # Very long release names/URLs also take image rows. All retries
+            # stay local and keep an explicit excerpt notice and original link.
+            for source_limit, line_limit in ((POSTER_SOURCE_LIMIT, POSTER_LINE_LIMIT), (2400, 60), (1600, 40)):
+                _, content, details = render_photo_content(release, source_limit=source_limit, line_limit=line_limit)
+                try:
+                    image, _ = await prepare_poster(
+                        content, title="AWBotHub 版本发布", value=release["tag"],
+                        details=details, theme="blue", style=_photo_style(self.ctx.config) if style is None else style,
+                    )
+                    break
+                except ValueError:
+                    if source_limit == 1600:
+                        raise
+            data = image.getvalue()
+            if not data:
+                raise ValueError("empty image")
+        except Exception as exc:
+            raise PublishError("发布海报未生成（%s），本轮未发送；请检查图片依赖、字体与说明长度" % type(exc).__name__) from None
+        return data, caption
 
     async def _destination(self, token, bot_id, target):
         chat = await self._bot(token, "getChat", {"chat_id": int(target) if target.startswith("-") else target})
@@ -552,6 +653,10 @@ class ReleasePublisher:
         targets = parse_targets(self.ctx.config.get("targets", ""))
         release = await self._fetch_latest()
         release_parts = render_messages(release)
+        photo_caption = render_photo_content(release)[0]
+        photo_digest = _photo_digest(release)
+        photo_style = _photo_style(self.ctx.config)
+        photo_asset = None
         if time.time() < self.state.get("telegram_retry_at", 0):
             return await self._outcome(False, "Telegram 正在限流，冷却后再继续最新版本；不会重复已发送内容")
         token = _selected_token(self.ctx)
@@ -562,7 +667,7 @@ class ReleasePublisher:
             previous = self.state["targets"].get(known, {})
             if target.startswith("-") and known in seen:
                 continue
-            if target.startswith("-") and _record_complete(previous, release, _target_parts(release, release_parts, previous)):
+            if target.startswith("-") and _record_complete(previous, release, _target_parts(release, release_parts, previous), photo_style):
                 seen.add(known)
                 completed += 1
                 continue
@@ -574,34 +679,50 @@ class ReleasePublisher:
                 record = self.state["targets"].get(key)
                 if not record or record.get("release_id") != release["id"]:
                     record = {"release_id": release["id"], "tag": release["tag"], "title": title,
-                              "parts": list(release_parts), "message_ids": [], "sent_parts": [], "inflight": None,
-                              "pinned": False, "error": ""}
+                              "parts": [photo_caption], "message_ids": [], "sent_parts": [], "inflight": None,
+                              "pinned": False, "error": "",
+                              "media": {"type": "photo", "revision": 1, "digest": photo_digest, "sent_digest": "", "style": photo_style}}
                     self.state["targets"][key] = record
                     await self._save()
                 if record.get("inflight") is not None:
                     raise PublishError("上一条发送结果不明确，已暂停此目标以防重复；请先在群/频道核对")
                 desired = _target_parts(release, release_parts, record)
-                if record["parts"] != desired:
+                media = record.get("media")
+                if record["parts"] != desired or (media and media["digest"] != photo_digest):
                     record["parts"] = desired
+                    if media:
+                        media["digest"] = photo_digest
                     await self._save()
-                if _record_complete(record, release, desired):
+                if _record_complete(record, release, desired, photo_style):
                     completed += 1
                     continue
                 record["error"] = ""
                 for part_index, part in enumerate(record["parts"]):
                     if part_index < len(record["message_ids"]):
-                        if record["sent_parts"][part_index] == part:
+                        if record["sent_parts"][part_index] == part and (not media or (
+                                media["sent_digest"] == photo_digest and media.get("style", "poster") == photo_style)):
                             continue
                         if used >= MESSAGE_BUDGET:
                             break
                         message_id = record["message_ids"][part_index]
-                        edited = await self._bot(token, "editMessageText", {
-                            "chat_id": chat_id, "message_id": message_id,
-                            "text": part, "parse_mode": "HTML", "link_preview_options": {"is_disabled": True},
-                        })
+                        if media:
+                            if photo_asset is None:
+                                photo_asset = await self._photo_bytes(release, style=photo_style)
+                            edited = await self._bot(token, "editMessageMedia", {
+                                "chat_id": chat_id, "message_id": message_id,
+                                "media": {"type": "photo", "media": "attach://photo", "caption": part, "parse_mode": "HTML"},
+                            }, files={"photo": ("release-poster.png", photo_asset[0], "image/png")})
+                        else:
+                            edited = await self._bot(token, "editMessageText", {
+                                "chat_id": chat_id, "message_id": message_id,
+                                "text": part, "parse_mode": "HTML", "link_preview_options": {"is_disabled": True},
+                            })
                         if not isinstance(edited, dict) or type(edited.get("message_id")) is not int or edited["message_id"] != message_id:
                             raise BotError("Telegram 未确认原消息编辑，下次将继续编辑，不会重发公告")
                         record["sent_parts"][part_index] = part
+                        if media:
+                            media["sent_digest"] = photo_digest
+                            media["style"] = photo_style
                         record["updated_at"] = _stamp()
                         used += 1
                         edited_count += 1
@@ -610,14 +731,21 @@ class ReleasePublisher:
                         continue
                     if used >= MESSAGE_BUDGET:
                         break
+                    if media and photo_asset is None:
+                        photo_asset = await self._photo_bytes(release, style=photo_style)
                     record["inflight"] = part_index
                     await self._save()  # Write ahead: a restart must not blindly resend this part.
                     try:
-                        sent = await self._bot(token, "sendMessage", {
-                            "chat_id": chat_id, "text": record["parts"][part_index], "parse_mode": "HTML",
-                            "link_preview_options": {"is_disabled": True},
-                        })
-                        if not isinstance(sent, dict) or not isinstance(sent.get("message_id"), int) or sent["message_id"] <= 0:
+                        if media:
+                            sent = await self._bot(token, "sendPhoto", {
+                                "chat_id": chat_id, "caption": part, "parse_mode": "HTML",
+                            }, files={"photo": ("release-poster.png", photo_asset[0], "image/png")})
+                        else:
+                            sent = await self._bot(token, "sendMessage", {
+                                "chat_id": chat_id, "text": part, "parse_mode": "HTML",
+                                "link_preview_options": {"is_disabled": True},
+                            })
+                        if not isinstance(sent, dict) or type(sent.get("message_id")) is not int or sent["message_id"] <= 0:
                             raise BotError("Telegram 未返回有效消息 ID，发送结果需要核对", uncertain=True)
                     except BotError as exc:
                         if not exc.uncertain:
@@ -628,12 +756,16 @@ class ReleasePublisher:
                         raise
                     record["message_ids"].append(sent["message_id"])
                     record["sent_parts"].append(part)
+                    if media:
+                        media["sent_digest"] = photo_digest
+                        media["style"] = photo_style
                     record["inflight"] = None
                     record["updated_at"] = _stamp()
                     used += 1
                     await self._save()
                     await asyncio.sleep(0.4)
-                if len(record["message_ids"]) != len(record["parts"]) or record["sent_parts"] != record["parts"]:
+                if (len(record["message_ids"]) != len(record["parts"]) or record["sent_parts"] != record["parts"]
+                        or (media and (media["sent_digest"] != photo_digest or media.get("style", "poster") != photo_style))):
                     raise PublishError("更新内容较长，本轮已达处理上限；下次只继续尚未发送或编辑的部分")
                 if not record["pinned"]:
                     pinned = await self._bot(token, "pinChatMessage", {
@@ -678,6 +810,9 @@ class ReleasePublisher:
                 state = "发送结果待核对，已暂停"
             elif record.get("message_ids") and record.get("sent_parts") != record["parts"][:len(record["message_ids"])]:
                 state = "正文更新未完成，下次继续编辑原消息"
+            elif record.get("media") and (record["media"]["sent_digest"] != record["media"]["digest"]
+                                          or record["media"].get("style", "poster") != _photo_style(self.ctx.config)):
+                state = "海报更新未完成，下次继续编辑原消息"
             elif record.get("pinned") and len(record["message_ids"]) == len(record["parts"]):
                 state = "已发送并置顶"
             elif len(record.get("message_ids", [])) == len(record.get("parts", [])):
@@ -733,6 +868,8 @@ async def setup(ctx):
                         and row.get("sent_parts") == row.get("parts")
                         and isinstance(row.get("message_ids"), list)
                         and len(row.get("message_ids", [])) == len(row.get("parts", []))
+                        and (not row.get("media") or (row["media"].get("sent_digest") == row["media"].get("digest")
+                                                     and row["media"].get("style", "poster") == _photo_style(ctx.config)))
                         and row.get("inflight") is None for row in targets)
         return {"metrics": [{"label": "已同步并置顶", "value": completed, "unit": "个目标"},
                             {"label": "待同步或核对", "value": len(targets) - completed, "unit": "个目标"}],

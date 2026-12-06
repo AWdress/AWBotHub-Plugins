@@ -9,7 +9,11 @@
 # =============================================================================
 
 import asyncio
+import html
 import random
+import re
+
+from ._poster import edit_poster, send_poster
 
 from .helpers import (
     configured_id_allowed,
@@ -20,6 +24,17 @@ from .helpers import (
     difficulty_description,
     build_start_message,
 )
+
+
+def _poster_content(text, *, participation_fee=None):
+    """Keep the game's existing bold headings in safe poster/caption HTML."""
+    content = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", html.escape(str(text)), flags=re.S)
+    if participation_fee is not None:
+        # The poster helper retains code in the caption even when a long
+        # participant list moves to the image, so the payment stays copyable.
+        content = re.sub(rf"(?<!\w)\+{int(participation_fee)}(?!\d)",
+                         lambda match: f"<code>{match.group()}</code>", content)
+    return content
 
 
 class NumberBombGame:
@@ -61,7 +76,7 @@ class NumberBombGame:
         return True
 
     async def _schedule_auto_delete(self, message, delay: int = 15):
-        chat_id = getattr(message, "chat_id", None)
+        chat_id = getattr(message, "chat_id", getattr(message, "_chat_id", None))
         if not self._should_auto_delete(chat_id):
             return
 
@@ -159,7 +174,14 @@ class NumberBombGame:
                 f"中奖者获得奖池奖励"
                 f"{participant_section}"
             )
-            await client.edit_message(chat_id, start_message_id, new_text)
+            # The start message is the payment reply target. Edit its media and
+            # caption in place, including sessions restored from text messages.
+            await edit_poster(
+                client, chat_id, start_message_id, _poster_content(new_text, participation_fee=entry_fee),
+                title="数字炸弹 · 参与报名", value=str(pool_info["amount"]), unit="魔力奖池",
+                details=(f"已确认 {len(names)} 人", f"预计奖励 {winner_reward} 魔力", "回复本消息参与"),
+                theme="gold", style=self._ctx.config.get("message_style", "poster"),
+            )
             self.log.info("已更新群组 %s 的游戏开始消息，参与者: %s 人", chat_id, len(names))
         except Exception as e:
             self.log.warning("更新游戏开始消息失败: %s", e)
@@ -190,7 +212,16 @@ class NumberBombGame:
         low, high = self._configured_range()
         start_msg = build_start_message(wait_time, entry_fee, continuous, min_range=low, max_range=high)
         try:
-            sent_message = await client.send_message(chat_id, start_msg)
+            sent_message = await send_poster(
+                client, chat_id, _poster_content(start_msg, participation_fee=entry_fee),
+                title="数字炸弹 · 参与报名", value=str(entry_fee), unit="魔力 / 人",
+                details=(f"参与阶段 {wait_time} 秒", f"竞猜范围 {low}–{high}", "回复本消息参与"),
+                theme="gold", style=self._ctx.config.get("message_style", "poster"),
+            )
+            if not sent_message.id:
+                self.log.error("开始公告未返回消息 ID，无法确认参与回复目标，不自动重发")
+                await self.state_manager.end_game(chat_id)
+                return False
             # 新局开始，清理该群非参与者通知记录
             for k in [k for k in self._notified_non_participants if k[0] == chat_id]:
                 del self._notified_non_participants[k]
@@ -217,8 +248,11 @@ class NumberBombGame:
                 start_message_id = self.state_manager.get_start_message_id(chat_id)
                 await self.state_manager.end_game(chat_id)
                 try:
-                    sent_message = await client.send_message(
-                        chat_id, "**游戏取消**\n\n没有玩家参与，游戏自动取消")
+                    sent_message = await send_poster(
+                        client, chat_id, "<b>游戏取消</b>\n\n没有玩家参与，游戏自动取消",
+                        title="数字炸弹 · 本场取消", value="无人参与", theme="gold",
+                        style=self._ctx.config.get("message_style", "poster"),
+                    )
                     await self._schedule_auto_delete(sent_message, 15)
                 except Exception as e:
                     self.log.error("发送取消消息失败: %s", e)
@@ -260,7 +294,12 @@ class NumberBombGame:
                 f"注意：只有严格按照格式发送的数字才有效！"
             )
             try:
-                sent_message = await client.send_message(chat_id, game_start_msg)
+                sent_message = await send_poster(
+                    client, chat_id, _poster_content(game_start_msg),
+                    title="数字炸弹 · 正式开始", value=str(winner_reward), unit="魔力奖励",
+                    details=(f"{participants_count} 位玩家", f"总奖池 {pool_amount} 魔力"), theme="gold",
+                    style=self._ctx.config.get("message_style", "poster"),
+                )
                 await self.state_manager.set_last_game_message_id(chat_id, sent_message.id)
                 self.log.info("数字炸弹游戏在群组 %s 中正式开始，参与者: %s 人", chat_id, participants_count)
             except Exception as e:
@@ -287,7 +326,12 @@ class NumberBombGame:
             if had_pool:
                 end_msg += "\n\n奖池已返还给所有参与者"
             try:
-                sent_message = await client.send_message(chat_id, end_msg)
+                sent_message = await send_poster(
+                    client, chat_id, _poster_content(end_msg),
+                    title="数字炸弹 · 本场结束", value="管理员结束",
+                    details=("奖池已返还" if had_pool else "本场没有奖池",), theme="gold",
+                    style=self._ctx.config.get("message_style", "poster"),
+                )
                 await self._schedule_auto_delete(sent_message, 20)
                 return True
             except Exception as e:
@@ -466,7 +510,12 @@ class NumberBombGame:
                     await client.delete_messages(chat_id, last_msg_id)
                 except Exception:
                     pass
-            sent_message = await message.reply(feedback)
+            sent_message = await send_poster(
+                client, chat_id, _poster_content(feedback), reply_to=message.id,
+                title="数字炸弹 · 竞猜进展", value=f"{min_range}–{max_range}", unit="当前范围",
+                details=(f"本次猜测 {guess}", "太大了" if result == "too_high" else "太小了"),
+                theme="gold", style=self._ctx.config.get("message_style", "poster"),
+            )
             await self.state_manager.set_last_game_message_id(chat_id, sent_message.id)
         except Exception as e:
             self.log.error("发送反馈消息失败: %s", e)
@@ -530,7 +579,18 @@ class NumberBombGame:
                 except Exception:
                     pass
 
-            await client.send_message(chat_id, explosion_msg)  # 结算消息保留
+            try:
+                await send_poster(
+                    client, chat_id, _poster_content(explosion_msg),
+                    title="数字炸弹 · 本场结算", value=str(guess), unit="炸弹数字",
+                    details=(f"获胜者 {getattr(getattr(message, '_bomb_sender', None), 'first_name', None) or user_id}",
+                             f"总奖池 {pool_info['amount']} 魔力"), theme="gold",
+                    style=self._ctx.config.get("message_style", "poster"),
+                )  # 结算消息保留；上方 reply +金额 仍由群转账 bot 识别。
+            except Exception as exc:
+                # Payments precede the receipt. A failed/uncertain photo must
+                # not keep a paid game available for a second settlement.
+                self.log.warning("结算指令已处理，海报发送未确认（%s），不重发", type(exc).__name__)
 
             await self.state_manager.end_game_and_cleanup(client, chat_id, user_id)
 
@@ -555,7 +615,16 @@ class NumberBombGame:
             low, high = self._configured_range()
             new_start_msg = build_start_message(wait_time, entry_fee, True, restart=True,
                                                 min_range=low, max_range=high)
-            sent_new_message = await client.send_message(chat_id, new_start_msg)
+            sent_new_message = await send_poster(
+                client, chat_id, _poster_content(new_start_msg, participation_fee=entry_fee),
+                title="数字炸弹 · 新一轮报名", value=str(entry_fee), unit="魔力 / 人",
+                details=(f"参与阶段 {wait_time} 秒", f"竞猜范围 {low}–{high}", "回复本消息参与"),
+                theme="gold", style=self._ctx.config.get("message_style", "poster"),
+            )
+            if not sent_new_message.id:
+                self.log.error("持续模式开始公告未返回消息 ID，不自动重发")
+                await self.state_manager.end_game(chat_id)
+                return
             self.log.info("持续模式：在群组 %s 中自动开始新游戏", chat_id)
             await self.state_manager.set_start_message_id(chat_id, sent_new_message.id)
             self._track(self._start_game_after_wait(client, chat_id, wait_time, True))
@@ -628,14 +697,19 @@ class NumberBombGame:
             if sender:
                 user_name = sender.first_name or "未知用户"
             try:
-                success_msg = await client.send_message(
+                success_msg = await send_poster(
+                    client,
                     chat_id,
-                    f"**参与确认成功！**\n\n"
+                    _poster_content(f"**参与确认成功！**\n\n"
                     f"参与者：{user_name}\n"
                     f"参与金额：{bonus_amount} 魔力\n"
                     f"当前奖池：{updated_pool_info['amount']} 魔力\n"
                     f"参与人数：{updated_pool_info['participants']} 人\n"
-                    f"预计奖励：{winner_reward} 魔力"
+                    f"预计奖励：{winner_reward} 魔力"),
+                    reply_to=transform_message.id if transform_message else None,
+                    title="数字炸弹 · 参与成功", value=str(updated_pool_info["amount"]), unit="魔力奖池",
+                    details=(user_name, f"已确认 {updated_pool_info['participants']} 人"), theme="gold",
+                    style=self._ctx.config.get("message_style", "poster"),
                 )
                 await self._schedule_auto_delete(success_msg, 10)
             except Exception as e:

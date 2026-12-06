@@ -13,10 +13,10 @@ from .helpers import (configured_id_allowed, extract_amount, is_continuous_comma
 from .state import GameStateManager
 
 __plugin__ = {
-    "id": "bomb_game", "name": "数字炸弹", "version": "2.0.3",
+    "id": "bomb_game", "name": "数字炸弹", "version": "2.0.4",
     "author": "AWdress", "scope": "user", "plugin_api_version": 2,
     "description": "群内数字炸弹竞猜：开启后群友回复+金额参与组奖池，轮流猜数字，猜中/范围耗尽即爆炸，中奖者按比例分奖池。",
-    "requirements": [],
+    "requirements": ["Pillow>=10.0"],
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/bomb_game.png",
     "tags": ["数字炸弹", "群组游戏", "奖池互动"], "render_mode": "vue",
     "config_schema": {},
@@ -30,6 +30,7 @@ __plugin__["min_platform_version"] = "2.0.4.3"
 __plugin__["changelog"] = "v2.0.3 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
 
 DEFAULTS = {
+    "message_style": "poster",
     "valid_groups": "", "entry_fee": 888, "pool_ratio": 50, "wait_time": 30,
     "default_min": 1, "default_max": 100, "enable_range_shrink": True,
     "shrink_1_5": -10, "shrink_6_15": -4, "shrink_16_30": -2, "shrink_31plus": 2,
@@ -145,7 +146,10 @@ async def setup(ctx):
                 if await game.start_game(event.client,event,admin_id,is_continuous_command(text)):
                     chat=await event.get_chat()
                     history.append({"time":datetime.now().strftime("%H:%M:%S"),"group_name":getattr(chat,"title",str(chat_id)),"players":0,"pool":0,"winner":None,"status":"进行中"})
-                    await fail("数字炸弹已开启")
+                    try:
+                        await status.delete()
+                    except Exception:
+                        ctx.log.debug("数字炸弹公告已发送，清理命令消息失败")
                 else:await fail("数字炸弹未能开启，请检查配置和权限")
                 return
             if is_end_command(text) and state.is_game_active(chat_id):
@@ -153,7 +157,10 @@ async def setup(ctx):
                 if await game.end_game(event.client,event,info.get("admin_id",admin_id)):
                     if history:history[-1]["status"]="取消"
                     await state.checkpoint(chat_id)
-                    await fail("数字炸弹已结束")
+                    try:
+                        await status.delete()
+                    except Exception:
+                        ctx.log.debug("数字炸弹结束公告已发送，清理命令消息失败")
                 else:await fail("当前账号无法结束这场数字炸弹")
             else:await fail("当前没有正在进行的数字炸弹")
         async def work():
@@ -205,3 +212,5 @@ async def setup(ctx):
 
 async def teardown(ctx):
     ctx.log.info("[数字炸弹] 已停用")
+
+__plugin__["changelog"] = "v2.0.4 单条海报图文\n- 报名、开局、进展和结算统一海报；报名名单原地更新，不改变回复参与目标。\n- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n\n" + __plugin__.get("changelog", "")

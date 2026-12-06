@@ -5,7 +5,7 @@ from .core import setup as _core_setup, teardown as _core_teardown
 
 __plugin__ = {'name': '电子宠物',
  'id': 'digital_pet',
- 'version': "2.1.4",
+ 'version': "2.1.5",
  'author': 'AWdress',
  'scope': 'user',
  'description': '在 Telegram 养成你的专属电子宠物！支持领养、喂食、玩耍、清洁、成长、进化、道具、随机事件和视觉表现。',
@@ -56,8 +56,13 @@ __plugin__ = {'name': '电子宠物',
               '- 新增 /档案、/背包、/使用 等命令\n'
               '- 新增命令冷却时间与冷却设置配置项\n'
               '- 全部命令彻底中文化，玩法说明和配置界面同步完善',
- 'requirements': [],
- 'config_schema': {'auto_reminder_enabled': {'type': 'boolean',
+ 'requirements': ["Pillow>=10.0"],
+ 'config_schema': {'message_style': {'type': 'select', 'default': 'poster', 'label': '消息样式',
+                                     'enum': ['poster', 'receipt'],
+                                     'options': [{'value': 'poster', 'label': '典藏海报'}, {'value': 'receipt', 'label': '简洁票据'}],
+                                     'section': '运行设置', 'order': 9,
+                                     'help': '图片仅显示顶部摘要，正文保留在同条消息图注；长名单仅展示前几名与总数。'},
+                   'auto_reminder_enabled': {'type': 'boolean',
                                              'default': True,
                                              'label': '启用自动提醒',
                                              'cols': 3,
@@ -176,3 +181,5 @@ __plugin__["name"] = '电子宠物'
 
 __plugin__["min_platform_version"] = "2.0.4.3"
 __plugin__["changelog"] = "v2.1.4 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
+
+__plugin__["changelog"] = "v2.1.5 单条海报图文\n- 宠物管理结果和提醒统一海报；已有宠物图片保留，升级奖励合并到同条说明。\n- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n\n" + __plugin__.get("changelog", "")

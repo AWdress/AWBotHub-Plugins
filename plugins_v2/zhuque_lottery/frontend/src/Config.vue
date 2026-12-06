@@ -15,6 +15,7 @@ const props = defineProps({
 const { LoadingState, ErrorState, EmptyState, DataTable, confirm } = useHostUi(props.host)
 
 const DEFAULTS = {
+  message_style: 'poster',
   cookie: '', xcsrf: '', my_name: '我',
   enable_getinfo: true, getinfo_command: 'getinfo',
   enable_prizewheel: true, prizewheel_command: 'prizewheel', prize_tasks: 4,
@@ -121,6 +122,7 @@ async function loadConfig() {
       if (saved?.[field] === '********') saved[field] = await props.host.revealSecret(field)
     }
     Object.assign(cfg, DEFAULTS, saved || {})
+    cfg.message_style = cfg.message_style === 'receipt' ? 'receipt' : 'poster'
     configReady.value = true
   } catch (e) {
     loadError.value = '读取配置失败：' + (e.message || e)
@@ -134,7 +136,7 @@ async function save() {
   if (!configReady.value || saving.value) return
   saving.value = true
   try {
-    await props.host.saveConfig({ ...cfg })
+    await props.host.saveConfig({ ...cfg, message_style: cfg.message_style === 'receipt' ? 'receipt' : 'poster' })
     props.host.toast.success('配置已保存')
   } catch (e) {
     props.host.toast.error('保存失败：' + (e.message || e))
@@ -366,6 +368,8 @@ function fmtNum(n) { return Number(n || 0).toLocaleString() }
           <template v-else-if="group === 'notify'">
             <h3 class="det-title">通知</h3>
             <section class="card">
+              <label class="row"><span>消息样式</span><select v-model="cfg.message_style" class="inp"><option value="poster">典藏海报</option><option value="receipt">简洁票据</option></select></label>
+              <p class="tip">结果图片仅保留顶部摘要，正文放在同条消息图注；长名单仅展示前几名与总数。</p>
               <label class="row switch"><input v-model="cfg.owner_notify" type="checkbox" role="switch" /><span>推送给平台主人（抢红包/魔法卡释放/转账等事件）</span></label>
             </section>
           </template>

@@ -70,6 +70,8 @@
 
         <div class="section">
           <h3>答题规则</h3>
+          <label class="row"><span>消息样式</span><select v-model="cfg.message_style" class="inp"><option value="poster">典藏海报</option><option value="receipt">简洁票据</option></select></label>
+          <p class="tip">结果图片仅保留顶部摘要，正文放在同条消息图注；长名单仅展示前几名与总数。</p>
           <HostField :host="host" name="question_count" :spec="{ type: 'number', label: '每场题目数量', min: 1, max: 20 }" :value="cfg.question_count" @update="cfg.question_count = $event"><label class="row"><span>每场题目数量</span><input v-model.number="cfg.question_count" type="number" class="inp" min="1" max="20" /></label></HostField>
           <label class="row"><span>答题超时(秒)</span><input v-model.number="cfg.timeout" type="number" class="inp" min="10" /></label>
           <label class="row"><span>自动删除延迟(秒)</span><input v-model.number="cfg.auto_delete_delay" type="number" class="inp" min="0" /></label>
@@ -106,6 +108,7 @@ const props = defineProps({
 })
 const { LoadingState, ErrorState, DataTable } = useHostUi(props.host)
 const cfg = ref({
+  message_style: 'poster',
   valid_groups: '', blacklist_users: '', source: 'ai',
   tianapi_key: '',
   base_reward: 500, streak_enabled: true, streak_multiplier: 1.5, max_streak: 5,
@@ -143,6 +146,7 @@ async function loadConfig() {
     const saved = await props.host.getConfig() || {}
     if (saved.tianapi_key === '********') saved.tianapi_key = await props.host.revealSecret('tianapi_key')
     Object.assign(cfg.value, saved)
+    cfg.value.message_style = cfg.value.message_style === 'receipt' ? 'receipt' : 'poster'
   } catch (e) {
     loadError.value = '读取配置失败：' + (e.message || e)
     props.host.toast.error(loadError.value)
@@ -155,7 +159,7 @@ async function save() {
   if (saving.value || loading.value || loadError.value) return
   saving.value = true
   try {
-    await props.host.saveConfig({ ...cfg.value })
+    await props.host.saveConfig({ ...cfg.value, message_style: cfg.value.message_style === 'receipt' ? 'receipt' : 'poster' })
     await loadChatNames()
     props.host.toast.success('配置已保存')
   } catch (e) {

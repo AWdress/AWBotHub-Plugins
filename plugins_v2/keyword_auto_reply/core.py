@@ -11,10 +11,13 @@ import re
 import time
 from datetime import datetime, timedelta
 
+from ._poster import send_poster
+
 __plugin__ = {
     "name": "聊天互动助手",
     "id": "keyword_auto_reply",
-    "version": "2.0.5",
+    "version": "2.0.6",
+    "requirements": ["Pillow>=10.0"],
     "author": "AWdress",
     "description": "按可配置概率自动回复群消息，关键词可选，并支持追加回复、冷却、限群、自动删除及排行榜。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/family_reply.png",
@@ -495,8 +498,10 @@ async def setup(ctx):
             delete_after = int(cfg.get("delete_after", 0) or 0)
         except (TypeError, ValueError):
             delete_after = 0
-        sent = await client.send_message(
-            chat_id, _leaderboard_text(ctx, account_id, chat_id, limit), reply_to=message.id,
+        sent = await send_poster(
+            client, chat_id, _leaderboard_rich(ctx, account_id, chat_id, limit), reply_to=message.id,
+            title="薅羊毛排行榜", value="福利达人", details=("本群领取记录",), theme="gold",
+            style=ctx.config.get("message_style", "poster"),
         )
         _schedule_delete(ctx, sent, delete_after)
 
@@ -682,3 +687,5 @@ async def teardown(ctx):
     if _storage_tasks:
         await asyncio.gather(*list(_storage_tasks), return_exceptions=True)
     _storage_tasks.clear()
+
+__plugin__["changelog"] = "v2.0.6 单条海报图文\n- 羊毛排行榜使用单条海报，普通规则回复和机器指令保持原样。\n- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n\n" + __plugin__.get("changelog", "")

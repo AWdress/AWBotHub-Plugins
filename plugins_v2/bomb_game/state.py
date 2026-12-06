@@ -12,10 +12,12 @@
 # =============================================================================
 
 import copy
+import html
 from datetime import datetime, timedelta
 from typing import Dict, Optional
 
 from .helpers import build_shrink_config, calc_shrink_amount, select_smart_bomb_position
+from ._poster import send_poster
 
 _KEY_PREFIX = "game:"
 
@@ -620,7 +622,17 @@ class GameStateManager:
                     all_returned = False
                     self.log.error("返还奖池给用户 %s 失败: %s", user_id_str, e)
                     return_msg += f"• 用户 {user_id_str}：返还失败\n"
-            await client.send_message(chat_id, return_msg)
+            try:
+                await send_poster(
+                    client, chat_id, html.escape(return_msg.replace("**", "")),
+                    title="数字炸弹 · 奖池返还", value=str(game_info.get("pool_amount", 0)), unit="魔力",
+                    details=(f"{len(participants)} 位参与者", "已发出返还指令" if all_returned else "部分返还失败，请核对"),
+                    theme="gold", style=self._ctx.config.get("message_style", "poster"),
+                )
+            except Exception as exc:
+                # Sending a display receipt is independent of money commands.
+                # An uncertain poster result must never trigger another refund.
+                self.log.warning("返还指令已处理，汇总海报未确认（%s），不重发", type(exc).__name__)
             self.log.info("奖池返还完成，聊天ID: %s", chat_id)
             return all_returned
         except Exception as e:

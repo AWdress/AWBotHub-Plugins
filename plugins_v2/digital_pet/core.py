@@ -6,23 +6,33 @@ import time
 import random
 import json
 import asyncio
+import html
+import re
 from pathlib import Path
 from dataclasses import dataclass, asdict
 from telethon.errors import RPCError, RandomIdDuplicateError
 from ._command_runtime import CommandTasks
+from ._poster import send_poster
 
 __plugin__ = {
     "name": "电子宠物",
     "id": "digital_pet",
-    "version": "2.1.4",
+    "version": "2.1.5",
     "author": "AWdress",
     "scope": "user",
     "description": "在 Telegram 养成你的专属电子宠物！支持领养、喂食、玩耍、清洁、成长、进化、道具、随机事件和视觉表现。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/digital_pet/logo.png",
     "changelog": "v2.1.3 优化人形命令响应\n- 无关消息先本地筛选，不再额外查询发送者\n- 提示定时清理由后台任务处理，不占用命令流程\n\nv2.1.2 修复定时通知与卸载残留任务\n- 定时提醒改用新版平台 ctx.bot.send 接口\n- 卸载后残留的心跳回调会立即停止，不再发送通知或重复处理宠物状态\n- teardown 增加幂等保护，避免重复输出卸载日志\n\nv2.1.1 优化配置界面布局\n- 开关字段统一置顶，采用推荐的栅格布局\n- 参数字段添加 order 排序，提升扫描性\n- 符合 AWBotHub 插件开发规范\n\nv2.1.0 电子宠物终版增强更新\n- 新增全身像视觉系统、动作图、事件图、成长进化立绘\n- 支持三物种差异化成长：电子狗、像素猫、机械龙\n- 新增随机事件、升级奖励、周期播报、背包与道具体系\n- 新增 /档案、/背包、/使用 等命令\n- 新增命令冷却时间与冷却设置配置项\n- 全部命令彻底中文化，玩法说明和配置界面同步完善",
-    "requirements": [],
+    "requirements": ["Pillow>=10.0"],
     "default_enabled": False,
     "config_schema": {
+        "message_style": {
+            "type": "select", "default": "poster", "label": "消息样式",
+            "enum": ["poster", "receipt"],
+            "options": [{"value": "poster", "label": "典藏海报"}, {"value": "receipt", "label": "简洁票据"}],
+            "section": "运行设置", "order": 9,
+            "help": "图片仅显示顶部摘要，正文保留在同条消息图注；长名单仅展示前几名与总数。",
+        },
         "auto_reminder_enabled": {"type": "boolean", "default": True, "label": "启用自动提醒", "cols": 3, "order": 1, "section": "功能开关"},
         "auto_delete_replies": {"type": "boolean", "default": True, "label": "自动删除插件回复", "cols": 3, "order": 2, "section": "功能开关"},
         "show_pet_image": {"type": "boolean", "default": True, "label": "状态时显示宠物图片", "cols": 3, "order": 3, "section": "功能开关"},
@@ -47,6 +57,10 @@ __plugin__["changelog"] = "v2.1.4 人形命令优先响应\n- 精确筛选本人
 
 DEFAULT_INVENTORY = {"零食": 0, "玩具球": 0, "泡泡浴球": 0, "能量核心": 0}
 _ACTIVE_CONTEXTS = set()
+
+
+def _result_html(text):
+    return re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", html.escape(str(text)), flags=re.S)
 
 
 @dataclass
@@ -348,6 +362,25 @@ async def setup(ctx):
                 ctx.log.debug(f"[电子宠物] 自动删除图片消息失败: {e!r}")
         return sent
 
+    async def _send_result(event, message, text, *, title, value=None, details=()):
+        sent = await send_poster(
+            event.client, event.chat_id, _result_html(text),
+            title=title, value=value, details=details, theme="gold",
+            style=ctx.config.get("message_style", "poster"),
+        )
+        if sent.id:
+            try:
+                await message.delete()
+            except Exception as error:
+                ctx.log.debug("[电子宠物] 结果已发送，清理命令消息失败: %r", error)
+        if ctx.config.get("auto_delete_replies", True):
+            try:
+                delay = int(ctx.config.get("delete_delay_seconds", 30) or 30)
+                ctx.create_task(_delete_reply_later(sent, delay, image=True), name="digital-pet-photo-cleanup")
+            except Exception as error:
+                ctx.log.debug("[电子宠物] 自动删除图片消息失败: %r", error)
+        return sent
+
     def _photo_rejected(error):
         # A missing local asset or explicit Telegram rejection is safe to render
         # as text. A timeout/disconnect can mean the photo already arrived.
@@ -385,7 +418,11 @@ async def setup(ctx):
             p = Pet(user_id=uid, name=name, species=species)
             save_pet(uid, p)
             add_pet_owner(uid)
-            await _edit(message, f"🎉 恭喜！你领养了一只叫做 **{p.name}** 的{p.species}！\n快来和它互动吧：\n/状态 - 查看宠物状态\n/喂食 - 给宠物喂食\n/玩耍 - 和宠物玩耍\n/清洁 - 给宠物清洁\n/档案 - 查看成长档案\n/背包 - 查看拥有的道具")
+            await _send_result(
+                event, message,
+                f"🎉 恭喜！你领养了一只叫做 **{p.name}** 的{p.species}！\n快来和它互动吧：\n/状态 - 查看宠物状态\n/喂食 - 给宠物喂食\n/玩耍 - 和宠物玩耍\n/清洁 - 给宠物清洁\n/档案 - 查看成长档案\n/背包 - 查看拥有的道具",
+                title="电子宠物 · 领养成功", value=p.name, details=(p.species, "新的陪伴，从今天开始"),
+            )
 
         async def do_status():
             uid = sender.id
@@ -448,7 +485,11 @@ async def setup(ctx):
             if not p:
                 return await _edit(message, "你还没有领养宠物呢！快使用 /领养 [名字] 来领养一只吧。")
             save_pet(uid, p)
-            await _edit(message, f"**{p.name} 的背包**\n\n{_inventory_text(p)}")
+            await _send_result(
+                event, message, f"**{p.name} 的背包**\n\n{_inventory_text(p)}",
+                title="电子宠物 · 道具背包", value=p.name,
+                details=(f"{len(p.inventory)} 类道具",),
+            )
 
         async def do_use_item():
             uid = sender.id
@@ -484,7 +525,11 @@ async def setup(ctx):
             else:
                 msg = f"你使用了【{item}】，不过好像没什么特别的反应。"
             save_pet(uid, p)
-            await _edit(message, f"{msg}\n\n剩余【{item}】× {p.inventory.get(item, 0)}")
+            await _send_result(
+                event, message, f"{msg}\n\n剩余【{item}】× {p.inventory.get(item, 0)}",
+                title="电子宠物 · 道具使用", value=item,
+                details=(p.name, f"剩余 {p.inventory.get(item, 0)} 件"),
+            )
 
         async def do_interact(action):
             uid = sender.id
@@ -536,9 +581,12 @@ async def setup(ctx):
             # Concurrent actions then read this state instead of overwriting it
             # from an older JSON snapshot. No network/database lock is needed.
             save_pet(uid, p)
+            result_text = f"{reply_text} (XP +{xp_gain}){extra}"
+            if leveled_up:
+                result_text += f"\n\n🎉 **升级了！** 你的 {p.name} 升到了 **{p.level}** 级！\n**升级奖励**：{bonus}"
             if preferred:
                 try:
-                    await _send_photo_and_autodelete(client, event.chat_id, base_dir / preferred, f"{reply_text} (XP +{xp_gain}){extra}")
+                    await _send_photo_and_autodelete(client, event.chat_id, base_dir / preferred, result_text)
                     try:
                         await message.delete()
                     except Exception:
@@ -546,12 +594,15 @@ async def setup(ctx):
                 except Exception as error:
                     if not _photo_rejected(error):
                         raise
-                    await _edit(message, f"{reply_text} (XP +{xp_gain}){extra}")
+                    await _send_result(
+                        event, message, result_text, title="电子宠物 · 互动完成", value=p.name,
+                        details=(f"等级 {p.level}", f"本次 XP +{xp_gain}"),
+                    )
             else:
-                await _edit(message, f"{reply_text} (XP +{xp_gain}){extra}")
-            if leveled_up:
-                await asyncio.sleep(1)
-                await _edit(message, f"🎉 **升级了！** 你的 {p.name} 升到了 **{p.level}** 级！\n**升级奖励**：{bonus}")
+                await _send_result(
+                    event, message, result_text, title="电子宠物 · 互动完成", value=p.name,
+                    details=(f"等级 {p.level}", f"本次 XP +{xp_gain}"),
+                )
 
         if _is_cmd(text, "/领养", ".领养"):
             return await do_adopt()
@@ -600,13 +651,22 @@ async def setup(ctx):
                 dead.append(uid)
                 kv_delete(f"pet_{uid}")
                 try:
-                    await ctx.bot.send_message(uid, f"💔 你的宠物 **{p.name}** 因为长期得不到照顾，已经离家出走了...")
+                    await send_poster(
+                        ctx.bot, uid, _result_html(f"💔 你的宠物 **{p.name}** 因为长期得不到照顾，已经离家出走了..."),
+                        title="电子宠物 · 离家通知", value=p.name, details=("长期没有得到照顾",), theme="gold",
+                        style=ctx.config.get("message_style", "poster"),
+                    )
                 except Exception as e:
                     ctx.log.warning(f"无法向用户 {uid} 发送离家出走通知: {e}")
                 continue
             if 80 < p.hunger < 95 and random.random() < 0.5:
                 try:
-                    await ctx.bot.send_message(uid, f"🥺 你的宠物 **{p.name}** 非常饿了，快给它喂点东西吧！（/喂食）")
+                    await send_poster(
+                        ctx.bot, uid, _result_html(f"🥺 你的宠物 **{p.name}** 非常饿了，快给它喂点东西吧！（/喂食）"),
+                        title="电子宠物 · 喂食提醒", value=p.name,
+                        details=(f"饥饿度 {int(p.hunger)}%", "发送 /喂食 照顾它"), theme="gold",
+                        style=ctx.config.get("message_style", "poster"),
+                    )
                 except Exception as e:
                     ctx.log.warning(f"无法向用户 {uid} 发送饥饿提醒: {e}")
             if ctx.config.get('daily_brief_enabled', True):
@@ -618,7 +678,14 @@ async def setup(ctx):
                 if random.randint(1, 100) <= chance:
                     brief = _mood_line(p)
                     try:
-                        await ctx.bot.send_message(uid, f"📮 **{p.name} 的近况播报**\n{brief}\n\n当前：快乐 {int(p.happiness)} / 饥饿 {int(p.hunger)} / 清洁 {int(p.cleanliness)}")
+                        await send_poster(
+                            ctx.bot, uid,
+                            _result_html(f"📮 **{p.name} 的近况播报**\n{brief}\n\n当前：快乐 {int(p.happiness)} / 饥饿 {int(p.hunger)} / 清洁 {int(p.cleanliness)}"),
+                            title="电子宠物 · 近况播报", value=p.name,
+                            details=(f"快乐 {int(p.happiness)} · 饥饿 {int(p.hunger)}", f"清洁 {int(p.cleanliness)}"),
+                            theme="gold",
+                            style=ctx.config.get("message_style", "poster"),
+                        )
                     except Exception as e:
                         ctx.log.warning(f"无法向用户 {uid} 发送周期播报: {e}")
             save_pet(uid, p)
@@ -652,3 +719,5 @@ async def teardown(ctx):
         return
     _ACTIVE_CONTEXTS.discard(context_id)
     ctx.log.info("电子宠物插件正在卸载...")
+
+__plugin__["changelog"] = "v2.1.5 单条海报图文\n- 宠物管理结果和提醒统一海报；已有宠物图片保留，升级奖励合并到同条说明。\n- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n\n" + __plugin__.get("changelog", "")

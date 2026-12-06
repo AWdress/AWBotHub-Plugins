@@ -29,7 +29,8 @@ from ._activity import (
 __plugin__ = {
     "name": "发红包",
     "id": "red_packet_send",
-    "version": "2.0.8",
+    "version": "2.0.9",
+    "requirements": ["Pillow>=10.0"],
     "author": "AWdress",
     "scope": "user",
     "default_enabled": False,
@@ -49,6 +50,7 @@ __plugin__["changelog"] = "v2.0.8 红包富文本展示\n- 文字口令公告、
 # vue 模式无 config_schema：配置默认值集中此处备查（后端各处 ctx.config.get(k, 默认) 已带默认，
 # 前端 Config.vue 用同一套默认初始化表单）。
 DEFAULTS = {
+    "message_style": "poster",
     "enabled": True, "create_word": "创建红包", "status_word": "红包状态", "end_word": "结束红包",
     "code_length": 4, "text_mode": False, "rotate_code": False,
     "max_amount": 0, "max_count": 0, "activity_timeout_minutes": 30, "end_delete_delay": 10,
@@ -201,3 +203,5 @@ async def teardown(ctx):
     if _manager is not None:
         await _manager.close()
     _manager = None
+
+__plugin__["changelog"] = "v2.0.9 单条海报图文\n- 文字口令和验证码均使用海报，验证码不可用时停止发布，不公开完整口令。\n- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n\n" + __plugin__.get("changelog", "")

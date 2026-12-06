@@ -8,6 +8,7 @@
 # =============================================================================
 
 import asyncio
+import html
 import random
 import re
 import unicodedata
@@ -18,11 +19,12 @@ from pathlib import Path
 
 from ._engine import fetch_from_ai, fetch_from_tianapi
 from ._command_runtime import CommandTasks
+from ._poster import send_poster
 
 __plugin__ = {
     "name": "趣味答题",
     "id": "quiz_game",
-    "version": "2.0.7",
+    "version": "2.0.8",
     "author": "AWdress",
     "description": "群内答题游戏：发「开启答题」出题，群友抢答，答对自动发魔力奖励，支持连胜加成。AI或天行出题。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/quiz_game.png",
@@ -31,7 +33,7 @@ __plugin__ = {
     "scope": "user",
     "default_enabled": False,
     "render_mode": "vue",
-    "requirements": ["httpx>=0.27"],
+    "requirements": ["httpx>=0.27", "Pillow>=10.0"],
 }
 
 __plugin__["changelog"] = (
@@ -77,6 +79,7 @@ __plugin__["changelog"] = "v2.0.7 人形命令优先响应\n- 精确筛选本人
 
 # ── 配置默认值 ──
 DEFAULTS = {
+    "message_style": "poster",
     "valid_groups": "",
     "blacklist_users": "",
     "source": "ai",
@@ -261,7 +264,11 @@ async def setup(ctx):
     ctx.log.info("[答题] 已加载持久化去重题库：%s 道", len(_recent_questions))
 
     async def _send_temp(client, chat_id, text, delay=30):
-        msg = await client.send_message(chat_id, text)
+        msg = await send_poster(
+            client, chat_id, html.escape(text), title="趣味答题 · 赛况播报",
+            value="本场结束" if "结束" in text else "回合结果", theme="gold",
+            style=ctx.config.get("message_style", "poster"),
+        )
         _track(_runtime_ctx.create_task(_auto_del(msg, delay)))
         return msg
 
@@ -372,7 +379,7 @@ async def setup(ctx):
                 await _send_temp(
                     client,
                     chat_id,
-                    f"🏁 本场答题结束\n\n最后一题无人答对\n✅ 正确答案：{answer}\n\n题目已全部完成，本场消息已清理。",
+                    f"🏁 本场答题结束\n\n最后一题无人答对\n✅ 正确答案：{answer}\n\n{_score_text(state)}\n\n题目已全部完成，本场消息已清理。",
                 )
                 return
             await _send_temp(
@@ -664,7 +671,7 @@ async def setup(ctx):
             await _send_temp(
                 client,
                 chat_id,
-                f"🏁 趣味答题结束\n\n最后一题由 {user_name} 答对，本场消息已清理。",
+                f"🏁 趣味答题结束\n\n最后一题由 {user_name} 答对\n\n{_score_text(state)}\n\n本场消息已清理。",
             )
             return
 
@@ -702,8 +709,9 @@ async def setup(ctx):
             else:
                 stopped=await _stop(client,chat_id)
                 notice=("✅ 趣味答题已结束\n\n本场题目与奖励消息已清理。" if stopped else "ℹ️ 当前没有正在进行的答题。")
-                await _edit_message(status,notice)
-                _track(ctx.create_task(_auto_del(status,5),name="quiz-command-cleanup"))
+                delivered = await _send_temp(client, chat_id, notice, 5)
+                if delivered.id:
+                    await _delete_message(status)
         await commands.submit("command:quiz",work,name="quiz-game-command",on_failure=fail)
 
     @ctx.on_message(incoming=True,outgoing=False)
@@ -730,3 +738,5 @@ async def teardown(ctx):
     _starting.clear()
     _cancelled_starts.clear()
     _busy_hints.clear()
+
+__plugin__["changelog"] = "v2.0.8 单条海报图文\n- 答题结果和结束统计统一海报，保留真正的看图题线索图片。\n- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n\n" + __plugin__.get("changelog", "")

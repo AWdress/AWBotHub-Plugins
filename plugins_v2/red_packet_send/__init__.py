@@ -5,7 +5,7 @@ from .core import setup as _core_setup, teardown as _core_teardown
 
 __plugin__ = {'name': '发红包',
  'id': 'red_packet_send',
- 'version': "2.0.8",
+ 'version': "2.0.9",
  'author': 'AWdress',
  'scope': 'user',
  'requirements': ['Pillow>=10.0'],
@@ -83,3 +83,5 @@ __plugin__["changelog"] = 'v2.0.6 接入平台 UI 工具箱\n- 配置与功能�
 __plugin__["min_platform_version"] = "2.0.4.3"
 __plugin__["changelog"] = "v2.0.7 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
 __plugin__["changelog"] = "v2.0.8 红包富文本展示\n- 文字口令公告、状态与领取明细默认使用原生富文本，普通账号由平台降级\n- 保留图片验证码与纯文本打款；分段回执统一清理，发送结果不明不重发\n\n" + __plugin__.get("changelog", "")
+
+__plugin__["changelog"] = "v2.0.9 单条海报图文\n- 文字口令和验证码均使用海报，验证码不可用时停止发布，不公开完整口令。\n- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n\n" + __plugin__.get("changelog", "")
