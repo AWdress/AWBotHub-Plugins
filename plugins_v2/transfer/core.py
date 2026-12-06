@@ -28,6 +28,7 @@ import asyncio
 import random
 import re
 import time
+import unicodedata
 from decimal import Decimal, InvalidOperation
 
 from ._sites import (
@@ -50,7 +51,7 @@ from ._command_runtime import CommandTasks
 __plugin__ = {
     "name": "多站点转账",
     "id": "transfer",
-    "version": "2.1.1",
+    "version": "2.1.2",
     "author": "AWdress",
     "scope": "user",
     "default_enabled": False,
@@ -64,6 +65,8 @@ __plugin__["changelog"] = 'v2.1.0 接入平台 UI 工具箱\n- 配置与功能�
 
 __plugin__["min_platform_version"] = "2.0.4.3"
 __plugin__["changelog"] = "v2.1.1 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
+
+__plugin__["changelog"] = "v2.1.2 修复 SSD 成功回执关联\n- 兼容新版内联确认按钮，可靠缓存确认消息与实际金额，预览不记账\n- 区分论坛话题根引用与真实转账回复，按同话题和已核实双方严格关联\n- 细分缺失缓存、引用不匹配、身份金额冲突和多候选原因，不猜测同额历史转账\n- 保留本人请求校验、持久防重和成功后通知排行榜；本插件不点击确认按钮\n\n" + __plugin__["changelog"]
 
 # vue 模式无 config_schema：配置默认值集中此处备查（后端各处 ctx.config.get(k, 默认) 已带默认，
 # 前端 Config.vue 用同一套默认初始化表单）。站点默认标签见 _sites._BUILTIN_SITES 的 default_on。
@@ -499,6 +502,25 @@ def _ssd_request_spec(text) -> dict | None:
             "amount_min": lower, "amount_max": upper}
 
 
+def _ssd_topic_id(message):
+    """Telegram's forum root, not an arbitrary quoted message ID."""
+    reply = getattr(message, "reply_to", None)
+    if (getattr(reply, "forum_topic", None) is not True
+            or getattr(reply, "reply_to_peer_id", None) is not None):
+        return None
+    topic = getattr(reply, "reply_to_top_id", None)
+    if topic is None:
+        topic = getattr(reply, "reply_to_msg_id", None)
+    message_id = getattr(message, "id", None)
+    return (topic if type(topic) is int and type(message_id) is int
+            and 0 < topic < message_id else None)
+
+
+def _ssd_is_topic_root_reply(message):
+    topic = _ssd_topic_id(message)
+    return topic is not None and topic == getattr(message, "reply_to_msg_id", None)
+
+
 def _ssd_request_snapshot(command, chat_id, confirmation_id=None, actual_amount=None) -> dict | None:
     """只缓存可核实的本人转账请求，不保存 Telegram 会话或凭据。"""
     request = _ssd_request_spec(_transfer_text(command))
@@ -541,6 +563,7 @@ def _ssd_request_snapshot(command, chat_id, confirmation_id=None, actual_amount=
             return None
     return {
         "chat_id": chat_id, "command_id": command_id,
+        "topic_id": _ssd_topic_id(command),
         "own_id": sender_id if sender_self else recipient_id,
         "sender_id": sender_id, "recipient_id": recipient_id,
         **request, "direction": direction,
@@ -600,9 +623,17 @@ async def _handle_ssd_detached(ctx, store, requests, client, message, site, rank
             return
         identity = {"sender_id": sender_id, "recipient_id": recipient_id,
                     "amount": receipt["amount"]}
-    snapshot = requests.resolve(
+    snapshot, reason, candidates = requests.resolve_details(
         message.chat_id, own_id, message.id, reply_id=reply_id, **identity,
     )
+    if (snapshot is None and reason == "reply_missing" and receipt is not None
+            and _ssd_is_topic_root_reply(message)):
+        # Forum-root references route a message to its topic, not to a transfer.
+        # Require full verified identities, actual amount and the same known
+        # topic; legacy snapshots without topic evidence cannot establish this.
+        snapshot, reason, candidates = requests.resolve_details(
+            message.chat_id, own_id, message.id, topic_id=_ssd_topic_id(message), **identity,
+        )
     if snapshot is None:
         # 仅对已核实涉及本人、或确实引用本人缓存请求的回执告警。
         # 此查询忽略金额，仅用于识别本人关联异常；绝不作为入账依据。
@@ -612,7 +643,19 @@ async def _handle_ssd_detached(ctx, store, requests, client, message, site, rank
         if receipt is not None or (own_request is not None and (
                 actual_amount is not None or _plus_transfer_succeeded(
                     message, site, request_amount=own_request["amount"]))):
-            ctx.log.warning("SSD 独立成功回执无法唯一关联原转账，未记账（消息 %s）", message.id)
+            detail = {
+                "reply_missing": "回执引用的原请求或确认消息未缓存",
+                "request_missing": "未找到同双方同金额的有效原请求缓存",
+                "ambiguous": "存在多笔候选请求，不能仅凭同额或先后顺序判断",
+                "conflict": "回执身份或金额与已关联原请求冲突",
+                "identity_required": "缺少可核实的双方身份或实际金额",
+                "invalid": "关联标识或金额无效",
+                "topic_unknown": "原请求缓存缺少可核实的话题信息",
+            }.get(reason, "缺少唯一关联依据")
+            ctx.log.warning(
+                "SSD 独立成功回执无法唯一关联原转账，未记账（消息 %s，回复 %s，候选 %s）：%s",
+                message.id, reply_id or "无", candidates, detail,
+            )
         return
     actual_amount = actual_amount or snapshot["amount"]
     if actual_amount is None:
@@ -650,28 +693,36 @@ async def _handle_ssd_detached(ctx, store, requests, client, message, site, rank
 
 
 def _ssd_button_position(keyboard, mode: str) -> tuple[int, int] | None:
-    """仅选择已知确认按钮；布局未知时绝不按固定行号猜测。"""
-    wanted = {
-        "once": ("单次", "一次", "本次", "once"),
-        "5min": ("5分钟", "五分钟", "5min", "5 min"),
-    }.get(mode)
-    if not wanted:
+    """Detect a known pending button; this plugin never clicks any of them."""
+    if mode not in ("once", "5min"):
         return None
     for row_index, row in enumerate(keyboard or ()):
         for col_index, button in enumerate(row or ()):
-            label = re.sub(r"\s+", "", str(getattr(button, "text", "") or "")).lower()
-            if (not (getattr(button, "data", None) or getattr(button, "callback_data", None))
-                    or getattr(button, "url", None)
+            kind = getattr(button, "type", None)
+            if kind is not None:
+                if type(kind).__name__ != "InlineButtonTypeCallback":
+                    continue
+                data = getattr(kind, "data", None)
+            else:
+                data = getattr(button, "data", None) or getattr(button, "callback_data", None)
+            label = "".join(char for char in str(getattr(button, "text", "") or "")
+                            if not char.isspace() and unicodedata.category(char) != "Cf").lower()
+            if (not isinstance(data, bytes) or not 1 <= len(data) <= 64
+                    or getattr(button, "url", None) or getattr(kind, "url", None)
                     or any(marker in label for marker in (
                         "取消", "返回", "拒绝", "不确认", "不确定", "暂不", "放弃", "cancel",
+                        "notconfirm", "donotconfirm", "don'tconfirm", "don’tconfirm",
                     ))):
                 continue
-            if mode == "once" and any(marker in label for marker in ("5分钟", "五分钟", "5min")):
-                continue
-            if mode == "once" and label in ("确认", "确定", "确认转账", "确定转账"):
-                return row_index, col_index
-            if (("确认" in label or "确定" in label or "confirm" in label)
-                    and any(marker.replace(" ", "") in label for marker in wanted)):
+            five = any(marker in label for marker in ("5分钟", "五分钟", "5min"))
+            confirm = any(marker in label for marker in ("确认", "确定", "confirm"))
+            bare = re.sub(r"^[\W_]+|[\W_]+$", "", label)
+            once_label = re.sub(r"[()（）]", "", bare)
+            once = once_label in ("确认", "确定", "确认转账", "确定转账", "确认once",
+                                  "确定once", "confirmonce", "confirmtransferonce") or any(
+                marker in label for marker in ("仅此", "本次", "一次", "单次")
+            )
+            if confirm and ((mode == "5min" and five) or (mode == "once" and once and not five)):
                 return row_index, col_index
     return None
 

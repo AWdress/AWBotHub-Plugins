@@ -83,6 +83,11 @@ def _snapshot(value, now):
     if direction not in ("in", "out"):
         return None
     result["direction"] = direction
+    topic = value.get("topic_id")
+    result["topic_id"] = _integer(topic, positive=True) if topic is not None else None
+    if topic is not None and (result["topic_id"] is None
+                              or result["topic_id"] >= result["command_id"]):
+        return None
     own_field, other_field = (("sender_id", "recipient_id") if direction == "out"
                               else ("recipient_id", "sender_id"))
     if (result[own_field] != result["own_id"] or result[other_field] != result["user_id"]
@@ -132,6 +137,8 @@ def _same_request(left, right):
     fields = ("chat_id", "command_id", "own_id", "sender_id", "recipient_id", "amount_min",
               "amount_max", "direction", "user_id")
     return (all(left[field] == right[field] for field in fields)
+            and (left["topic_id"] is None or right["topic_id"] is None
+                 or left["topic_id"] == right["topic_id"])
             and (left["amount"] is None or right["amount"] is None or left["amount"] == right["amount"]))
 
 
@@ -228,22 +235,35 @@ class SSDRequests:
             return copy.deepcopy(bound)
 
     def resolve(self, chat_id, own_id, receipt_id, reply_id=None,
-                sender_id=None, recipient_id=None, amount=None):
+                sender_id=None, recipient_id=None, amount=None, topic_id=None):
+        return self.resolve_details(
+            chat_id, own_id, receipt_id, reply_id=reply_id, sender_id=sender_id,
+            recipient_id=recipient_id, amount=amount, topic_id=topic_id,
+        )[0]
+
+    def resolve_details(self, chat_id, own_id, receipt_id, reply_id=None,
+                        sender_id=None, recipient_id=None, amount=None, topic_id=None):
+        """Return (snapshot, reason, candidate count) without relaxing attribution."""
         chat = _integer(chat_id)
         own = _integer(own_id, positive=True)
         receipt = _integer(receipt_id, positive=True)
         reply = _integer(reply_id, positive=True) if reply_id is not None else None
         sender = _integer(sender_id, positive=True) if sender_id is not None else None
         recipient = _integer(recipient_id, positive=True) if recipient_id is not None else None
+        topic = _integer(topic_id, positive=True) if topic_id is not None else None
         normalized_amount = _amount(amount) if amount is not None else None
         if (chat is None or own is None or receipt is None
                 or (reply_id is not None and reply is None)
                 or (sender_id is not None and sender is None)
                 or (recipient_id is not None and recipient is None)
+                or (topic_id is not None and topic is None)
                 or (amount is not None and normalized_amount is None)):
-            return None
+            return None, "invalid", 0
         items = [item for item in self._bounded(self._items, time.time()).values()
                  if item["chat_id"] == chat and item["own_id"] == own
+                 # Unknown-topic legacy requests cannot prove a match, but
+                 # still block ambiguity: they might be in this very topic.
+                 and (topic is None or item["topic_id"] is None or item["topic_id"] == topic)
                  and receipt > item["command_id"]]
 
         def matches(item):
@@ -253,22 +273,37 @@ class SSDRequests:
                         Decimal(item["amount_min"]) <= Decimal(normalized_amount) <= Decimal(item["amount_max"])
                         and (item["amount"] is None or normalized_amount == item["amount"]))))
 
+        def resolved(item, reason):
+            if topic is not None and item["topic_id"] != topic:
+                return None, "topic_unknown", 1
+            return copy.deepcopy(item), reason, 1
+
         bound = [item for item in items if receipt in item["receipt_ids"]]
         if bound:
-            return copy.deepcopy(bound[0]) if len(bound) == 1 and matches(bound[0]) else None
+            if len(bound) == 1 and matches(bound[0]):
+                return resolved(bound[0], "bound")
+            return None, "conflict", len(bound)
         if reply is not None:
             exact = [item for item in items if reply == item["command_id"] or reply in item["confirmation_ids"]]
-            return copy.deepcopy(exact[0]) if len(exact) == 1 and matches(exact[0]) else None
+            if len(exact) == 1 and matches(exact[0]):
+                return resolved(exact[0], "reply")
+            if not exact:
+                return None, "reply_missing", 0
+            return None, "conflict" if len(exact) == 1 else "ambiguous", len(exact)
         if sender is None or recipient is None or normalized_amount is None:
-            return None
+            return None, "identity_required", 0
         candidates = [item for item in items if matches(item)]
-        return copy.deepcopy(candidates[0]) if len(candidates) == 1 else None
+        if len(candidates) == 1:
+            return resolved(candidates[0], "identity")
+        return None, "ambiguous" if candidates else "request_missing", len(candidates)
 
     @staticmethod
     def _merge(previous, incoming):
         merged = copy.deepcopy(previous)
         if merged["amount"] is None:
             merged["amount"] = incoming["amount"]
+        if merged["topic_id"] is None:
+            merged["topic_id"] = incoming["topic_id"]
         merged["confirmation_ids"] = list(dict.fromkeys(
             [*previous["confirmation_ids"], *incoming["confirmation_ids"]]
         ))[-_MAX_ALIASES:]

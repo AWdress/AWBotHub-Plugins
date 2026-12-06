@@ -9,7 +9,7 @@ except ImportError:
 
 __plugin__ = {'name': '多站点转账',
  'id': 'transfer',
- 'version': "2.1.1",
+ 'version': "2.1.2",
  'author': 'AWdress',
  'scope': 'user',
  'requirements': ['Pillow>=10.0', 'imgkit>=1.2'],
@@ -170,3 +170,5 @@ __plugin__["changelog"] = 'v2.1.0 接入平台 UI 工具箱\n- 配置与功能�
 
 __plugin__["min_platform_version"] = "2.0.4.3"
 __plugin__["changelog"] = "v2.1.1 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
+
+__plugin__["changelog"] = "v2.1.2 修复 SSD 成功回执关联\n- 兼容新版内联确认按钮，可靠缓存确认消息与实际金额，预览不记账\n- 区分论坛话题根引用与真实转账回复，按同话题和已核实双方严格关联\n- 细分缺失缓存、引用不匹配、身份金额冲突和多候选原因，不猜测同额历史转账\n- 保留本人请求校验、持久防重和成功后通知排行榜；本插件不点击确认按钮\n\n" + __plugin__["changelog"]
