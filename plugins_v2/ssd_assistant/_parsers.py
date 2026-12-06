@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 import re
+import unicodedata
 
 
 BOT_ID = 752250569
@@ -84,23 +85,44 @@ def keyboard(message) -> list[list]:
     return [list(row or ()) for row in rows or ()]
 
 
+def button_url(button):
+    return getattr(button, "url", None) or getattr(getattr(button, "type", None), "url", None)
+
+
+def callback_data(button):
+    """Old raw/MessageButton callbacks and the new typed inline TL schema."""
+    if button_url(button):
+        return None
+    kind = getattr(button, "type", None)
+    if kind is not None:
+        if type(kind).__name__ != "InlineButtonTypeCallback":
+            return None
+        data = getattr(kind, "data", None)
+    else:
+        data = getattr(button, "data", None)
+    return data if isinstance(data, bytes) and 1 <= len(data) <= 64 else None
+
+
 def confirmation_button(message, mode: str) -> tuple[int, int] | None:
     if mode not in ("once", "5min"):
         return None
     found = []
     for row_index, row in enumerate(keyboard(message)):
         for col_index, button in enumerate(row):
-            label = re.sub(r"\s+", "", str(getattr(button, "text", "") or "")).lower()
-            data = getattr(button, "data", None)
-            if (not isinstance(data, bytes) or not 1 <= len(data) <= 64
-                    or getattr(button, "url", None)
+            label = "".join(char for char in str(getattr(button, "text", "") or "")
+                            if not char.isspace() and unicodedata.category(char) != "Cf").lower()
+            if (callback_data(button) is None
                     or any(word in label for word in (
                         "取消", "返回", "拒绝", "不确认", "不确定", "暂不", "放弃", "cancel",
+                        "notconfirm", "donotconfirm", "don'tconfirm", "don’tconfirm",
                     ))):
                 continue
             five = any(word in label for word in ("5分钟", "五分钟", "5min"))
             confirm = any(word in label for word in ("确认", "确定", "confirm"))
-            once = label in ("确认", "确定", "确认转账", "确定转账") or any(
+            bare = re.sub(r"^[\W_]+|[\W_]+$", "", label)
+            once_label = re.sub(r"[()（）]", "", bare)
+            once = once_label in ("确认", "确定", "确认转账", "确定转账",
+                                  "确认once", "确定once", "confirmonce", "confirmtransferonce") or any(
                 word in label for word in ("仅此", "本次", "一次", "单次")
             )
             if confirm and ((mode == "5min" and five) or (mode == "once" and once and not five)):
@@ -108,16 +130,54 @@ def confirmation_button(message, mode: str) -> tuple[int, int] | None:
     return found[0] if len(found) == 1 else None
 
 
-def confirmation_pending(message) -> bool:
+def _status_text(message):
+    """Exclude Telegram identity spans, not arbitrary formatted/linked statuses.
+
+    Entity offsets use UTF-16 units. Malformed spans are never used to hide
+    terminal words. A nickname is not the transfer's state.
+    """
     text = raw_text(message)
-    if text.lstrip().startswith("💸") or any(word in text for word in (
+    encoded = text.encode("utf-16-le")
+    raw = encoded
+    for entity in getattr(message, "entities", None) or ():
+        kind = type(entity).__name__
+        if kind not in _IDENTITIES:
+            continue
+        if kind == "MessageEntityTextUrl" and not re.fullmatch(
+            r"tg://user\?id=[1-9][0-9]*", str(getattr(entity, "url", ""))
+        ):
+            continue
+        offset, length = getattr(entity, "offset", None), getattr(entity, "length", None)
+        if (type(offset) is not int or type(length) is not int
+                or offset < 0 or length <= 0 or offset + length > len(raw) // 2):
+            continue
+        start, end = offset * 2, (offset + length) * 2
+        try:
+            encoded[:start].decode("utf-16-le")
+            encoded[start:end].decode("utf-16-le")
+            encoded[end:].decode("utf-16-le")
+        except UnicodeDecodeError:
+            continue
+        raw = raw[:start] + b" \x00" * length + raw[end:]
+    return raw.decode("utf-16-le")
+
+
+def confirmation_pending(message) -> bool:
+    text = _status_text(message)
+    if any(word in text for word in (
         "失败", "错误", "余额不足", "已取消", "取消成功", "转账成功", "转赠成功",
         "转账完成", "转赠完成", "已成功",
     )):
         return False
-    return any(word in text for word in (
+    pending = any(word in text for word in (
         "请确认转账", "请确认你的转账", "确认你的转账", "转账金额过大", "转账金额较大",
-    )) or any(confirmation_button(message, mode) is not None for mode in ("once", "5min"))
+    ))
+    buttons = any(confirmation_button(message, mode) is not None for mode in ("once", "5min"))
+    # The official preview now also starts with 💸. Only the explicit preview
+    # plus a known callback can override that prefix; success/yue is not one.
+    if text.lstrip().startswith("💸"):
+        return pending and buttons
+    return pending or buttons
 
 
 def confirmation_amount(message) -> Decimal | None:

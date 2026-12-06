@@ -10,6 +10,7 @@ import time
 from ._parsers import (
     BOT_ID, GROUPS, parse_lottery, transfer_request, confirmation_pending,
     confirmation_amount, confirmation_button, raw_text,
+    keyboard, callback_data, button_url,
 )
 from ._state import ActionJournal
 
@@ -61,6 +62,28 @@ def _fresh(message, maximum_age):
         return math.isfinite(age) and -60 <= age <= maximum_age
     except (AttributeError, TypeError, ValueError, OverflowError, OSError):
         return False
+
+
+def _confirmation_revision(message):
+    """Stable content, entities, reply and callback snapshot, never object identity."""
+    if message is None:
+        return None
+    entities = []
+    for entity in getattr(message, "entities", None) or ():
+        user = getattr(entity, "user_id", None)
+        if user is not None and type(user) is not int:
+            user = (type(user).__name__, getattr(user, "user_id", None))
+        entities.append((type(entity).__name__, getattr(entity, "offset", None),
+                         getattr(entity, "length", None), getattr(entity, "url", None), user))
+    return (
+        getattr(message, "chat_id", None), getattr(message, "id", None),
+        getattr(message, "sender_id", None), getattr(message, "reply_to_msg_id", None),
+        getattr(getattr(message, "reply_to", None), "reply_to_peer_id", None) is not None,
+        raw_text(message), tuple(entities),
+        tuple(tuple((type(button).__name__, type(getattr(button, "type", None)).__name__,
+                     getattr(button, "text", None), callback_data(button), button_url(button))
+                    for button in row) for row in keyboard(message)),
+    )
 
 
 class SSDAssistant:
@@ -217,6 +240,7 @@ class SSDAssistant:
 
     async def confirm(self, client, message, chat_id, account_id):
         mode = self.mode()
+        revision = _confirmation_revision(message)
         position = confirmation_button(message, mode)
         if position is None:
             return
@@ -242,11 +266,14 @@ class SSDAssistant:
             if (self.closed or latest is None or self.mode() != mode or not self.trusted(latest, chat_id)
                     or not confirmation_pending(latest)
                     or confirmation_button(latest, mode) != position
+                    or _confirmation_revision(latest) != revision
                     or await self._request(client, latest, chat_id, account_id) != request):
                 await self._finish(key, "skipped", "确认状态、金额或设置已变化，本次未点击")
                 return
-            if (self.closed or self.mode() != mode
-                    or self.current.get((account_id, chat_id, message.id)) is not snapshot):
+            observed = self.current.get((account_id, chat_id, message.id))
+            if (self.closed or self.mode() != mode or not self.trusted(observed, chat_id)
+                    or _confirmation_revision(observed) != revision
+                    or _confirmation_revision(latest) != revision):
                 await self._finish(key, "skipped", "确认核对期间状态或设置已变化，本次未点击")
                 return
             row, col = position

@@ -5,7 +5,7 @@ from .core import DEFAULTS, setup, teardown
 __plugin__ = {
     "id": "ssd_assistant",
     "name": "SSD助手",
-    "version": '0.0.5',
+    "version": '0.0.6',
     "author": "AWdress",
     "scope": "user",
     "instance_mode": "account",
@@ -22,4 +22,9 @@ __plugin__ = {
     "resources": {"timeout_seconds": 120, "max_concurrency": 8, "max_background_tasks": 0},
 }
 
-__plugin__["changelog"] = 'v0.0.5 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
+__plugin__["changelog"] = ('v0.0.6 修复 SSD 转账自动确认\n'
+    '- 兼容以 💸 开头的官方待确认窗口，不再误判为成功回执\n'
+    '- 兼容新版 Telethon 内联按钮、装饰确认文字，保留单次与五分钟模式\n'
+    '- 等价编辑不再误跳过；金额、回复或按钮数据变化仍停止点击\n'
+    '- 排除昵称对状态识别的干扰，保留终态、本人请求核对与持久防重\n\n'
+    'v0.0.5 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n') + __plugin__["changelog"]
