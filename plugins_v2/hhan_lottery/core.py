@@ -19,7 +19,7 @@ from ._auth import cookie_header
 __plugin__ = {
     "name": "憨憨小助手",
     "id": "hhan_lottery",
-    "version": "2.0.9",
+    "version": "2.1.0",
     "author": "AWdress",
     "description": "HHanClub 综合助手：赠豆、官方红包与抽奖自动参与、幸运转盘及消息管理。",
     "icon": "https://hhanclub.net/favicon.ico",
@@ -44,6 +44,7 @@ __plugin__ = {
 __plugin__["changelog"] = 'v2.0.8 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
 
 __plugin__["changelog"] = "v2.0.9 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
+__plugin__["changelog"] = "v2.1.0 赠豆富文本结果\n- 单人及批量赠豆结果使用原生富文本表格，普通账号自动降级\n- 保留执行提示、冷却与赠送次数；分段结果可清理，展示异常不重复赠豆\n\n" + __plugin__.get("changelog", "")
 
 
 DEFAULTS = {

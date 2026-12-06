@@ -29,7 +29,7 @@ from ._activity import (
 __plugin__ = {
     "name": "发红包",
     "id": "red_packet_send",
-    "version": "2.0.7",
+    "version": "2.0.8",
     "author": "AWdress",
     "scope": "user",
     "default_enabled": False,
@@ -44,6 +44,7 @@ __plugin__["changelog"] = 'v2.0.6 接入平台 UI 工具箱\n- 配置与功能�
 
 __plugin__["min_platform_version"] = "2.0.4.3"
 __plugin__["changelog"] = "v2.0.7 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
+__plugin__["changelog"] = "v2.0.8 红包富文本展示\n- 文字口令公告、状态与领取明细默认使用原生富文本，普通账号由平台降级\n- 保留图片验证码与纯文本打款；分段回执统一清理，发送结果不明不重发\n\n" + __plugin__.get("changelog", "")
 
 # vue 模式无 config_schema：配置默认值集中此处备查（后端各处 ctx.config.get(k, 默认) 已带默认，
 # 前端 Config.vue 用同一套默认初始化表单）。

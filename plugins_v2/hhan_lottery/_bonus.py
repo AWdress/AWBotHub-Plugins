@@ -14,6 +14,7 @@ import httpx
 from bs4 import BeautifulSoup
 
 from ._auth import cookie_header
+from ._rich import send_rich
 
 
 _OFFICIAL_BOT_ID = 8780479105
@@ -316,6 +317,39 @@ def _plain_result(users: list[str], amount: int, note: str,
     )
 
 
+async def _show_result(client, chat_id, status, rich, plain, *, cleanup, delay, log):
+    """Display already-completed gifts without retrying any gift or send RPC."""
+    def remember(delivery):
+        if delivery.id is not None:
+            cleanup(delivery, delay)
+
+    try:
+        delivered = await send_rich(client, chat_id, rich, reply_to=status.id, on_sent=remember)
+        if not delivered.confirmed:
+            raise RuntimeError("Result delivery was not confirmed")
+    except asyncio.CancelledError:
+        raise
+    except Exception as error:  # noqa: BLE001 - display must not repeat gifts
+        log.warning("[憨憨赠豆] 赠送已处理，富文本结果未确认（%s）；仅更新原提示，不重发赠送", type(error).__name__)
+        try:
+            await status.edit(plain, parse_mode=None)
+        except asyncio.CancelledError:
+            raise
+        except Exception as edit_error:  # noqa: BLE001
+            log.warning("[憨憨赠豆] 最终结果提示未确认（%s），请到站点核对，勿重复赠送", type(edit_error).__name__)
+        else:
+            cleanup(status, delay)
+        return
+
+    try:
+        await status.delete()
+    except asyncio.CancelledError:
+        raise
+    except Exception as error:  # noqa: BLE001 - result is already delivered
+        log.warning("[憨憨赠豆] 结果已发送，执行提示清理失败（%s）", type(error).__name__)
+        cleanup(status, delay)
+
+
 async def setup(ctx):
     global _gift_lock
     from ._command_runtime import CommandTasks, MemoryBusy, command_pattern
@@ -434,8 +468,11 @@ async def setup(ctx):
                     if not ok:
                         await _cookie_error_notify(detail)
                 plain = _plain_result(users, amount, note, result_rows)
-                await status.edit(plain)
-                _schedule_delete(status, delete_after)
+                await _show_result(
+                    client, event.chat_id, status,
+                    _rich_result(users, amount, note, result_rows), plain,
+                    cleanup=_schedule_delete, delay=delete_after, log=ctx.log,
+                )
             finally:
                 gift_busy.release()
 

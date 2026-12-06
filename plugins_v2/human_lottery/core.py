@@ -10,13 +10,14 @@ import random
 import re
 import time
 from ._command_runtime import CommandTasks
+from ._rich import send_rich
 
 
 
 __plugin__ = {
     "name": "幸运抽奖",
     "id": "human_lottery",
-    "version": "2.0.7",
+    "version": "2.0.8",
     "author": "AWdress",
     "scope": "user",
     "default_enabled": False,
@@ -29,6 +30,7 @@ __plugin__ = {
 
 __plugin__["min_platform_version"] = "2.0.4.3"
 __plugin__["changelog"] = "v2.0.7 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
+__plugin__["changelog"] = "v2.0.8 抽奖富文本展示\n- 公告、开奖结果与状态支持原生富文本，保留自定义模板与链接地址\n- 分段公告支持回复参与并统一清理；发奖指令保持纯文本，超时不自动重发\n\n" + __plugin__.get("changelog", "")
 
 
 DEFAULTS = {
@@ -252,11 +254,30 @@ class LotteryManager:
             keyword=html.escape(params["keyword"]), duration=params["duration"],
             draw_time=draw_time, draw_rule=draw_rule, lottery_id=lottery_id,
         )
-        announcement = await client.send_message(
-            message.chat_id, text, parse_mode="html",
-        )
-        if not announcement:
-            return False
+        announcement_ids = set()
+        try:
+            announcement = await send_rich(
+                client, message.chat_id, text,
+                on_sent=lambda delivery: announcement_ids.update(delivery.ids),
+            )
+        except (Exception, asyncio.CancelledError):
+            if announcement_ids:
+                cleanup = self._delete_later(
+                    client, message.chat_id, announcement_ids,
+                    self._cfg("cleanup_delay", 30),
+                )
+                try:
+                    self.ctx.create_task(cleanup, name="human-lottery-announcement-cleanup")
+                except Exception:
+                    cleanup.close()
+                    self.ctx.log.warning("抽奖 #%s 部分公告清理未能安排", lottery_id)
+            raise
+        announcement_id = announcement.id
+        announcement_ids.update(announcement.ids)
+        if not announcement_id:
+            # Delivery can be accepted without a usable message ID. Do not
+            # repeat the announcement (or turn a successful send into failure).
+            self.ctx.log.warning("抽奖 #%s 公告已提交，但未返回可用消息 ID；无法引用或清理该公告", lottery_id)
 
         activity = {
             "key": key,
@@ -266,8 +287,9 @@ class LotteryManager:
             "chat_title": getattr(chat, "title", "") or str(message.chat_id),
             "creator_id": getattr(creator, "id", 0),
             "creator_name": _display_name(creator),
-            "announcement_id": announcement.id,
-            "announcement_link": _message_link(chat, announcement.id),
+            "announcement_id": announcement_id,
+            "announcement_ids": announcement_ids,
+            "announcement_link": _message_link(chat, announcement_id) if announcement_id else "",
             "prize": params["prize"],
             "winner_count": params["winners"],
             "keyword": params["keyword"],
@@ -278,7 +300,7 @@ class LotteryManager:
             "created_at": now,
             "draw_at": draw_at,
             "participants": {},
-            "message_ids": {announcement.id},
+            "message_ids": set(announcement_ids),
             "status": "进行中",
         }
         self.active[key] = activity
@@ -320,7 +342,8 @@ class LotteryManager:
             return False
         if self._cfg("require_reply", False):
             replied = await message.get_reply_message()
-            if not replied or getattr(replied, "id", None) != activity["announcement_id"]:
+            announcement_ids = activity.get("announcement_ids") or {activity["announcement_id"]}
+            if not any(announcement_ids) or not replied or getattr(replied, "id", None) not in announcement_ids:
                 return False
 
         async with self.locks[key]:
@@ -420,28 +443,27 @@ class LotteryManager:
                 lottery_id=activity["lottery_id"], keyword=html.escape(activity["keyword"]),
                 announcement_link=activity["announcement_link"],
             )
-            result_message = await activity["client"].send_message(
-                activity["chat_id"], text,
+            result_message = await send_rich(
+                activity["client"], activity["chat_id"], text,
                 reply_to=activity["announcement_id"],
-                parse_mode="html",
+                on_sent=lambda delivery: activity["message_ids"].update(delivery.ids),
             )
-            if result_message:
-                activity["message_ids"].add(result_message.id)
+            activity["message_ids"].update(result_message.ids)
             award_result = await self._send_awards(activity, winners)
             status = "已开奖"
         else:
             award_result = {"enabled": False, "success": 0, "total": 0, "failed": []}
             text = _format_template(
                 self._cfg("empty_template", DEFAULTS["empty_template"]),
-                prize=activity["prize"], participants=len(participants),
+                prize=html.escape(activity["prize"]), participants=len(participants),
                 minimum=minimum, lottery_id=activity["lottery_id"],
             )
-            result_message = await activity["client"].send_message(
-                activity["chat_id"], text,
+            result_message = await send_rich(
+                activity["client"], activity["chat_id"], text,
                 reply_to=activity["announcement_id"],
+                on_sent=lambda delivery: activity["message_ids"].update(delivery.ids),
             )
-            if result_message:
-                activity["message_ids"].add(result_message.id)
+            activity["message_ids"].update(result_message.ids)
             status = "人数不足"
 
         self._finish(activity, status, winners, reason, award_result)
@@ -526,17 +548,17 @@ class LotteryManager:
         if task and task is not asyncio.current_task() and not task.done():
             task.cancel()
         try:
-            cancel_message = await activity["client"].send_message(
-                activity["chat_id"],
-                f"抽奖 #{activity['lottery_id']} 已取消，大家不用再发参与关键词啦～",
+            cancel_message = await send_rich(
+                activity["client"], activity["chat_id"],
+                f"<b>抽奖 #{activity['lottery_id']} 已取消</b>\n大家不用再发参与关键词啦～",
                 reply_to=activity["announcement_id"],
+                on_sent=lambda delivery: activity["message_ids"].update(delivery.ids),
             )
         except (Exception, asyncio.CancelledError):
             if self.active.get(key) is activity and activity["status"] == "取消中":
                 activity["status"] = "进行中"
             raise
-        if cancel_message:
-            activity["message_ids"].add(cancel_message.id)
+        activity["message_ids"].update(cancel_message.ids)
         self._finish(
             activity, "已取消", [], reason,
             {"enabled": False, "success": 0, "total": 0, "failed": []},
@@ -590,18 +612,20 @@ class LotteryManager:
             if activity["draw_mode"] == "time"
             else f"开奖条件：满 {activity['participant_target']} 人（还差 {max(0, activity['participant_target'] - len(activity['participants']))} 人）"
         )
-        status_message = await client.send_message(
-            chat_id,
-            f"🎟 抽奖 #{activity['lottery_id']} 状态\n"
-            f"奖品：{activity['prize']}\n"
-            f"参与：{len(activity['participants'])} 人\n"
-            f"中奖名额：{activity['winner_count']} 人\n"
-            f"{rule}\n"
-            f"参与关键词：{activity['keyword']}",
+        status_message = await send_rich(
+            client, chat_id,
+            f"<b>🎟 抽奖 #{activity['lottery_id']} 状态</b>"
+            "<table><tr><th>项目</th><th>内容</th></tr>"
+            f"<tr><td>奖品</td><td>{html.escape(activity['prize'])}</td></tr>"
+            f"<tr><td>参与人数</td><td>{len(activity['participants'])} 人</td></tr>"
+            f"<tr><td>中奖名额</td><td>{activity['winner_count']} 人</td></tr>"
+            f"<tr><td>开奖</td><td>{html.escape(rule)}</td></tr>"
+            f"<tr><td>参与关键词</td><td><code>{html.escape(activity['keyword'])}</code></td></tr>"
+            "</table>",
             reply_to=activity["announcement_id"],
+            on_sent=lambda delivery: activity["message_ids"].update(delivery.ids),
         )
-        if status_message:
-            activity["message_ids"].add(status_message.id)
+        activity["message_ids"].update(status_message.ids)
 
     def snapshot(self):
         now = time.time()

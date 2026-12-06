@@ -9,16 +9,19 @@
 # =============================================================================
 
 import asyncio
+import html
 import re
 import time
 from urllib.parse import urljoin, urlparse
 
 import httpx
 
+from ._rich import send_rich
+
 __plugin__ = {
     "name": "U2送糖",
     "id": "u2_dmhy",
-    "version": "2.0.3",
+    "version": "2.0.4",
     "author": "AWdress",
     "description": "用 /u2 或 /u2s 带 cookie 给 u2.dmhy.org 用户赠送 UCoin。单人/批量，自带站点限频冷却。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/u2_dmhy.png",
@@ -151,10 +154,83 @@ async def _gift(cookie: str, recv_id: str, amount: str, note: str, log):
         return False, f"请求失败：{e}"
 
 
+def _rich_result(users, amount, note, rows):
+    """Escape site/user data and let the platform downgrade non-Premium output."""
+    esc = lambda value: html.escape(str(value), quote=True)
+    if len(users) == 1:
+        user, ok, detail = rows[0]
+        values = [("状态", "已完成" if ok else "未完成"), ("接收用户", user)]
+        if ok:
+            values.extend([("赠送数量", f"{amount} UCoin"), ("附言", note)])
+        else:
+            values.append(("失败原因", detail or "未知错误"))
+        body = "".join(
+            f'<tr><th align="left">{esc(label)}</th><td align="left">{esc(value)}</td></tr>'
+            for label, value in values
+        )
+        return f'<h2>U2 送糖 · {"成功" if ok else "失败"}</h2><table bordered striped>{body}</table>'
+    body = ['<tr><th align="left">用户</th><th align="center">状态</th><th align="left">结果</th></tr>']
+    for user, ok, detail in rows:
+        body.append(
+            f'<tr><td align="left">{esc(user)}</td><td align="center">{"已完成" if ok else "未完成"}</td>'
+            f'<td align="left">{esc(f"{amount} UCoin" if ok else (detail or "未知错误"))}</td></tr>'
+        )
+    summary = f"成功 {sum(bool(ok) for _, ok, _ in rows)}/{len(rows)} · 每份 {amount} UCoin"
+    return (f'<h2>U2 批量送糖</h2><blockquote>{esc(summary)}</blockquote>'
+            f'<table bordered striped>{"".join(body)}</table><blockquote>附言：{esc(note)}</blockquote>')
+
+
+def _plain_result(users, amount, note, rows):
+    line = "─" * 16
+    if len(users) == 1:
+        user, ok, detail = rows[0]
+        if ok:
+            return f"U2 送糖 · 成功\n{line}\n用户   {user}\n糖量   {amount} UCoin\n附言   {note}"
+        return f"U2 送糖 · 失败\n{line}\n用户   {user}\n原因   {detail or '未知错误'}"
+    details = [f"✓ {user}" if ok else f"✗ {user}  {detail or '未知'}" for user, ok, detail in rows]
+    success = sum(bool(ok) for _, ok, _ in rows)
+    return (f"U2 批量送糖   每份 {amount} UCoin\n附言 {note}\n{line}\n"
+            + "\n".join(details) + f"\n{line}\n成功 {success}/{len(rows)}")
+
+
+async def _show_result(client, chat_id, status, rich, plain, *, cleanup, delay, log):
+    """A failed result display must never repeat a completed gift request."""
+    def remember(delivery):
+        if delivery.id is not None:
+            cleanup(delivery, delay)
+
+    try:
+        delivered = await send_rich(client, chat_id, rich, reply_to=status.id, on_sent=remember)
+        if not delivered.confirmed:
+            raise RuntimeError("Result delivery was not confirmed")
+    except asyncio.CancelledError:
+        raise
+    except Exception as error:  # noqa: BLE001
+        log.warning("[U2送糖] 赠送已处理，富文本结果未确认（%s）；仅更新原提示，不重发赠送", type(error).__name__)
+        try:
+            await status.edit(plain, parse_mode=None)
+        except asyncio.CancelledError:
+            raise
+        except Exception as edit_error:  # noqa: BLE001
+            log.warning("[U2送糖] 最终结果提示未确认（%s），请到站点核对，勿重复赠送", type(edit_error).__name__)
+        else:
+            cleanup(status, delay)
+        return
+
+    try:
+        await status.delete()
+    except asyncio.CancelledError:
+        raise
+    except Exception as error:  # noqa: BLE001
+        log.warning("[U2送糖] 结果已发送，执行提示清理失败（%s）", type(error).__name__)
+        cleanup(status, delay)
+
+
 __plugin__["changelog"] = "v2.0.2 新增只读仪表盘卡片\n- 新增只读赠送尝试和冷却卡片，明确尝试时间不等于站点确认成功\n\n" + __plugin__["changelog"]
 
 __plugin__["min_platform_version"] = "2.0.4.3"
 __plugin__["changelog"] = "v2.0.3 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
+__plugin__["changelog"] = "v2.0.4 送糖富文本结果\n- 单人及批量送糖结果使用原生富文本表格，普通账号自动降级\n- 保留执行提示、站点限频与冷却；展示异常仅更新原提示，不重复赠送\n\n" + __plugin__.get("changelog", "")
 
 async def setup(ctx):
     from ._command_runtime import CommandTasks, MemoryBusy, command_pattern
@@ -213,8 +289,6 @@ async def setup(ctx):
             delete_after = int(cfg.get("result_delete", 90) or 0)
         except (TypeError, ValueError):
             delete_after = 90
-        line = "─" * 16
-
         if is_batch:
             # /u2s 用户1 用户2 ... 数量 附言
             if len(parts) <= 3:
@@ -239,26 +313,18 @@ async def setup(ctx):
                 await status.edit("已有 U2 送糖任务正在执行，请稍后重试")
                 return
             try:
-                rows, ok_n = [], 0
+                rows = []
                 for user in users:
                     await _wait_cooldown()
                     ok, detail = await _gift(cfg["cookie"], user, bonus, note, ctx.log)
                     await _mark_pay()
-                    if is_batch:
-                        ok_n += bool(ok)
-                        rows.append(f"✓ {user}" if ok else f"✗ {user}  {detail or '未知'}")
-                    elif ok:
-                        body = (f"U2 送糖 · 成功\n{line}\n用户   {user}\n糖量   {bonus} UCoin\n附言   {note}")
-                    else:
-                        body = (f"U2 送糖 · 失败\n{line}\n用户   {user}\n原因   {detail}")
-                if is_batch:
-                    body = (f"U2 批量送糖   每份 {bonus} UCoin\n附言 {note}\n{line}\n"
-                            + "\n".join(rows) + f"\n{line}\n成功 {ok_n}/{len(users)}")
-                    result = await status.reply(f"```\n{body}```")
-                    commands.cleanup_later(status, delete_after)
-                else:
-                    result = await status.edit(f"```\n{body}```")
-                commands.cleanup_later(result, delete_after)
+                    rows.append((user, ok, detail))
+                await _show_result(
+                    message.client, message.chat_id, status,
+                    _rich_result(users, bonus, note, rows),
+                    _plain_result(users, bonus, note, rows),
+                    cleanup=commands.cleanup_later, delay=delete_after, log=ctx.log,
+                )
             finally:
                 gift_busy.release()
 

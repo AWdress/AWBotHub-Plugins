@@ -21,6 +21,7 @@ import time
 from typing import Dict, Optional, Tuple
 
 from ._captcha import generate_code, render_captcha
+from ._rich import send_rich
 
 # 后台任务集合（超时结算 + 延迟删除），teardown 时统一 cancel
 _BG_TASKS: set = set()
@@ -76,6 +77,18 @@ def build_user_link(uid: int, name: str, public_username: str = "") -> str:
     except (TypeError, ValueError):
         user_id = 0
     return f"[{name}](tg://openmessage?user_id={user_id})" if user_id > 0 else name
+
+
+def _user_html(participant: Dict) -> str:
+    """Build fresh HTML from raw identity fields, never from the Markdown cache."""
+    uid = to_int(participant.get("user_id"), 0)
+    name = escape(str(participant.get("username") or uid))
+    username = str(participant.get("public_username") or "").strip().lstrip("@")
+    if re.fullmatch(r"[A-Za-z0-9_]+", username):
+        return f'<a href="https://t.me/{username}">{name}</a>'
+    if uid > 0:
+        return f'<a href="tg://openmessage?user_id={uid}">{name}</a>'
+    return name
 
 
 def parse_blacklist(raw) -> set:
@@ -257,9 +270,54 @@ class ActivityManager:
         lines.append("每领取一份会换新口令，每人限领一次。" if activity.get("rotate_code") else "同一口令可供多人领取，每人限领一次。")
         return "\n".join(lines)
 
+    @staticmethod
+    def _code_html(activity: Dict, *, kind: str = "create") -> str:
+        """Text announcements use a compact table; the complete keyword stays copyable."""
+        suffix = {"create": "", "rotate": " · 新口令", "status": " · 进行中"}[kind]
+        rows = []
+        if kind != "rotate":
+            rows.append(("总金额", f"{activity['total_amount']} 魔力"))
+        if kind == "create":
+            rows.append(("红包数量", f"{activity['packet_count']} 个"))
+        else:
+            rows.extend([
+                ("剩余红包", f"{activity['remaining_count']} / {activity['packet_count']} 个"),
+                ("剩余金额", f"{int(round(activity['remaining_amount']))} 魔力"),
+            ])
+        if kind == "status":
+            rows.append(("已参与", f"{len(activity['participants'])} 人"))
+        table = "".join(f"<tr><th>{escape(label)}</th><td>{escape(value)}</td></tr>" for label, value in rows)
+        parts = [
+            f"<h3>🧧 幸运红包 #{activity['rp_id']}{suffix}</h3>",
+            f"<table>{table}</table>",
+        ]
+        if kind == "rotate":
+            parts.append("<blockquote>上一个口令已失效</blockquote>")
+        parts.extend([
+            f"<p><b>参与口令</b>：<code>{escape(activity['keyword'])}</code></p>",
+            "<p>点击或长按口令复制，再发送到群里参与（不区分大小写）。</p>",
+            "<p>每领取一份会换新口令，每人限领一次。</p>" if activity.get("rotate_code")
+            else "<p>同一口令可供多人领取，每人限领一次。</p>",
+        ])
+        return "".join(parts)
+
     async def _publish_code(self, client, activity: Dict, *, kind: str = "create", reply_to=None):
         """文字模式不生成或发送图片；图片不可用时仍用可复制文字公布口令。"""
         sent = None
+        announcement_id = None
+
+        def record_code(delivered):
+            nonlocal announcement_id
+            ids = getattr(delivered, "ids", None)
+            if ids is None:
+                message_id = getattr(delivered, "id", None)
+                ids = [message_id] if message_id is not None else []
+            activity["msg_ids"].extend(ids)
+            activity["code_msg_ids"].extend(ids)
+            if announcement_id is None:
+                announcement_id = getattr(delivered, "id", None)
+            activity["captcha_msg_id"] = announcement_id
+
         path = activity.get("captcha_path")
         if not activity.get("text_mode") and path and os.path.exists(path):
             try:
@@ -268,18 +326,21 @@ class ActivityManager:
                     caption=self._code_caption(activity, kind=kind),
                     reply_to=reply_to, parse_mode="html",
                 )
-            except Exception as e:  # noqa: BLE001
+            except (FileNotFoundError, PermissionError) as e:
+                # Only local file failures are safe to retry as text. A network
+                # timeout may already have delivered the image announcement.
                 self.ctx.log.warning("[发红包] 验证码图片发送失败，改发文字口令: %r", e)
         if sent is None:
-            sent = await client.send_message(
-                activity["chat_id"], self._code_caption(activity, kind=kind, as_text=True),
-                reply_to=reply_to, parse_mode="html",
+            sent = await send_rich(
+                client, activity["chat_id"], self._code_html(activity, kind=kind),
+                reply_to=reply_to, on_sent=record_code,
             )
+        else:
+            record_code(sent)
         if sent is None:
             raise RuntimeError("未能发布参与口令")
-        activity["msg_ids"].append(sent.id)
-        activity["code_msg_ids"].append(sent.id)
-        activity["captcha_msg_id"] = sent.id
+        # An accepted send without a returned ID must not be resent. Keyword
+        # matching is independent of this optional ID; cleanup uses known IDs.
         return sent
 
     # —— 创建活动 ——
@@ -576,39 +637,38 @@ class ActivityManager:
             participants = activity["participants"]
             rp_id = activity.get("rp_id", 0)
             sorted_p = sorted(participants, key=lambda p: p["amount"], reverse=True)
-            medals = ["🥇", "🥈", "🥉"]
-            detail_lines = "\n".join(
-                f"{medals[i] if i < 3 else '　•'} {p.get('display_name') or build_user_link(p['user_id'], p['username'], p.get('public_username', ''))}　{int(round(p['amount']))} 魔力"
+            detail_rows = "".join(
+                f"<tr><td>{i + 1}</td><td>{_user_html(p)}</td>"
+                f"<td>{int(round(p['amount']))} 魔力</td></tr>"
                 for i, p in enumerate(sorted_p)
             )
             if sorted_p:
                 best = sorted_p[0]
-                best_name = best.get("display_name") or build_user_link(
-                    best["user_id"], best["username"], best.get("public_username", "")
-                )
-                lucky_line = f"\n\n🏆 手气最佳：{best_name}（{int(round(best['amount']))} 魔力）"
+                lucky_line = f"<blockquote>🏆 手气最佳：{_user_html(best)}（{int(round(best['amount']))} 魔力）</blockquote>"
             else:
                 lucky_line = ""
 
             end_msg = (
-                f"🧧 幸运红包  #{rp_id} · 已结束\n"
-                f"━━━━━━━━━━━━━\n"
-                f"👥 参与人数  {len(participants)} 人\n"
-                f"💵 发放金额  {int(round(activity['distributed_amount']))} 魔力\n"
-                f"🎁 红包个数  {activity['packet_count']} 个"
-                + (f"\n━━━━━━━━━━━━━\n📋 领取明细\n{detail_lines}" if detail_lines else "")
+                f"<h3>🧧 幸运红包 #{rp_id} · 已结束</h3>"
+                f"<table><tr><th>参与人数</th><td>{len(participants)} 人</td></tr>"
+                f"<tr><th>发放金额</th><td>{int(round(activity['distributed_amount']))} 魔力</td></tr>"
+                f"<tr><th>红包个数</th><td>{activity['packet_count']} 个</td></tr></table>"
+                + ("<h4>领取明细</h4><table><tr><th>排名</th><th>领取人</th><th>金额</th></tr>"
+                   + detail_rows + "</table>" if detail_rows else "")
                 + lucky_line
             )
 
             if client:
+                # The original command is normally deleted. Use a surviving
+                # announcement as the reply target, without retrying an
+                # uncertain result and accidentally publishing twice.
                 try:
-                    end_obj = await client.send_message(
-                        chat_id, end_msg, reply_to=activity.get("message_id"), parse_mode="markdown"
+                    await send_rich(
+                        client, chat_id, end_msg, reply_to=activity.get("captcha_msg_id"),
+                        on_sent=lambda delivered: activity["msg_ids"].extend(delivered.ids),
                     )
-                except Exception:  # noqa: BLE001
-                    end_obj = await client.send_message(chat_id, end_msg, parse_mode="markdown")
-                if end_obj:
-                    activity["msg_ids"].append(end_obj.id)
+                except Exception as e:  # noqa: BLE001
+                    self.ctx.log.error("[发红包] 发送结算消息失败，未重复发送: %r", e)
 
             # 延迟批量删除红包相关消息
             delay = to_int(self._cfg("end_delete_delay", 0), 0)
