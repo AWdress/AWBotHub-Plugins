@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 VERSIONS = {
     'red_packet_send': '2.0.9', 'human_lottery': '2.0.9', 'hhan_lottery': '2.1.1',
     'u2_dmhy': '2.0.5', 'pterclub_bonus': '2.0.7', 'bomb_game': '2.0.4',
-    'quiz_game': '2.0.8', 'keyword_auto_reply': '2.0.6', 'platform_release': '0.1.1',
+    'quiz_game': '2.0.8', 'keyword_auto_reply': '2.0.6', 'platform_release': '0.1.2',
     'transfer': '2.1.4', 'digital_pet': '2.1.5', 'zhuque_lottery': '2.1.2',
 }
 
@@ -37,7 +37,7 @@ class MetadataTests(unittest.TestCase):
                 self.assertEqual(manifest[plugin_id]['version'], version)
                 self.assertEqual(sorted(manifest[plugin_id]['requirements']), sorted(entry['requirements']))
                 heading = (' 恢复原排行榜样式' if plugin_id == 'transfer' else
-                           ' 优化发布说明排版' if plugin_id == 'platform_release' else ' 单条海报图文')
+                           ' 更新已发布公告格式' if plugin_id == 'platform_release' else ' 单条海报图文')
                 self.assertTrue(manifest[plugin_id]['changelog'].startswith('v' + version + heading))
                 for source in [base / 'core.py']:
                     if source.exists() and (core := metadata(source)):
@@ -61,6 +61,17 @@ class MetadataTests(unittest.TestCase):
         options = field.get('options', field.get('enum', []))
         values = {item.get('value') if isinstance(item, dict) else item for item in options}
         self.assertEqual(values, {'poster', 'receipt'}, str(source))
+
+    def test_release_reformat_action_is_visible_in_entry_and_manifest(self):
+        entry = metadata(ROOT / 'plugins_v2' / 'platform_release' / '__init__.py')
+        manifest = json.loads((ROOT / 'manifest_v2.json').read_text(encoding='utf-8'))['plugins']['platform_release']
+        action = entry['config_schema']['reformat_existing']
+        self.assertEqual(action['type'], 'action')
+        self.assertEqual(action['action'], 'reformat_existing')
+        self.assertEqual(action['label'], '更新已发布公告格式')
+        self.assertEqual(action['section'], '发布设置')
+        self.assertEqual(action['order'], 13)
+        self.assertEqual(manifest['config_schema']['reformat_existing'], action)
 
     def test_message_style_is_visible_and_defaults_to_poster_without_expanding_vue_schema(self):
         for plugin_id in VERSIONS:

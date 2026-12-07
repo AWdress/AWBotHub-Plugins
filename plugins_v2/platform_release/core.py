@@ -615,7 +615,7 @@ class ReleasePublisher:
         if not isinstance(data, dict) or data.get("ok") is not True or status != 200:
             description = str(data.get("description") or "响应异常") if isinstance(data, dict) else "响应异常"
             description = description.replace(token, "***")[:220]
-            if (method in {"editMessageText", "editMessageMedia"} and status == 400 and isinstance(data, dict)
+            if (method in {"editMessageText", "editMessageMedia", "editMessageCaption"} and status == 400 and isinstance(data, dict)
                     and data.get("ok") is False and data.get("error_code") == 400
                     and description.lower().startswith("bad request: message is not modified")):
                 # The previous edit may have reached Telegram before a timeout
@@ -693,6 +693,131 @@ class ReleasePublisher:
         if self.ctx.config.get("last_result") != message:
             self.ctx.update_config({"last_result": message})
         return {"ok": ok, "message": message}
+
+    async def _fetch_record_release(self, record):
+        """Recover this announcement's source, never replace it with latest."""
+        release_id, tag = record.get("release_id"), record.get("tag")
+        if type(release_id) is not int or release_id <= 0 or not isinstance(tag, str) or not tag:
+            raise PublishError("原公告缺少有效版本记录，未修改")
+        migration = self.state.get("repository_migration") or {}
+        if (migration.get("state") in {"pending", "superseded"}
+                and release_id == migration.get("release_id") and tag == migration.get("tag")):
+            raise PublishError("旧仓库公告尚未确认对应版本，未修改")
+        latest = self.state.get("latest")
+        if latest and latest["id"] == release_id and latest["tag"] == tag:
+            return copy.deepcopy(latest)
+        _, _, data = await self._github_page(LIST_API + "/" + str(release_id))
+        release = normalize_release(data, allow_prereleases=True)
+        if release["id"] != release_id or release["tag"] != tag:
+            raise PublishError("GitHub 版本与原公告不一致，未修改")
+        return release
+
+    async def _save_reformat_record(self, key, **changes):
+        record = self.state["targets"][key]
+        before = copy.deepcopy(record)
+        record.update(changes)
+        try:
+            await self._save()
+        except BaseException:
+            record.clear()
+            record.update(before)
+            raise
+
+    async def reformat_existing(self):
+        """An explicit edit-only action: no send, pin, delete or image upload."""
+        if self.lock.locked():
+            return {"ok": False, "message": "正在检查或更新公告，请稍候再试"}
+        async with self.lock:
+            try:
+                await self.load()
+                return await self._reformat_existing_locked()
+            except Exception as exc:
+                message = str(exc) if isinstance(exc, PublishError) else "原公告格式更新失败（%s），可稍后重试；不会重新发送" % type(exc).__name__
+                self.ctx.log.warning(message)
+                if self.state is not None:
+                    try:
+                        return await self._outcome(False, message)
+                    except Exception:
+                        pass
+                return {"ok": False, "message": message}
+
+    async def _reformat_existing_locked(self):
+        targets = parse_targets(self.ctx.config.get("targets", ""))
+        if time.time() < self.state.get("telegram_retry_at", 0):
+            return await self._outcome(False, "Telegram 正在限流，冷却后再更新原公告；不会重新发送")
+        token = _selected_token(self.ctx)
+        bot_id = await self._bot_id(token)
+        edited_count, unchanged, skipped = 0, 0, 0
+        errors, seen, releases = [], set(), {}
+        for target in targets:
+            known = self.state["aliases"].get(f"{bot_id}:{target}")
+            if known is None and target.startswith("-"):
+                known = f"{bot_id}:{target}"
+            if not isinstance(known, str) or not re.fullmatch(str(bot_id) + r":-\d+", known):
+                skipped += 1
+                continue
+            if known in seen:
+                continue
+            seen.add(known)
+            record = self.state["targets"].get(known)
+            if not record or not record.get("message_ids"):
+                skipped += 1
+                continue
+            try:
+                if record.get("inflight") is not None:
+                    raise PublishError("原公告发送结果待核对，未修改")
+                if any(type(mid) is not int or mid <= 0 for mid in record["message_ids"]):
+                    raise PublishError("原公告消息 ID 异常，未修改")
+                key, chat_id, _ = await self._destination(token, bot_id, target)
+                if key != known:
+                    raise PublishError("目标已变化，与原公告群组或频道不一致，未修改")
+                source_key = (record.get("release_id"), record.get("tag"))
+                if source_key not in releases:
+                    releases[source_key] = await self._fetch_record_release(record)
+                release = releases[source_key]
+                if release["id"] != record.get("release_id") or release["tag"] != record.get("tag"):
+                    raise PublishError("发布来源与原公告版本不一致，未修改")
+                desired = _target_parts(release, render_messages(release), record)
+                if len(desired) > len(record["message_ids"]):
+                    raise PublishError("更新说明需要更多续段，本操作只编辑原消息，未新增或修改")
+                if desired == record["sent_parts"]:
+                    if record["parts"] != desired:
+                        await self._save_reformat_record(key, parts=desired)
+                    unchanged += 1
+                    continue
+                await self._save_reformat_record(key, parts=desired)
+                for index, part in enumerate(desired):
+                    if record["sent_parts"][index] == part:
+                        continue
+                    if edited_count >= MESSAGE_BUDGET:
+                        raise PublishError("本轮已达编辑上限，请再次点击继续；已更新的消息不会重复处理")
+                    message_id = record["message_ids"][index]
+                    if record.get("media"):
+                        method, payload = "editMessageCaption", {"caption": part}
+                    else:
+                        method, payload = "editMessageText", {"text": part, "link_preview_options": {"is_disabled": True}}
+                    edited = await self._bot(token, method, {
+                        "chat_id": chat_id, "message_id": message_id, "parse_mode": "HTML", **payload,
+                    })
+                    if not isinstance(edited, dict) or type(edited.get("message_id")) is not int or edited["message_id"] != message_id:
+                        raise BotError("Telegram 未确认原消息编辑，可稍后重试；不会重新发送")
+                    sent_parts = list(record["sent_parts"])
+                    sent_parts[index] = part
+                    await self._save_reformat_record(key, sent_parts=sent_parts, updated_at=_stamp(), error="")
+                    edited_count += 1
+                    await asyncio.sleep(0.4)
+            except (PublishError, BotError) as exc:
+                errors.append(target + "：" + str(exc))
+                if isinstance(exc, BotError) and exc.retry_after:
+                    self.state["telegram_retry_at"] = time.time() + max(1, exc.retry_after)
+                    await self._save()
+                    break
+                if edited_count >= MESSAGE_BUDGET:
+                    break
+        message = "原公告格式：已编辑 %s 条，无需更新 %s 个目标，跳过无记录 %s 个目标；未重发、未重新置顶" % (edited_count, unchanged, skipped)
+        if errors:
+            message += "\n" + "\n".join(errors)
+        return await self._outcome(not errors, message)
 
     async def check(self):
         if self.lock.locked():
@@ -937,6 +1062,7 @@ async def setup(ctx):
                 "message": "读取现有发布缓存，不访问 GitHub、不发消息、不改配置；发布结果以目标消息为准。"}
     register(ctx, dashboard_overview, title="开发者助手发布状态")
     ctx.action("run_now", publisher.check)
+    ctx.action("reformat_existing", publisher.reformat_existing)
     ctx.action("show_status", publisher.status)
     ctx.action("retry_uncertain", publisher.retry_uncertain)
     assistant = DeveloperAssistant(ctx, publisher)
