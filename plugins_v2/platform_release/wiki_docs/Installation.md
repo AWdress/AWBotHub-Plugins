@@ -1,10 +1,8 @@
 # 安装与部署
 
-本页操作基于 **v2.0.2.7** 手册，品牌与官方下载地址已校正为 AWBotHub。第一次安装，建议选“一键安装”；已经熟悉 Docker Compose，再选手动部署。
+第一次安装，建议选“一键安装”；已经熟悉 Docker Compose，再选手动部署。
 
-> 每套系统使用独立的 `data`、`sessions`、`plugins` 目录。旧版插件和配置不能直接当作当前系统的数据导入；迁移前先备份并核对兼容性。
-
-> AWBotHub 当前官方安装脚本仍沿用 `/opt/AWBotNest`、`awdress/awbotnest_v2`、服务名 `awbotnest`、容器名 `AWBotNest_V2` 和 `AWBOTNEST_*` 参数。这些是部署兼容标识，不要因为显示名称变化而擅自改名或移动数据。
+> 每套系统使用独立的 `data`、`sessions`、`plugins` 目录。V1 的插件和配置不兼容，不能直接导入。
 
 ## 1. 安装前准备
 
@@ -14,6 +12,7 @@
 - 服务器的 SSH 登录方式，以及 `root` 或 `sudo` 权限。
 - 一个没有被占用的网页端口，默认 `18001`。
 - 能从服务器访问 Docker 镜像仓库和 GitHub 的网络。
+- 如需使用内置范围之外的插件，准备绑定此安装的长期激活码，操作见[系统授权](https://github.com/AWdress/AWBotHub/wiki/%E7%B3%BB%E7%BB%9F%E6%8E%88%E6%9D%83)。只用内置插件不需要填写。
 
 镜像支持以下架构：
 
@@ -29,13 +28,15 @@
 uname -m
 ```
 
-同一条安装命令和同一个镜像标签都能用于 AMD64、ARM64，不用自己寻找另一种镜像。系统支持某个架构，不代表每个插件的第三方依赖都支持它；遇到插件依赖安装失败，请同时提供设备架构和错误日志。
+默认镜像为 `awdress/awbothub:latest`，一键安装会拉取最新正式版。该标签包含 AMD64、ARM64，Docker 会自动选择设备对应的架构。同一条安装命令也适用于这两种架构，不用自己寻找另一种镜像。系统支持某个架构，不代表每个插件的第三方依赖都支持它；遇到插件依赖安装失败，请同时提供设备架构和错误日志。
 
 ## 2. 一键安装：推荐新手使用
 
 ### 第一步：打开服务器终端
 
 用 SSH 工具登录服务器。下面的命令在服务器上执行，不是在电脑浏览器地址栏里输入。
+
+一键安装只支持**运行本机 Linux Docker 服务的服务器**，会检查 Docker 实际连接位置；不要在容器终端内执行。若 Docker context 或 `DOCKER_HOST` 指向远程机器，请先 SSH 到那台 Linux 主机运行；Docker Desktop、rootless 或其他特殊套接字部署请使用手动 Compose，脚本不会猜测远端路径或继续安装。
 
 如果没有 `curl`，先按服务器发行版安装它。例如 Debian、Ubuntu：
 
@@ -56,12 +57,14 @@ curl -fsSL https://raw.githubusercontent.com/AWdress/AWBotHub/main/install.sh | 
 
 | 提问 | 默认值 | 该怎么选 |
 | --- | --- | --- |
-| 安装位置 | `/opt/AWBotNest` | 新手用默认值即可；记住这个目录，后续更新和备份要用 |
+| 安装位置 | `/opt/AWBotHub` | 新手用默认值即可；记住这个目录，后续更新和备份要用 |
 | 网络模式 | `bridge` | 没有特殊需求用 `bridge` |
 | 访问端口 | `18001` | 仅 bridge 模式询问；这是浏览器访问的端口 |
 | 系统监听端口 | `18001` | bridge 模式一般保持默认；host 模式填写要在宿主机使用的端口 |
 
 脚本会检查 Docker，未安装时尝试安装；随后识别 Docker 服务器架构、检查 Compose、创建数据目录、拉取镜像并启动容器。下载速度取决于服务器网络，首次安装需要等待。
+
+系统会自动保存授权所需的安装信息。普通 Docker 部署不需要手动增加主机标识挂载，也不要用容器编号代替安装信息；保留完整 `data` 即可在更新镜像或重建容器后继续使用原授权，详见[授权升级说明](https://github.com/AWdress/AWBotHub/blob/main/docs/%E6%8E%88%E6%9D%83%E5%8D%87%E7%BA%A7.md)。
 
 ### 第三步：确认安装结果
 
@@ -72,19 +75,19 @@ AWBotHub 已启动。
 镜像架构：linux/amd64
 网络模式：bridge
 访问地址：http://服务器IP:18001
-安装目录：/opt/AWBotNest
+安装目录：/opt/AWBotHub
 ```
 
 架构也可能显示 `linux/arm64`，这是正常的。
 
-用浏览器打开 `http://你的服务器IP:18001`。如果设置过其他访问端口，请替换 `18001`。首次打开后按 [首次使用](First-Run.md) 设置管理员。
+用浏览器打开 `http://你的服务器IP:18001`。如果设置过其他访问端口，请替换 `18001`。首次打开后按 [首次使用](https://github.com/AWdress/AWBotHub/wiki/First-Run) 设置管理员。
 
 > 脚本显示的 IP 可能是内网 IP。云服务器应使用你实际可以访问的公网 IP；家里或局域网部署则使用对应内网 IP。安装成功不代表防火墙已自动放行端口。
 
 ### 网页打不开时先查这三处
 
-1. 在服务器执行 `docker ps -a --filter name=AWBotNest_V2`，看容器是否在运行。
-2. 执行 `docker logs --tail 100 AWBotNest_V2`，看是否有启动错误。
+1. 在服务器执行 `docker ps -a --filter name=AWBotHub`，看容器是否在运行。
+2. 执行 `docker logs --tail 100 AWBotHub`，看是否有启动错误。
 3. 检查服务器防火墙、云厂商安全组、NAS 防火墙，是否允许你当前网络访问所选端口。
 
 不要为了排错直接关闭全部防火墙。公网部署建议使用 HTTPS 反向代理，并限制管理入口的访问范围。
@@ -121,17 +124,19 @@ host 模式，监听 `19001`：
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/AWdress/AWBotHub/main/install.sh | \
-  sudo env AWBOTNEST_MODE=host AWBOTNEST_PLATFORM_PORT=19001 bash
+  sudo env AWBOTHUB_MODE=host AWBOTHUB_PLATFORM_PORT=19001 bash
 ```
 
 bridge 模式，浏览器访问 `19001`，容器内仍监听 `18001`：
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/AWdress/AWBotHub/main/install.sh | \
-  sudo env AWBOTNEST_MODE=bridge AWBOTNEST_PORT=19001 AWBOTNEST_PLATFORM_PORT=18001 bash
+  sudo env AWBOTHUB_MODE=bridge AWBOTHUB_PORT=19001 AWBOTHUB_PLATFORM_PORT=18001 bash
 ```
 
-这些变量是安装脚本参数，不是在网页里填写的项目。`AWBOTNEST_DIR` 可指定安装目录，`AWBOTNEST_IMAGE` 可指定镜像标签。已有安装再次运行时，要使用原目录和原网络、端口设置，不要随手一路回车改掉原来的部署方式。
+这些变量是安装脚本参数，不是在网页里填写的项目。`AWBOTHUB_DIR` 可指定安装目录，`AWBOTHUB_IMAGE` 可指定镜像标签，`AWBOTHUB_SERVICE` 可指定实际 Compose 服务名。已有安装再次运行时，要使用原目录和原网络、端口设置，不要随手一路回车改掉原来的部署方式。
+
+如果你维护过自定义 Compose 配置，一键安装会生成单独的覆盖文件，替换系统服务的端口和网络模式，保留其他服务及顶层网络。这种情况下需要 Docker Compose **2.24.4 或更新版本**；版本过旧或无法识别时，脚本会提示并停止，不会先改写已有覆盖文件。按提示升级 Compose 后再重试，原数据目录不要删除。
 
 ## 4. 手动 Docker Compose 部署
 
@@ -144,11 +149,11 @@ docker compose version
 
 ### 第一步：创建独立目录
 
-示例使用 `/opt/AWBotNest`。该目录已有其他部署时，请换一个新目录。
+示例使用 `/opt/AWBotHub`。该目录已被其他部署使用时，请选择独立目录。
 
 ```bash
-sudo mkdir -p /opt/AWBotNest/data /opt/AWBotNest/sessions /opt/AWBotNest/plugins
-cd /opt/AWBotNest
+sudo mkdir -p /opt/AWBotHub/data /opt/AWBotHub/sessions /opt/AWBotHub/plugins
+cd /opt/AWBotHub
 ```
 
 用宝塔、NAS 文件管理器或自己熟悉的编辑器，在此目录新建 `docker-compose.yml`，粘贴下面内容。YAML 的缩进用空格，不用 Tab。
@@ -157,9 +162,9 @@ cd /opt/AWBotNest
 
 ```yaml
 services:
-  awbotnest:
-    image: awdress/awbotnest_v2:latest
-    container_name: AWBotNest_V2
+  awbothub:
+    image: awdress/awbothub:latest
+    container_name: AWBotHub
     restart: always
     environment:
       TZ: Asia/Shanghai
@@ -177,14 +182,14 @@ services:
 
 ```yaml
 services:
-  awbotnest:
-    image: awdress/awbotnest_v2:latest
-    container_name: AWBotNest_V2
+  awbothub:
+    image: awdress/awbothub:latest
+    container_name: AWBotHub
     restart: always
     network_mode: host
     environment:
       TZ: Asia/Shanghai
-      AWBOTNEST_WEB_PORT: "19001"
+      AWBOTHUB_WEB_PORT: "19001"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:19001/readyz', timeout=3)"]
       interval: 30s
@@ -199,18 +204,24 @@ services:
 
 这里指定系统监听 `19001`，健康检查也使用 `19001`。如果改端口，要把这两处一起改。环境变量指定的监听端口会在启动时覆盖配置文件中的值；不要只在网页里改一个数字，期待 Compose 的映射和健康检查也自动改变。
 
+### 使用 Pro 和保留已有授权
+
+上面的基础配置也支持 Pro，不需要额外修改 Compose 或增加主机标识挂载。首次使用时，在网页的“系统授权”填写自己的有效激活码；已有安装保留完整 `data`，更新镜像后系统会自动验证原授权。
+
+已有安装必须保留原数据路径、服务名、容器名、额外挂载和覆盖文件；不是用这里的示例重做一套安装。已经配置主机标识挂载的安装继续保留，不要为简化配置而删除。完成新版授权验证后，也不能直接退回旧客户端或旧授权服务，升级前先做好完整备份。
+
 ### 第二步：校验并启动
 
 仍在 `docker-compose.yml` 所在目录执行：
 
 ```bash
 docker compose config -q
-docker compose pull awbotnest
-docker compose up -d awbotnest
+docker compose pull awbothub
+docker compose up -d awbothub
 docker compose ps
 ```
 
-`config -q` 没有输出且正常结束，代表配置格式通过校验；`ps` 应看到 `awbotnest` 正在运行。然后打开对应 IP 和端口，进入 [首次使用](First-Run.md)。
+`config -q` 没有输出且正常结束，代表配置格式通过校验；`ps` 应看到 `awbothub` 正在运行。然后打开对应 IP 和端口，进入 [首次使用](https://github.com/AWdress/AWBotHub/wiki/First-Run)。
 
 ### 持久化目录不能省略
 
@@ -220,15 +231,16 @@ docker compose ps
 | `./sessions` | `/app/sessions` | Telegram 用户账号登录会话 |
 | `./plugins` | `/app/plugins` | 已安装插件文件与插件界面资源 |
 
-`./` 表示相对于 Compose 配置所在目录。重建容器可以保留这些目录里的内容，但换目录、改挂载路径或删宿主机目录都会影响数据。备份方法见 [更新与维护](Maintenance.md)。
+`./` 表示相对于 Compose 配置所在目录。重建容器可以保留这些目录里的内容，但换目录、改挂载路径或删宿主机目录都会影响数据。备份方法见 [更新与维护](https://github.com/AWdress/AWBotHub/wiki/Maintenance)。
 
 ### 镜像里已包含什么
 
-- 系统网页、Python 运行环境、Playwright Chromium 和 Xvfb 已包含在镜像中，不用在容器里再安装整套系统。
-- **CloakBrowser 不打包进镜像。** 选择并保存该引擎后，系统会按需要将组件安装到持久化插件依赖目录，内核和数据库缓存保存在 `data/cloakbrowser`。下载与 Key 设置见 [Cookie 与浏览器](Cookies-and-Browser.md)。
+- 系统网页、Python 运行环境、浏览器所需系统库和 Xvfb 已包含在镜像中，不用在容器里再安装整套系统。
+- 浏览器服务统一使用 CloakBrowser，已包含组件 0.7.3 和当前架构内核，不需要首次另外安装组件、下载内核或填写 CloakBrowser Key。Linux AMD64 与 ARM64 均支持 Stable 158.0.8127.36.1、Preview 158.0.8127.36.2；组件和内核随镜像更新，见 [Cookie 与浏览器](https://github.com/AWdress/AWBotHub/wiki/Cookies-and-Browser)。
+- 小姐姐视频、举牌、P站图片、Webhook 通知桥和插件开发探针可在插件市场按需安装，不需要授权；其他插件需要先完成[系统授权](https://github.com/AWdress/AWBotHub/wiki/%E7%B3%BB%E7%BB%9F%E6%8E%88%E6%9D%83)。
 - 插件业务依赖按插件要求安装。镜像支持 ARM64，不代表某个插件指定的全部依赖都有 ARM64 版本。
-- Docker 镜像的系统核心经过 Nuitka 编译。系统助手可以核对相应提交的官方源码、准备参考补丁，但不能直接修改编译核心；已安装插件的源码仍可按权限查看和修改。
-- 系统助手的独立沙箱是**可选的另外一项服务**，默认关闭。普通状态查询、插件动作和公开配置修改不需要部署沙箱；代码运行、临时文件和浏览器操作的隔离环境另见 [系统助手](System-Assistant.md)。
+- 系统助手可按权限检查已安装插件的源码、日志和公开配置。
+- 系统助手的独立沙箱是**可选的另外一项服务**，默认关闭，需要单独部署兼容的执行服务。普通状态查询、插件动作和公开配置修改不需要沙箱，详情见 [系统助手](https://github.com/AWdress/AWBotHub/wiki/System-Assistant)。
 
 ## 5. 反向代理和 HTTPS
 
@@ -237,16 +249,8 @@ docker compose ps
 - 系统与反向代理在同一宿主机时，上游示例为 `http://127.0.0.1:18001`。
 - 反向代理也在独立容器里时，不能照抄这个地址：该容器的 `127.0.0.1` 是它自己。应按网络结构使用可达的宿主机地址或同一 Docker 网络中的服务名。
 - 域名、证书和端口转发是在反向代理服务中设置的，不需要把域名填进容器内部监听端口。
-- 企业微信回调需要公网可访问的 HTTPS 地址，详见 [账号与通知](Accounts-and-Notifications.md)。
-
-## 6. 当前发布方式与旧源码部署
-
-AWBotHub 官方公开仓库当前使用 `main` 分支，提供安装脚本和使用文档，不提供可直接启动的系统核心源码；不要继续使用旧分支的安装教程。首次部署请使用前面的 Docker 方式，不要把克隆文档仓库等同于已经取得可运行的系统源码。
-
-如果你保留了此前合法获取的源码部署，请先备份原工作目录、依赖环境及 `data`、`sessions`、`plugins`，按对应版本的迁移说明处理。旧部署中的 `awbotnest` Python 包、启动模块和工作目录属于运行兼容标识，不能只把名字改为 AWBotHub 就期待继续运行；也不要与其他实例共用数据目录。
-
-插件开发不要求取得系统核心源码。开发规范和最小示例见 [插件开发入门](Plugin-Development.md) 与 [官方插件开发指南](https://github.com/AWdress/AWBotHub/blob/main/docs/PLUGIN_GUIDE.md)。
+- 企业微信回调需要公网可访问的 HTTPS 地址，详见 [账号与通知](https://github.com/AWdress/AWBotHub/wiki/Accounts-and-Notifications)。
 
 ## 下一步
 
-[首次使用](First-Run.md) · [更新与维护](Maintenance.md) · [常见问题](Troubleshooting.md) · [返回首页](Home.md)
+[首次使用](https://github.com/AWdress/AWBotHub/wiki/First-Run) · [更新与维护](https://github.com/AWdress/AWBotHub/wiki/Maintenance) · [常见问题](https://github.com/AWdress/AWBotHub/wiki/Troubleshooting) · [返回首页](https://github.com/AWdress/AWBotHub/wiki/Home)

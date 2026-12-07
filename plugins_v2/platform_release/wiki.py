@@ -17,8 +17,8 @@ from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
 
 
-WIKI = "https://github.com/AWdress/AWBotHub/tree/main/docs/guide"
-PAGE_ROOT = "https://github.com/AWdress/AWBotHub/blob/main/docs/guide/"
+WIKI = "https://github.com/AWdress/AWBotHub/wiki"
+PAGE_ROOT = WIKI + "/"
 DOCS_DIR = Path(__file__).with_name("wiki_docs")
 MAX_PAGES = 64
 MAX_PAGE_BYTES = 96 * 1024
@@ -26,7 +26,8 @@ MAX_TOTAL_BYTES = 1024 * 1024
 MAX_REPLY_UNITS = 700
 _QUESTION = re.compile(r"[?？]|怎么|怎样|如何|咋|为啥|为什么|能否|能不能|是否|有没有|会不会|要不要|在哪|是什么|有什么|哪个|多少|不能|没有通知|支持|求助|请问|哪里|区别|干什么|不懂|不回|没反应|没响应|不响应|没跑|没执行|没运行|不跑|不执行|不生效|失败|错误|报错|无效|收不到|打不开|timeout|invalid|error|\bis required\b|\brequired for\b", re.I)
 _TOPICS = ("awbothub", "awbotnest", "cookie", "cookiecloud", "telegram", "bot", "docker", "compose", "arm", "ai", "api", "cron", "cloakbrowser", "geoip", "oom",
-           "插件", "企微", "企业微信", "机器人", "账号", "定时", "备份", "日志", "管理员", "浏览器", "代理", "通知", "验证码", "模型", "密钥")
+           "插件", "企微", "企业微信", "机器人", "账号", "定时", "备份", "日志", "管理员", "浏览器", "代理", "通知", "验证码", "模型", "密钥",
+           "授权", "激活码", "分身", "功能页", "仪表盘", "主题", "侧栏", "界面偏好")
 
 # Topic + intent pairs recognize ordinary group questions, not a growing list
 # of exact sentences. Specific symptoms outrank generic product-name aliases.
@@ -61,6 +62,20 @@ _NATURAL_FAQS = tuple((key, re.compile(topic, re.I), re.compile(intent, re.I), s
      r"(?:求|要|发).{0,8}(?:安装|部署).{0,8}(?:教程|步骤|文档|方法)|(?:怎么|如何|咋|怎样).{0,8}(?:安装|部署|装)|(?:安装|部署).{0,8}(?:教程|步骤)", 185),
     ("update", r"平台|系统|awbothub|awbotnest|docker|compose", r"更新|升级", 185),
     ("plugin-update", r"插件", r"更新|升级|重载", 210),
+    ("plugin-clones", r"插件|分身", r"分身|多份|多个实例|独立配置", 235),
+    ("plugin-pages", r"插件|功能页", r"功能页|独立页|侧栏|侧边栏|功能入口", 235),
+    ("plugin-dashboard", r"插件", r"仪表盘|仪表板|卡片", 236),
+    ("dashboard-layout", r"首页|仪表盘|仪表板|布局", r"手机|电脑|布局|共用|独立|同步|拖动", 215),
+    ("theme-glass", r"透明|玻璃|主题", r"主题|玻璃|模糊|遮罩|透明度|怎么设置|定制", 230),
+    ("dev-ui-toolbox", r"插件|(?<![a-z0-9_])ui(?![a-z0-9_])", r"ui.{0,4}工具箱|组件库|桥接|工具箱.{0,6}(?:接入|使用|支持)", 235),
+    ("command-latency", r"人形|命令|telegram|\.ai|\.zf|\.生图", r"慢|延迟|响应|秒回|耗时", 230),
+    ("license-network", r"系统授权|激活码|未授权|(?:平台|系统).{0,6}授权|(?<![a-z0-9_])pro(?![a-z0-9_])",
+     r"联网|离线|断网|过期|失效|凭证|租约|续验|有效期|长期", 236),
+    ("license-transfer", r"系统授权|激活码|(?:平台|系统).{0,6}授权|(?<![a-z0-9_])pro(?![a-z0-9_])",
+     r"换.{0,6}(?:服务器|设备|机器|绑定)|迁移|重建|接管|重复绑定|绑定.{0,4}(?:其他|别的|另一)|解绑|解除", 237),
+    ("license-sync", r"授权|激活码", r"同步|下载|重试同步|已授权.{0,8}(?:插件|市场)", 238),
+    ("license-scope", r"授权|激活码|内置插件", r"未授权|内置|免费|插件范围|能用哪些|五个", 230),
+    ("license-setup", r"系统授权|激活码|(?:平台|系统).{0,6}授权", r"怎么|如何|在哪|填写|输入|入口|激活|绑定", 205),
     ("plugin-install", r"插件", r"装好|装完|装上|安装|启用|配置|设置|下一步", 180),
     ("arm", r"(?<![a-z0-9_])(?:nas|arm(?:64)?|aarch64|amd64|x86_64)(?![a-z0-9_])|树莓派",
      r"装|运行|支持|架构", 205),
@@ -71,9 +86,16 @@ _NATURAL_FAQS = tuple((key, re.compile(topic, re.I), re.compile(intent, re.I), s
     ("api-boundaries", r"(?<![a-z0-9_])api(?![a-z0-9_])|开放接口",
      r"发.{0,6}文件|企微.{0,6}文件|助手.{0,8}配对", 230),
     ("appearance-local", r"主题|背景|界面偏好|插件分组",
-     r"(?:换|更换|清除|清空).{0,8}(?:浏览器|域名|数据)|(?:没了|丢了|丢失|不见|不保存)", 220),
+     r"(?:换|更换|清除|清空).{0,8}(?:浏览器|域名|数据)|(?:没了|丢了|丢失|不见|不保存)", 240),
     ("ai-setup", r"(?<![a-z0-9_])ai(?![a-z0-9_])|模型|服务商",
      r"模型列表.{0,12}(?:没有|找不到|不全)|(?:添加|接入|配).{0,8}(?:ai|服务商)|ai.{0,8}(?:添加|接入|配)", 200),
+    ("browser-update", r"cloakbrowser|chromium|浏览器", r"更新|升级|下载|安装", 231),
+    ("browser-channels", r"cloakbrowser|chromium|浏览器",
+     r"(?<![a-z0-9_])(?:stable|preview|arm(?:64)?|amd64|x64|windows|linux)(?![a-z0-9_])|架构|内核通道", 230),
+    ("cookie-sources", r"cookie|cookiecloud", r"来源|多个|多份|优先级|合并|去重", 230),
+    ("remote-cookie-error", r"cookiecloud|远程.{0,4}cookie", r"地址|请求失败|连接失败|同步失败|没反应|解密|密码|uuid", 231),
+    ("ai-protocol", r"(?<![a-z0-9_])ai(?![a-z0-9_])|模型|服务商", r"协议|responses|兼容接口|anthropic|gemini", 230),
+    ("ai-stats", r"(?<![a-z0-9_])ai(?![a-z0-9_])|模型|token", r"统计|用量|费用|调用记录", 230),
     ("wecom", r"企业微信|企微", r"配置|设置|接入|连不上|不通|通知", 180),
 ))
 
@@ -89,6 +111,9 @@ def _other_assistant(text):
 
 _ASSISTANT_FAQS = tuple((key, re.compile(intent, re.I)) for key, intent in (
     ("api-boundaries", r"开放\s*api|api.{0,8}key.{0,8}(?:配对|鉴权|登录|会话|接口)|(?:配对|鉴权|登录|会话|接口).{0,8}api.{0,8}key"),
+    ("assistant-subagents", r"子助手|子代理|多代理|子任务|并行.{0,4}(?:任务|调查)|分工"),
+    ("assistant-history", r"历史|清空.{0,4}(?:会话|对话)|删除.{0,4}(?:会话|对话)|新建.{0,4}(?:会话|对话)|会话列表"),
+    ("assistant-appearance", r"人物|角色|气泡|悬浮|通知中心|未读通知|拖动位置"),
     ("assistant-voice", r"语音|转写|录音|音频|\bogg\b|\bamr\b"),
     ("assistant-sandbox", r"沙箱|broker|runner"),
     ("assistant-mcp", r"(?<![a-z0-9_])mcp(?![a-z0-9_])|外部工具|stdio"),
@@ -119,12 +144,13 @@ _SPOKEN_QUESTION = re.compile(
     r"(?:不会|不太会).{0,8}(?:弄|用).{0,6}(?:代理|插件|配置)|干啥|下一步|"
     r"同步不上|同步不了|进不去|保存不了|存不住|发不出|发不了|不发消息|连不上|掉线|离线|没签到|不签到|没登录|未登录|读不到|没生效|"
     r"保存.{0,12}(?:没了|丢|原样|恢复)|找不到|忘.{0,8}密码|排队|网页.{0,8}50[0234]|"
-    r"模型列表.{0,12}(?:没有|不全)|"
+    r"模型列表.{0,12}(?:没有|不全)|(?:命令|人形).{0,8}(?:响应慢|延迟|卡顿)|"
     r"(?:吗|么|不)[啊呀呢]?\s*[?？!！。]*$", re.I)
 _RESOLVED = re.compile(
     r"(?:解决了|搞定了|成功了|恢复正常了?|修好了|同步好了|安装好了|更新好了|配置好了|保存成功|正常运行了?|已经好了|现在好了|没问题了)"
     r"(?:[啊呀呢哈\s!！。，,]|谢谢|感谢.{0,12})*$")
-_EXPERIENCE_CHAT = re.compile(r"(?:有人|谁|大家).{0,8}(?:用过|试过|听说过)|(?:这个|哪个)模型.{0,8}(?:好用|便宜)")
+_EXPERIENCE_CHAT = re.compile(r"(?:有人|谁|大家).{0,8}(?:用过|试过|听说过)|(?:这个|哪个)模型.{0,8}(?:好用|便宜)|"
+                              r"(?:主题|卡片|界面|海报|票据).{0,8}(?:好看|难看|漂亮|美观|喜欢)")
 
 
 def _question_intent(text):
@@ -185,7 +211,8 @@ def _slug(link):
             return None
     # Read old bundled links as aliases, but always render the current, real
     # manual URL. No other repository, arbitrary path or host is trusted.
-    prefixes = ("/AWdress/AWBotHub/blob/main/docs/guide/", "/AWdress/AWBotNest/wiki/")
+    prefixes = ("/AWdress/AWBotHub/wiki/", "/AWdress/AWBotHub/blob/main/docs/guide/",
+                "/AWdress/AWBotHub/tree/main/docs/guide/", "/AWdress/AWBotNest/wiki/")
     matched = next((prefix for prefix in prefixes if path.lower().startswith(prefix.lower())), None)
     if matched is not None:
         path = path[len(matched):]
@@ -637,7 +664,7 @@ class WikiLibrary:
         return results
 
     def _render_short(self, title, points, page, *, excerpt=False):
-        url = PAGE_ROOT + quote(page, safe="") + ".md"
+        url = PAGE_ROOT + quote(page, safe="")
         prefix = "<b>" + html.escape(_cut(title, 70)) + "</b>\n"
         version = html.escape(self.state["platform_version"])
         footer = '\n\n<i>内置手册 ' + version + '</i> · <a href="' + url + '">手册原文</a>'

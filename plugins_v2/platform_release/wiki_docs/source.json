@@ -1,86 +1,89 @@
 {
   "schema": 1,
-  "source": "https://github.com/AWdress/AWBotHub/tree/main/docs/guide",
-  "snapshot_date": "2026-11-03",
-  "platform_version": "v2.0.2.7",
-  "source_commit": null,
-  "snapshot_origin_commit": "ca0d148acff9a8002b031c57201c318a006d4435",
-  "snapshot_origin": "原始 Wiki 2026-11-03 快照；此提交不是当前官方文档仓库的提交",
-  "local_revision_date": "2026-11-06",
-  "local_revision": "校正 AWBotHub 品牌、官方地址及失效教程；保留原功能快照与运行兼容标识",
+  "source": "https://github.com/AWdress/AWBotHub/wiki",
+  "snapshot_date": "2026-12-08",
+  "platform_version": "v2.0.4.5",
+  "source_commit": "31460d1cd94b10e90c99ad4217bf8aa8bbfb120d",
+  "source_repository": "https://github.com/AWdress/AWBotHub.wiki.git",
   "hash_normalization": "utf8-lf-no-bom",
   "pages": [
     {
-      "title": "账号登录与通知配置",
-      "slug": "Accounts-and-Notifications",
-      "sha256": "45d2efd351cfc07fc6f3e8c89dc1c68e6e62b203f479ad367957c886af8c873f",
-      "file": "Accounts-and-Notifications.md"
-    },
-    {
       "title": "AI 服务：从接入到排错",
       "slug": "AI-Service",
-      "sha256": "f342a51e01acc9132f560f3a7dde2f12451d05e07746f3a67a96de7969e739e2",
+      "sha256": "0f123e8e56def78b1e9947ab2acad64a6fbd9aa679977f8e8ec0bd5964624a76",
       "file": "AI-Service.md"
+    },
+    {
+      "title": "账号登录与通知配置",
+      "slug": "Accounts-and-Notifications",
+      "sha256": "2d44317e0c9f5856e8428129267ea1af2c39ea47105fe44cb49001ece685b8d9",
+      "file": "Accounts-and-Notifications.md"
     },
     {
       "title": "Cookie 同步与浏览器服务",
       "slug": "Cookies-and-Browser",
-      "sha256": "9af187c635499577c3dd72bd9d8492802ba792baaac10fd771557a80345501d8",
+      "sha256": "9f2068f727116dd2f3ae7462e5717e9acccbfb459e2f4613e45a3b94faf9b618",
       "file": "Cookies-and-Browser.md"
     },
     {
       "title": "首次使用",
       "slug": "First-Run",
-      "sha256": "f8667e374564e2d6b2ab3e16bc25310ca6e87135dce95c80aaf69af51d0775da",
+      "sha256": "3d167a574a19ec25f7369c7cd10a36aba390c877b052cdd822c079b893ee9726",
       "file": "First-Run.md"
     },
     {
       "title": "AWBotHub 使用手册",
       "slug": "Home",
-      "sha256": "778a1c4baa4b7a13ceec9a0a98ec662d612f5e5c45e707449914687d5777a0ef",
+      "sha256": "3ea1a451e526e7f57c6dc91d0943594780af670c0287927dc454d052b64c073e",
       "file": "Home.md"
     },
     {
       "title": "安装与部署",
       "slug": "Installation",
-      "sha256": "cd0f78132c7fe7e40a82d94cb1545c1b2c42c5e860a654f7bb8dbd11e7c434e4",
+      "sha256": "94efa1bd6205f4592c4dc20825f8bbac094b1a66bd1cb7dd1f8d73bc4f3a2cfc",
       "file": "Installation.md"
     },
     {
       "title": "更新、备份与日常维护",
       "slug": "Maintenance",
-      "sha256": "1ae9226276fa688cbc5b2423e00f7b620b4e35e6007485d50d4a4a9abbbad27f",
+      "sha256": "51ef1214ff9184355d8adf0b09f093f175b2c916fb63f7ead2636d1e393768fc",
       "file": "Maintenance.md"
     },
     {
       "title": "开放 API",
       "slug": "Open-API",
-      "sha256": "e85cae4459642752239138906ebefe90581acb1f392558792129f38972bb91c3",
+      "sha256": "1207d9e21e41b5f403bf9de8d1751d09757cd146dfb79f49c3f4cdbbcfd074d9",
       "file": "Open-API.md"
     },
     {
       "title": "插件开发入门",
       "slug": "Plugin-Development",
-      "sha256": "329c0622b465c4f1de4835ba8de9643d78dc582d71b0b0dd39798ec4f0a70878",
+      "sha256": "df04ed3985aaba1056dea6e63ea445962ea4dcbe04b431545e432455197ec72b",
       "file": "Plugin-Development.md"
     },
     {
       "title": "插件安装与使用",
       "slug": "Plugins",
-      "sha256": "dfd3069cb2e9f30b523ee8f1faeeb15e9a2a8d21d4ae36a3d1287aab34fa51c2",
+      "sha256": "33e1527e763d8c508d923cdbf899ea072c4919f30913adba4223e1e1072ba749",
       "file": "Plugins.md"
     },
     {
       "title": "系统助手：从第一次提问到排查问题",
       "slug": "System-Assistant",
-      "sha256": "348ff6cca47b7522837719e72e83e26184ef0a4c73240f4521cceda468b568d0",
+      "sha256": "62aec79afa04c35938306dd16cc3fac87dad4a8a646b53d969b3926b28b2907d",
       "file": "System-Assistant.md"
     },
     {
       "title": "常见问题与故障排查",
       "slug": "Troubleshooting",
-      "sha256": "3fca5aaf86e73b6028a4798708e7dbd869ff231f5b3e5acbf46cd353d42dc302",
+      "sha256": "254d6990cd69fc660a00a634bf9553f79f3d29ddf5288460bb1832164604f734",
       "file": "Troubleshooting.md"
+    },
+    {
+      "title": "系统授权",
+      "slug": "系统授权",
+      "sha256": "dfaab1c6447d0763d359ce08ef44d17d6beca3fc8a69c4763b4383e7f54c3d7c",
+      "file": "系统授权.md"
     }
   ]
 }

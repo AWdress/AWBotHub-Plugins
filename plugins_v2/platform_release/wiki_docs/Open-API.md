@@ -2,9 +2,9 @@
 
 开放 API 用于让自己的脚本、自动化工具或其他服务读取状态、日志，管理插件或发送 Telegram 消息。不写脚本的管理员，可以完全不用开启它。
 
-本页按 **v2.0.2.7** 核对，先给能直接照着操作的示例。每个字段、参数和响应的完整说明，以**自己部署的系统**中的 API 文档为准。
+本页提供可照着操作的入门示例。每个字段、参数和响应的完整说明，以**自己部署的系统**中的 API 文档为准。
 
-相关页面：[首次使用](First-Run.md) · [插件管理](Plugins.md) · [账号与通知](Accounts-and-Notifications.md) · [安全与维护](Maintenance.md)
+相关页面：[首次使用](https://github.com/AWdress/AWBotHub/wiki/First-Run) · [插件管理](https://github.com/AWdress/AWBotHub/wiki/Plugins) · [账号与通知](https://github.com/AWdress/AWBotHub/wiki/Accounts-and-Notifications) · [安全与维护](https://github.com/AWdress/AWBotHub/wiki/Maintenance)
 
 ## 1. 在哪里看文档
 
@@ -73,13 +73,13 @@ https://你的域名/docs
 
 成功返回 `{"ok": true}`。未开启返回 `404`，密钥错误返回 `401`，超出体积返回 `413`；通知服务不可用或投递失败也会返回错误，不能只看 HTTP 请求已发出就认定通知送达。
 
-**插件兼容入口不同：** `/api/v1/plugin/{plugin_id}/webhook` 使用同一个 Webhook 密钥和查询参数，支持 GET/POST、同样限制 1 MB，但把请求交给该插件已注册的第一个 Webhook（没有注册项时尝试 `receive`）。插件必须已启用且存在处理器；正文格式与实际副作用由插件决定，不会自动套用上面的通知格式。开发者应按[插件开发规范](Plugin-Development.md)处理鉴权及参数校验，管理员只按可信作者提供的说明调用。
+**插件兼容入口不同：** `/api/v1/plugin/{plugin_id}/webhook` 使用同一个 Webhook 密钥和查询参数，支持 GET/POST、同样限制 1 MB，但把请求交给该插件已注册的第一个 Webhook（没有注册项时尝试 `receive`）。插件必须已启用且存在处理器；正文格式与实际副作用由插件决定，不会自动套用上面的通知格式。开发者应按[插件开发规范](https://github.com/AWdress/AWBotHub/wiki/Plugin-Development)处理鉴权及参数校验，管理员只按可信作者提供的说明调用。
 
 这两种兼容入口的密钥都在 URL 查询参数中。**不要把完整调用地址公开、发到群里或贴进 Issue。** 只在受信工具中保存，使用 HTTPS，尽可能限制来源网络，并避免让反向代理或调用工具记录完整查询参数；泄露后立即更换 Webhook 密钥。不要拿开放 API Key 或管理员令牌代替它。
 
 ## 4. 先做一次只读测试
 
-下面是 Linux/macOS 的 Bash 示例。`BASE_URL` 和 `AWBOTHUB_API_KEY` 都只是当前终端的演示变量，不是新增的平台环境参数；按自己的地址修改，密钥在执行时输入，不要写死在脚本中。
+下面是 Linux/macOS 的 Bash 示例。`BASE_URL` 是演示变量，按自己的地址修改；密钥在执行时输入，不要写死在脚本中。
 
 ```bash
 BASE_URL='http://127.0.0.1:18001'
@@ -96,7 +96,7 @@ curl --fail-with-body --show-error \
 
 ```json
 {
-  "version": "2.0.2.7",
+  "version": "2.0.3.3",
   "bot_connected": false,
   "user_accounts_count": 0,
   "total_plugins": 1,
@@ -150,7 +150,9 @@ curl --fail-with-body --show-error \
 
 **上传的是可执行代码，不是普通配置。请只上传自己检查过的插件。API Key 的持有人具备较高管理权限，不应提供给只需要看一条状态的陌生服务。**
 
-假设当前目录有一个符合当前插件规范的 `hello_demo.py`：
+上传、启用自制插件也需要先完成[系统授权](https://github.com/AWdress/AWBotHub/wiki/%E7%B3%BB%E7%BB%9F%E6%8E%88%E6%9D%83)；开放 API Key 只负责接口身份验证，不能替代系统授权。
+
+假设当前目录有一个符合 V2 规范的 `hello_demo.py`：
 
 ```bash
 curl --fail-with-body --show-error \
@@ -169,7 +171,7 @@ curl --fail-with-body --show-error \
 
 成功响应包含 `ok`、`plugin` 和 `enabled`。新安装的插件不会自动启用，也不会在上传阶段保证它的第三方依赖或所有业务逻辑都能运行。
 
-同名上传可能覆盖已有插件文件。更新已有插件前先备份、停用，再上传；不要认为上传成功就已经热更新了旧实例。目录插件或带前端资源的插件，使用[插件市场](Plugins.md#2-从插件市场安装推荐)更合适。
+同名上传可能覆盖已有插件文件。更新已有插件前先备份、停用，再上传；不要认为上传成功就已经热更新了旧实例。目录插件或带前端资源的插件，使用[插件市场](https://github.com/AWdress/AWBotHub/wiki/Plugins#2-从插件市场安装)更合适。
 
 ### 配置好后启用
 
@@ -193,7 +195,7 @@ curl --fail-with-body --show-error -X POST \
 
 `GET /api/v1/plugins/{plugin_id}/source` 可以读取入口源码，响应包含 `plugin_id`、`path`、`source`、`is_package`。
 
-`PUT /api/v1/plugins/{plugin_id}/source` **已因安全原因禁用，固定返回 403**。不要照搬旧教程调用它修改代码。需要更新时使用可信文件上传或商店安装流程。
+`PUT /api/v1/plugins/{plugin_id}/source` **不允许写入，固定返回 403**。更新插件代码请使用可信文件上传或商店安装流程。
 
 读取源码同样是高权限操作；返回内容可能包含业务逻辑或作者误写进代码的敏感值，不要直接公开保存。
 
@@ -218,8 +220,8 @@ curl --fail-with-body --show-error -X POST \
 要区分 **HTTP 开放 API** 与 **插件运行时接口**：
 
 - 本页的 `/api/v1/messages/send` 发送 Telegram 文字消息，当前没有对应的开放 REST 文件发送或企微文件发送端点，不要自行拼一个 `/files/send` 地址。
-- 已安装的插件可以通过 Telegram 客户端原生 `send_file` 发文件；企业微信插件可以通过系统的统一消息上下文回复 Excel、CSV 等文件，复用已有应用凭据。代码和接入方法见 [插件开发入门](Plugin-Development.md)，不是把文件传给文字消息接口。
-- 企业微信统一回调可接收文字、图片、文件和按钮事件，入口在通知渠道中配置，与开放 API Key 是两套鉴权。见 [账号与通知](Accounts-and-Notifications.md)。
+- 已安装的插件可以通过 Telegram 客户端原生 `send_file` 发文件；企业微信插件可以通过系统的统一消息上下文回复 Excel、CSV 等文件，复用已有应用凭据。代码和接入方法见 [插件开发入门](https://github.com/AWdress/AWBotHub/wiki/Plugin-Development)，不是把文件传给文字消息接口。
+- 企业微信统一回调可接收文字、图片、文件和按钮事件，入口在通知渠道中配置，与开放 API Key 是两套鉴权。见 [账号与通知](https://github.com/AWdress/AWBotHub/wiki/Accounts-and-Notifications)。
 - 系统助手的会话、配对和确认接口只接受管理员登录权限，不接受本页的 API Key。不能把 API Key 发给 Bot 后要求它获得助手管理权限。
 
 ### 只检查服务是否就绪
@@ -261,4 +263,4 @@ curl --fail-with-body --show-error -X POST \
 - 密钥泄露后立即重新生成并保存，再更新自己的工具。
 - Bash 调试结束后可执行 `unset AWBOTHUB_API_KEY`；不要把终端截图中的真实输出公开。
 
-下一步：[插件开发入门](Plugin-Development.md) · [常见问题](Troubleshooting.md)
+下一步：[插件开发入门](https://github.com/AWdress/AWBotHub/wiki/Plugin-Development) · [常见问题](https://github.com/AWdress/AWBotHub/wiki/Troubleshooting)

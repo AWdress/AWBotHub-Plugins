@@ -1,8 +1,8 @@
 # AI 服务：从接入到排错
 
-系统提供统一的 AI 接口。使用该接口的插件共享系统中配置的服务商和模型，不需要在每个插件中重复填写服务商密钥。某些旧插件可能仍有自己的 AI 配置，以插件说明为准。
+系统提供统一的 AI 接口。使用该接口的插件共享系统中配置的服务商和模型，不需要在每个插件中重复填写服务商密钥。未接入该接口的插件可能需要单独配置 AI 服务，以插件说明为准。
 
-本章说明网页中的实际配置顺序：**服务商 → 模型库 → 模型分工 → 测试 → 插件权限**。系统助手也使用这些模型，完整使用方法见 [系统助手](System-Assistant.md)。
+本章说明网页中的实际配置顺序：**服务商 → 模型库 → 模型分工 → 测试 → 插件权限**。系统助手也使用这些模型，完整使用方法见 [系统助手](https://github.com/AWdress/AWBotHub/wiki/System-Assistant)。
 
 ![AI 调用概览（演示数据）](https://raw.githubusercontent.com/AWdress/AWBotHub/main/docs/guide/images/ai-service.jpg)
 
@@ -108,14 +108,14 @@
 
 ### 给系统助手接入图片和语音
 
-AI 服务页点击「打开系统助手」，在助手「设置」中可沿用系统默认文字模型，或单独指定助手模型；它还必须支持工具调用。
+AI 服务页点击「打开系统助手」即可对话。要指定助手模型，到「系统设置 → 系统助手 → 常规与渠道」，可沿用系统默认文字模型，或单独选择；它还必须支持工具调用。
 
 - 图片使用「模型分工 → 视觉模型」的默认模型，支持截图和粘贴图片。
 - 语音使用「模型分工 → 语音转写」的默认模型，接口为 OpenAI 兼容的 `/audio/transcriptions`，不是 Anthropic Messages 文字接口。
 - Telegram 语音常见 Ogg，企业微信常见 AMR。系统接受附件，不代表供应商接受对应音频编码；不支持时改发文字或供应商支持的 WAV、MP3、M4A 等音频，系统不自行转码。
 - 不要为了测试把密钥、Cookie 或包含私密资料的截图发给模型。附件会发送给所配置的 AI 服务。
 
-助手的修改权限、TG / 企业微信配对、按钮确认、内置技能和源码排查步骤，见 [系统助手完整教程](System-Assistant.md)。
+助手的修改权限、TG / 企业微信配对、按钮确认、内置技能和源码排查步骤，见 [系统助手完整教程](https://github.com/AWdress/AWBotHub/wiki/System-Assistant)。
 
 ## 6. 为插件设置 AI 权限和单独模型
 
@@ -172,7 +172,7 @@ Token 不是人民币，也不是精确的汉字数。供应商不返回用量�
 
 提高超时只是多等一会儿，不会让模型本身生成得更快。真正耗时长时，先选更快模型、减少输入、避免让多个插件同时大量调用，并检查服务商与服务器网络。
 
-系统助手另有「设置 → 请求设置 → 单次调用超时（秒）」，默认 120 秒；不要把它与本页的普通插件调用保护混为一项。任务不设累计 Token 或执行轮数额度，但仍受实际超时、并发及服务商限额影响。
+系统助手另有「系统设置 → 系统助手 → 常规与渠道 → 请求设置 → 单次调用超时（秒）」，默认 120 秒；不要把它与本页的普通插件调用保护混为一项。任务不设累计 Token 或执行轮数额度，但仍受实际超时、并发及服务商限额影响。
 
 ## 9. 常见错误与处理顺序
 
@@ -198,4 +198,4 @@ Token 不是人民币，也不是精确的汉字数。供应商不返回用量�
 
 ---
 
-[返回首页](Home.md) · [系统助手](System-Assistant.md) · [插件使用](Plugins.md) · [网络与通知](Accounts-and-Notifications.md) · [故障排查](Troubleshooting.md) · [插件开发](Plugin-Development.md)
+[返回首页](https://github.com/AWdress/AWBotHub/wiki/Home) · [系统助手](https://github.com/AWdress/AWBotHub/wiki/System-Assistant) · [插件使用](https://github.com/AWdress/AWBotHub/wiki/Plugins) · [网络与通知](https://github.com/AWdress/AWBotHub/wiki/Accounts-and-Notifications) · [故障排查](https://github.com/AWdress/AWBotHub/wiki/Troubleshooting) · [插件开发](https://github.com/AWdress/AWBotHub/wiki/Plugin-Development)

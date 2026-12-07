@@ -1,14 +1,16 @@
 # 插件开发入门
 
-这一页面向会一点 Python、想写第一个 AWBotHub 插件的人，接口按 **v2.0.2.7** 核对。先完成一个不需要 Telegram、网络或额外依赖的小例子，再按需求接入其他能力。
+这一页面向会一点 Python、想写第一个插件的人。先完成一个不需要 Telegram、网络或额外依赖的小例子，再按需求接入其他能力；详细接口以对应开发文档和自己部署的系统为准。
 
-完整规范与详细接口放在官方文档中，开发插件不需要获取系统核心源码，本文不重复所有参数：
+完整规范与详细接口另有公开文档，本文不重复所有参数：
 
-- [插件开发指南与单文件示例](https://github.com/AWdress/AWBotHub/blob/main/docs/PLUGIN_GUIDE.md)
+- [插件开发指南](https://github.com/AWdress/AWBotHub/blob/main/docs/PLUGIN_GUIDE.md)
 - [插件硬性规范](https://github.com/AWdress/AWBotHub/blob/main/docs/SPEC.md)
 - [开放 API 说明](https://github.com/AWdress/AWBotHub/blob/main/docs/API.md)
 
-相关使用说明：[插件管理](Plugins.md) · [开放 API](Open-API.md) · [系统助手](System-Assistant.md) · [AI 服务](AI-Service.md) · [Cookie 与浏览器](Cookies-and-Browser.md)
+下方提供可直接保存使用的最小单文件示例。
+
+相关使用说明：[插件管理](https://github.com/AWdress/AWBotHub/wiki/Plugins) · [开放 API](https://github.com/AWdress/AWBotHub/wiki/Open-API) · [系统助手](https://github.com/AWdress/AWBotHub/wiki/System-Assistant) · [AI 服务](https://github.com/AWdress/AWBotHub/wiki/AI-Service) · [Cookie 与浏览器](https://github.com/AWdress/AWBotHub/wiki/Cookies-and-Browser)
 
 ## 1. 最小可用插件
 
@@ -57,6 +59,8 @@ async def teardown(ctx):
 
 ### 怎么测试
 
+上传和运行自制插件需要先完成[系统授权](https://github.com/AWdress/AWBotHub/wiki/%E7%B3%BB%E7%BB%9F%E6%8E%88%E6%9D%83)。下面的示例不会申请付费外部服务，但仍受系统的插件使用范围限制。
+
 1. 在「插件管理 → 我的插件」上传 `hello_demo.py`。
 2. 打开配置，填写消息内容并保存。
 3. 开启插件，等待启用成功。
@@ -85,9 +89,9 @@ async def teardown(ctx):
 - 后台协程用 `ctx.create_task()`，额外资源用 `ctx.add_cleanup()` 登记释放。
 - 不要吞掉 `asyncio.CancelledError`，也不要启动系统无法追踪的永久线程或协程。
 
-### 旧插件不能只改版本号
+### 插件接口与兼容性
 
-当前平台使用 Telethon。旧插件中的客户端、调度器或内部模块可能不适用，不能只改 `version` 就宣传兼容。新插件使用正式 `ctx` 接口，不导入其他插件的实例，也不读取系统真实配置文件来绕过权限。
+系统使用 Telethon 插件规范。V1 插件的客户端、调度器和内部模块不保证兼容，不能直接加载。开发时使用正式 `ctx` 接口，不导入其他插件的实例，也不读取系统真实配置文件来绕过权限。
 
 ## 3. 选对作用域
 
@@ -117,9 +121,9 @@ async def teardown(ctx):
 
 动作不是 Telegram 命令。企业微信也可调用已启用、关联到该渠道的插件动作；不要期待任意 Telegram 文本处理器自动变成企业微信指令。
 
-系统助手能查询并调用已有的 Schema 动作按钮，原来已通过 `ctx.action()` 注册的按钮不需要再写一份“助手专用接口”。助手看不到任意 Python 函数，也不会直接操作 Vue 中只有前端逻辑的按钮。
+系统助手能查询并调用 Schema 动作和 `ctx.action()` 注册的按钮，不需要单独编写助手接口。助手看不到任意 Python 函数，也不会直接操作 Vue 中只有前端逻辑的按钮。
 
-新动作可以通过 `description`、`parameters`、`read_only`、`agent_exposed` 描述用途、参数和权限，便于助手正确使用。真实会改变数据的操作不要标成只读，也不要为了省一次确认把危险动作暴露出去。非敏感配置修改、动作确认与源码排查的边界见 [系统助手](System-Assistant.md)。
+新动作可以通过 `description`、`parameters`、`read_only`、`agent_exposed` 描述用途、参数和权限，便于助手正确使用。真实会改变数据的操作不要标成只读，也不要为了省一次确认把危险动作暴露出去。非敏感配置修改、动作确认与源码排查的边界见 [系统助手](https://github.com/AWdress/AWBotHub/wiki/System-Assistant)。
 
 ### 自定义 Vue 页面
 
@@ -130,7 +134,10 @@ async def teardown(ctx):
 - `host.getConfig()`、`host.saveConfig()`：读写配置。
 - `host.revealSecret(field)`：管理员主动查看某个已声明的敏感字段；不要在页面初始化时批量读取真实值。
 - `host.callApi()`：调用当前插件的管理员内部接口。
-- `host.ui.CronInput`：使用系统统一 Cron 编辑器。
+- `host.ui`：使用系统统一的表单、Cron 编辑器、分页表格、空白/加载/错误状态和弹窗。
+- `host.confirm()`、`host.dialog`：打开当前插件界面所属的确认框或自定义对话框，不必另写一套弹窗行为。
+
+这些能力在 Vue 配置页与独立功能页都可使用，示例见[插件界面工具箱](https://github.com/AWdress/AWBotHub/blob/main/docs/PLUGIN_UI_SDK.md)。
 
 内部接口用 `ctx.on_api()` 注册，只对管理员配置操作开放；不要为配置页随意注册公开 Webhook。Vue 的前端依赖由作者构建，系统启用插件时不会帮你运行 `npm install` 或编译前端。
 
@@ -176,22 +183,24 @@ ctx.schedule_cron("daily", daily, hour=9, minute=0)
 | HTTP 请求 | `ctx.http` | 继承系统代理；外部请求设置超时并处理失败。 |
 | AI 文字、识图、生图 | `ctx.ai.chat/vision/generate_image` | 使用管理员分配的能力与模型，不在插件里重复保存 AI Key。 |
 | 网站 Cookie | `ctx.cookies` | 元数据声明 `cookie_domains`，按域名读取，不能读取任意站点。 |
-| 浏览器任务 | `ctx.browser` | 复用系统设置、下载缓存与执行队列，使用完正确关闭资源。 |
+| 浏览器任务 | `ctx.browser` | 复用系统内置的 CloakBrowser 和代理设置，支持多个会话同时运行；使用完正确关闭资源。 |
 | 本地 OCR | `ctx.ocr` | 按指南声明实际依赖，使用托管 OCR，避免长期占住模型内存。 |
 | 持久化数据 | `ctx.storage`、`ctx.data_dir` | 只写插件自己的命名空间和目录。 |
 | 短期交互状态 | `ctx.sessions` | 适合会话锁与临时状态，不要高频写数据库。 |
 
-具体签名及示例：[系统服务](https://github.com/AWdress/AWBotHub/blob/main/docs/PLUGIN_GUIDE.md#系统服务) · [通知](Accounts-and-Notifications.md) · [AI 配置](AI-Service.md) · [Cookie 与浏览器](Cookies-and-Browser.md)
+具体签名及示例：[系统服务](https://github.com/AWdress/AWBotHub/blob/main/docs/PLUGIN_GUIDE.md#系统服务) · [通知](https://github.com/AWdress/AWBotHub/wiki/Accounts-and-Notifications) · [AI 配置](https://github.com/AWdress/AWBotHub/wiki/AI-Service) · [Cookie 与浏览器](https://github.com/AWdress/AWBotHub/wiki/Cookies-and-Browser)
 
 企业微信文字、图片、文件和按钮事件通过 `ctx.on_wecom_message()` 接入统一回调；消息类型、成员隔离、媒体大小限制、回复方法见[企业微信统一消息回调](https://github.com/AWdress/AWBotHub/blob/main/docs/PLUGIN_GUIDE.md#企业微信统一消息回调)。不要为同一个应用另搭一套不必要的回调入口。
 
-### CloakBrowser 的 Key 与资源释放
+### CloakBrowser 依赖与资源释放
 
-使用 `ctx.browser` 时跟随系统的浏览器设置。直接使用 CloakBrowser 的插件应正常声明自己的 `cloakbrowser` 依赖，但不要重复保存或分发系统 Key。
+系统镜像已包含 CloakBrowser 组件和配套内核，插件优先使用 `ctx.browser`。直接调用 CloakBrowser `launch*` 接口的插件仍须在元数据中声明 `cloakbrowser` 依赖，版本范围应包含镜像内置的 `0.7.3`；需要 GeoIP 功能时声明 `cloakbrowser[geoip]`。系统会复用兼容的内置组件与依赖，不另装一套浏览器。
 
-系统 Key 是唯一来源：插件传入的 `license_key`、`env` 中的 Key、容器环境变量和缓存授权文件都不能覆盖它。免费 Key 模式关闭或 Key 被删除后使用无 Key 免费内核；无 Key 模式不支持 `CLOAKBROWSER_BINARY_PATH` 自定义内核。
+Linux AMD64 与 ARM64 镜像均包含 Stable `158.0.8127.36.1`、Preview `158.0.8127.36.2` 两个通道；Windows x64 原生运行包仅提供 Stable `158.0.8127.36.1`。直接调用 SDK 时可通过 `release_channel` 选择通道；指定 `browser_version` 时也必须是当前平台已包含的版本。请求不存在的通道或版本会报错，不会临时下载替代内核。具体版本见 [Cookie 与浏览器](https://github.com/AWdress/AWBotHub/wiki/Cookies-and-Browser)。
 
-有 Key 时系统按单会话排队。插件必须在 `finally` 中关闭浏览器，异步启动对应 `await browser.close()`；持久化上下文则关闭其 `context`。只关闭 Page 不会释放会话。不要在插件里轮换其他免费 Key，也不要用强杀代替正常关闭。
+不需要填写 CloakBrowser Key，也不要传入 `license_key`、设置自定义浏览器路径或在插件中运行安装、更新命令。组件与内核随系统镜像更新。GeoIP 数据库及插件自己的其他资源，仍可能需要按实际功能准备。
+
+浏览器支持多个会话同时运行，插件任务自身的并发、超时和队列限制仍然有效。插件必须在 `finally` 中关闭浏览器：异步接口使用 `await browser.close()`，同步接口使用 `browser.close()`；持久化上下文则关闭其 `context`。只关闭 Page 不会释放浏览器资源，会继续占用系统内存。不要用强杀代替正常关闭。
 
 ### 存储和 SQL 计算
 
@@ -203,7 +212,7 @@ ctx.schedule_cron("daily", daily, hour=9, minute=0)
 
 ### 企业微信：复用系统回调
 
-管理员先完成 [账号与通知](Accounts-and-Notifications.md) 中的自建应用回调配置，允许具体成员，并把此通知渠道关联给插件。插件启用后才会收到消息；仅注册函数或只设置 `scope: "wecom"` 都不能替代这些授权。
+管理员先完成 [账号与通知](https://github.com/AWdress/AWBotHub/wiki/Accounts-and-Notifications) 中的自建应用回调配置，允许具体成员，并把此通知渠道关联给插件。插件启用后才会收到消息；仅注册函数或只设置 `scope: "wecom"` 都不能替代这些授权。
 
 系统先验签、解密并检查成员与插件绑定，然后把统一消息对象交给 `ctx.on_wecom_message()`。常用接口：
 
@@ -281,7 +290,7 @@ async def reply_export(event, excel_bytes: bytes):
 
 `event.reply()` 会发回原会话，群里的请求也会回到群里。私人账单应限制为已授权用户的私聊，先核对发送者，再查询或导出。大小、发言权限和限流遵循 Telegram 的规则，不使用企业微信的 20 MiB 限制。
 
-系统助手的 Telegram／企业微信配对、图片识别和按钮确认见 [系统助手](System-Assistant.md)，不用在插件中重复实现助手回调。
+系统助手的 Telegram／企业微信配对、图片识别和按钮确认见 [系统助手](https://github.com/AWdress/AWBotHub/wiki/System-Assistant)，不用在插件中重复实现助手回调。
 
 ## 8. 第三方依赖怎么声明
 
@@ -299,7 +308,7 @@ async def reply_export(event, excel_bytes: bytes):
 
 ## 9. 发布到插件市场
 
-官方插件仓库为 [`AWdress/AWBotHub-Plugins`](https://github.com/AWdress/AWBotHub-Plugins)，插件清单放在仓库根目录的 `manifest_v2.json`。自建仓库使用当前平台支持的公开 GitHub 仓库格式；旧平台不识别新名称时先升级平台。
+插件可发布在公开 GitHub 仓库，清单放在仓库根目录的 `manifest_v2.json`。名称含 `AWBotHub-Plugins` 的仓库可被自动发现，也可在插件市场中手动添加 `owner/repo`。
 
 上面入门插件对应的最小清单：
 
@@ -336,4 +345,4 @@ async def reply_export(event, excel_bytes: bytes):
 
 遇到系统接口行为与文档不一致时，报告系统版本、最小复现代码和脱敏日志。不要让管理员为了让插件工作而把所有权限、全部密钥或整个配置目录发给你。
 
-返回：[Wiki 首页](Home.md) · [插件管理](Plugins.md) · [常见问题](Troubleshooting.md)
+返回：[使用手册首页](https://github.com/AWdress/AWBotHub/wiki/Home) · [插件管理](https://github.com/AWdress/AWBotHub/wiki/Plugins) · [常见问题](https://github.com/AWdress/AWBotHub/wiki/Troubleshooting)
