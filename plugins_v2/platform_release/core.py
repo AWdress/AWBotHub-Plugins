@@ -30,6 +30,7 @@ MESSAGE_LIMIT = 3900
 MESSAGE_BUDGET = 12
 POSTER_SOURCE_LIMIT = 3200
 POSTER_LINE_LIMIT = 80
+PHOTO_CAPTION_LIMIT = 1024
 
 
 class PublishError(ValueError):
@@ -238,21 +239,79 @@ def _photo_digest(release):
     return hashlib.sha256(source.encode("utf-8")).hexdigest()
 
 
+def _photo_body_lines(body):
+    """Keep source paragraphs and lists; format only a safe Markdown subset."""
+    lines, in_code = [], False
+    for line in body.split("\n"):
+        if line.lstrip().startswith("```"):
+            in_code = not in_code
+            continue
+        kind = "code" if in_code else "text"
+        if not in_code:
+            line = line.strip()
+            heading = re.match(r"^#{1,6}\s+(.+?)\s*#*\s*$", line)
+            if heading:
+                line, kind = heading[1], "heading"
+            elif re.fullmatch(r"[-*_]{3,}\s*", line):
+                line = ""
+            else:
+                line = re.sub(r"^[-*+]\s+", "• ", line)
+            # The caption already owns this heading. Avoid repeating it when
+            # a release starts with the same plain/Markdown section label.
+            if not lines and line.strip("*_ ").rstrip("：:").strip() == "更新内容":
+                continue
+        if line or (lines and lines[-1][0]):
+            lines.append((line, kind))
+    while lines and not lines[-1][0]:
+        lines.pop()
+    return lines
+
+
+def _photo_line_html(text, kind):
+    if kind == "code":
+        return "<code>" + html.escape(text) + "</code>"
+    if kind == "heading":
+        return "<b>" + html.escape(text) + "</b>"
+    return _inline(text)
+
+
+def _photo_body_caption(body, limit):
+    lines = _photo_body_lines(body)
+    formatted = [_photo_line_html(text, kind) for text, kind in lines]
+    complete = "\n".join(formatted)
+    if _visible_units(complete) <= limit:
+        return complete
+    notice = "\n\n<i>（节选，完整内容见原文）</i>"
+    budget = max(0, limit - _visible_units(notice))
+    selected, size = [], 0
+    for (text, kind), formatted_line in zip(lines, formatted):
+        separator = 1 if selected else 0
+        width = _visible_units(formatted_line)
+        if size + separator + width <= budget:
+            selected.append(formatted_line)
+            size += separator + width
+            continue
+        remaining = budget - size - separator - 1  # Reserve the ellipsis.
+        if remaining > 20 or (remaining > 0 and not selected):
+            # Clip source, never generated HTML: inline tags stay balanced and
+            # even astral emoji obey Telegram's visible UTF-16 caption limit.
+            prefix = next(_pieces(text, remaining), "")
+            if prefix:
+                selected.append(_photo_line_html(prefix.rstrip(), kind) + "…")
+        break
+    return "\n".join(selected).rstrip() + notice
+
+
 def render_photo_content(release, *, source_limit=POSTER_SOURCE_LIMIT, line_limit=POSTER_LINE_LIMIT):
     """Bound image copy explicitly; the original release always remains linked."""
     date = datetime.fromisoformat(release["published_at"]).astimezone(TZ).strftime("%Y-%m-%d %H:%M")
     kind = "预发行版" if release.get("prerelease") else "正式发布"
     body = release["body"].strip() or "此版本未填写更新说明，请查看原始发布页面。"
-    excerpt = re.sub(r"\s+", " ", body).strip()
-    excerpt_shortened = _units(excerpt) > 220
-    if excerpt_shortened:
-        excerpt = next(_pieces(excerpt, 220))
-    footer = '<a href="' + html.escape(release["url"], quote=True) + '">GitHub 完整发布说明</a>'
-    caption = ("<b>AWBotHub " + html.escape(release["tag"]) + " · " + kind + "</b>\n"
-               + date + "（北京时间）\n\n"
-               + ("更新摘录：\n" if excerpt_shortened else "更新内容：\n")
-               + html.escape(excerpt) + ("\n（节选，完整内容见原文）" if excerpt_shortened else "")
-               + "\n\n" + footer)
+    footer = '<a href="' + html.escape(release["url"], quote=True) + '">查看 GitHub 发布详情</a>'
+    header = ("<b>AWBotHub " + html.escape(release["tag"]) + " · " + kind + "</b>\n"
+              + date + "（北京时间）\n\n<b>更新内容</b>\n")
+    available = PHOTO_CAPTION_LIMIT - _visible_units(header + "\n\n" + footer)
+    caption = header + _photo_body_caption(body, available) + "\n\n" + footer
     selected = []
     size = 0
     shortened = False

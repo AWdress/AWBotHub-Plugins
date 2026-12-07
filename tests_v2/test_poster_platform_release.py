@@ -3,8 +3,11 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import html
+from html.parser import HTMLParser
 from io import BytesIO
 import json
+import re
 from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
@@ -133,6 +136,41 @@ class ReleasePosterTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.calls(restored, "pinChatMessage"))
         restored._photo_bytes.assert_not_awaited()
 
+    async def test_old_flattened_caption_edits_pinned_original_once_and_survives_reload(self):
+        self.release = release("改进 Telegram 插件命令调度。\n\n- 新增可选事件优先级。\n- 保留原有资源限制。")
+        await self.pub.check()
+        original = self.pub.state["targets"][KEY]
+        old_caption = (
+            "<b>AWBotHub v2.0.9 · 正式发布</b>\n2026-12-06 09:00（北京时间）\n\n"
+            "更新内容：\n" + html.escape(re.sub(r"\s+", " ", self.release["body"]).strip())
+            + '\n\n<a href="' + self.release["url"] + '">GitHub 完整发布说明</a>'
+        )
+        original["parts"] = [old_caption]
+        original["sent_parts"] = [old_caption]
+        self.assertTrue(original["pinned"])
+        original_digest = original["media"]["sent_digest"]
+        await self.pub._save()
+
+        restored = await self.publisher(self.ctx)
+        self.assertTrue((await restored.check())["ok"])
+        edits = self.calls(restored, "editMessageMedia")
+        self.assertEqual(len(edits), 1)
+        self.assertEqual(edits[0].args[2]["message_id"], 101)
+        updated = restored.state["targets"][KEY]
+        self.assertEqual(updated["message_ids"], [101])
+        self.assertEqual(updated["parts"], updated["sent_parts"])
+        self.assertNotEqual(updated["parts"], [old_caption])
+        self.assertEqual(updated["media"]["sent_digest"], original_digest)
+        self.assertTrue(updated["pinned"])
+        for method in ("sendPhoto", "sendMessage", "editMessageText", "pinChatMessage"):
+            self.assertFalse(self.calls(restored, method), method)
+
+        again = await self.publisher(self.ctx)
+        self.assertTrue((await again.check())["ok"])
+        for method in ("sendPhoto", "sendMessage", "editMessageMedia", "editMessageText", "pinChatMessage"):
+            self.assertFalse(self.calls(again, method), method)
+        again._photo_bytes.assert_not_awaited()
+
     async def test_style_switch_edits_original_media_once_and_survives_reload(self):
         await self.pub.check()
         digest = self.pub.state['targets'][KEY]['media']['digest']
@@ -237,11 +275,11 @@ class ReleasePosterTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.calls(restored, 'editMessageMedia'))
 
     async def test_change_beyond_excerpt_edits_same_id_without_repin_or_new_send(self):
-        self.release = release("开始 " + "A" * 500 + " 尾部旧说明")
+        self.release = release("开始 " + "A" * 2000 + " 尾部旧说明")
         await self.pub.check()
         first_caption = self.pub.state["targets"][KEY]["parts"][0]
         first_digest = self.pub.state["targets"][KEY]["media"]["digest"]
-        self.release = release("开始 " + "A" * 500 + " 尾部新说明")
+        self.release = release("开始 " + "A" * 2000 + " 尾部新说明")
         self.pub._bot.reset_mock()
         self.pub._photo_bytes.reset_mock()
         self.assertTrue((await self.pub.check())["ok"])
@@ -402,6 +440,76 @@ class ReleasePosterTests(unittest.IsolatedAsyncioTestCase):
         }))
         self.assertFalse((await self.pub.check())["ok"])
         self.pub._bot.assert_not_awaited()
+
+    def assert_balanced_markup(self, value):
+        class BalanceReader(HTMLParser):
+            def __init__(self):
+                super().__init__(convert_charrefs=True)
+                self.stack = []
+
+            def handle_starttag(self, tag, attrs):
+                self.stack.append(tag)
+
+            def handle_endtag(self, tag):
+                if not self.stack or self.stack.pop() != tag:
+                    raise AssertionError("unbalanced HTML tag: " + tag)
+
+        reader = BalanceReader()
+        reader.feed(value)
+        reader.close()
+        self.assertEqual(reader.stack, [])
+
+    def test_caption_keeps_intro_blank_lines_and_readable_list_items(self):
+        data = release("改进 Telegram 插件命令调度与延迟排查。\n\n"
+                       "- 新增可选事件优先级。\n"
+                       "* 完善分发、授权和首次反馈的耗时统计。\n"
+                       "+ 保留原有授权、资源治理和限流规则。")
+        caption = core.render_photo_content(data)[0]
+        self.assertIn("<b>更新内容</b>\n改进 Telegram 插件命令调度与延迟排查。\n\n", caption)
+        self.assertIn("\n• 新增可选事件优先级。\n", caption)
+        self.assertIn("\n• 完善分发、授权和首次反馈的耗时统计。\n", caption)
+        self.assertIn("\n• 保留原有授权、资源治理和限流规则。", caption)
+        self.assertIn('">查看 GitHub 发布详情</a>', caption)
+        self.assertNotIn("更新摘录", caption)
+        self.assertNotIn("（节选，完整内容见原文）", caption)
+        self.assert_balanced_markup(caption)
+
+    def test_caption_formats_headings_bold_code_and_safe_link_without_raw_html(self):
+        data = release("### 安全更新\n"
+                       "- 保留 **授权检查** 与 `command:ai`。\n"
+                       "- 阅读[使用手册](https://www.awhub.cn/#/wiki/start)。\n"
+                       "- 不执行 <script>alert(1)</script> & <b>源文本</b>。\n"
+                       "- 拒绝[危险链接](javascript:alert)。")
+        caption = core.render_photo_content(data)[0]
+        self.assertIn("<b>安全更新</b>", caption)
+        self.assertIn("• 保留 <b>授权检查</b> 与 <code>command:ai</code>。", caption)
+        self.assertIn('<a href="https://www.awhub.cn/#/wiki/start">使用手册</a>', caption)
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt; &amp; &lt;b&gt;源文本&lt;/b&gt;", caption)
+        self.assertNotIn('<a href="javascript:', caption)
+        self.assertNotIn("<script>", caption)
+        self.assertNotIn("<b>源文本</b>", caption)
+        self.assert_balanced_markup(caption)
+
+    def test_caption_deduplicates_initial_update_heading_only(self):
+        for heading in ("# 更新内容", "## 更新内容", "更新内容：", "更新内容:", "更新内容"):
+            with self.subTest(heading=heading):
+                caption = core.render_photo_content(release("\n" + heading + "\n\n简介。\n\n- 修复一项。"))[0]
+                self.assertEqual(caption.count("更新内容"), 1)
+                self.assertIn("简介。\n\n• 修复一项。", caption)
+                self.assert_balanced_markup(caption)
+
+    def test_caption_visible_budget_handles_long_tag_emoji_and_balanced_truncation(self):
+        tag = "🚀" * 100 + "版本" * 50
+        data = release("简介包含表情 🎉。\n\n- **" + "改进🚀" * 2000 + "**\n"
+                       "- 阅读[详情](https://www.awhub.cn/#/wiki/start)。", tag=tag)
+        caption = core.render_photo_content(data)[0]
+        self.assertLessEqual(core._visible_units(caption), 1024)
+        self.assertIn(html.escape(tag), caption)
+        self.assertIn(data["url"], caption)
+        self.assertIn("<i>（节选，完整内容见原文）</i>", caption)
+        self.assertIn('">查看 GitHub 发布详情</a>', caption)
+        self.assertNotIn("\ufffd", caption)
+        self.assert_balanced_markup(caption)
 
     def test_long_release_uses_explicit_excerpt_and_keeps_original_link(self):
         data = release(("这是完整说明。" * 100) + "\n" + "更多说明\n" * 1000)

@@ -3,7 +3,7 @@
 __plugin__ = {
     "id": "platform_release",
     "name": "开发者助手",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "author": "AWdress",
     "scope": "bot",
     "instance_mode": "shared",
@@ -141,3 +141,5 @@ async def setup(ctx):
     await setup_core(ctx)
 
 __plugin__["changelog"] = "v0.1.0 单条海报图文\n- 新发布公告使用单张海报、原文链接并置顶；同版本更新编辑原图，历史文本公告不重发。\n- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n\n" + __plugin__.get("changelog", "")
+
+__plugin__["changelog"] = "v0.1.1 优化发布说明排版\n- 海报下方更新说明保留简介、空行和分条列表，支持粗体、代码及安全链接\n- 按单条图注实际容量保留内容，超长时明确节选并保留 GitHub 发布详情\n- 海报样式不变，同版本仅编辑原消息，不重复发布或置顶\n\n" + __plugin__["changelog"]

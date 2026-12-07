@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 VERSIONS = {
     'red_packet_send': '2.0.9', 'human_lottery': '2.0.9', 'hhan_lottery': '2.1.1',
     'u2_dmhy': '2.0.5', 'pterclub_bonus': '2.0.7', 'bomb_game': '2.0.4',
-    'quiz_game': '2.0.8', 'keyword_auto_reply': '2.0.6', 'platform_release': '0.1.0',
+    'quiz_game': '2.0.8', 'keyword_auto_reply': '2.0.6', 'platform_release': '0.1.1',
     'transfer': '2.1.4', 'digital_pet': '2.1.5', 'zhuque_lottery': '2.1.2',
 }
 
@@ -36,7 +36,8 @@ class MetadataTests(unittest.TestCase):
                 self.assertIn('Pillow>=10.0', entry['requirements'])
                 self.assertEqual(manifest[plugin_id]['version'], version)
                 self.assertEqual(sorted(manifest[plugin_id]['requirements']), sorted(entry['requirements']))
-                heading = ' 恢复原排行榜样式' if plugin_id == 'transfer' else ' 单条海报图文'
+                heading = (' 恢复原排行榜样式' if plugin_id == 'transfer' else
+                           ' 优化发布说明排版' if plugin_id == 'platform_release' else ' 单条海报图文')
                 self.assertTrue(manifest[plugin_id]['changelog'].startswith('v' + version + heading))
                 for source in [base / 'core.py']:
                     if source.exists() and (core := metadata(source)):
