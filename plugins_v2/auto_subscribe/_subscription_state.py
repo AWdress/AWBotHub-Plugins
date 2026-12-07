@@ -55,6 +55,36 @@ def owned(record):
     return isinstance(record, dict) and (record.get("created_by_plugin") is True or record.get("status") == "subscribed")
 
 
+def owned_identities(handled):
+    """Validated whole-work identities; season history cannot authorize duplicates."""
+    found = set()
+    for key, record in (handled or {}).items():
+        if not owned(record):
+            continue
+        try:
+            found.add(history_identity(key, record))
+        except (NextFindResponseError, TypeError, ValueError):
+            # A malformed legacy record is not evidence of a successful add.
+            continue
+    return found
+
+
+def restore_enabled(cfg):
+    # Missing/old configurations deliberately default to no resubscription.
+    return flag(cfg.get("restore_cancelled_subscriptions")) is True
+
+
+def restore_blocked(cfg, wanted, handled=None):
+    """Automatic paths respect confirmed creation history unless opted in."""
+    if restore_enabled(cfg):
+        return False
+    wanted = identity(wanted[1], wanted[0])
+    managed = cfg.get("_owned_subscriptions")
+    if managed is None:
+        managed = owned_identities(handled)
+    return wanted in managed
+
+
 def flag(value):
     """Unknown is not false: missing status must never authorize a mutation."""
     if type(value) is bool:
@@ -87,6 +117,11 @@ def subscription_active(row):
 
 def subscription_completed(row):
     return any(str(row.get(key) or "").strip().lower() == "completed" for key in ("status", "sub_status"))
+
+
+def subscription_cancelled(row):
+    return any(str(row.get(key) or "").strip().lower() in ("cancelled", "expired")
+               for key in ("status", "sub_status"))
 
 
 def explicit_missing(row):

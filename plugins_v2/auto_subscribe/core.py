@@ -28,7 +28,7 @@ from ._charts import DEFAULTS as CHART_DEFAULTS, CATALOG as CHART_CATALOG, SOURC
 __plugin__ = {
     "name": "NextFind 助手",
     "id": "auto_subscribe",
-    "version": '2.4.5',
+    "version": '2.4.6',
     "author": "AWdress",
     "description": "NextFind 资源、订阅与本地媒体库助手，支持榜单订阅、缺集补订、资源查询和管理。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/auto_subscribe/logo.png",
@@ -124,6 +124,8 @@ __plugin__["changelog"] = (
 
 __plugin__["changelog"] = 'v2.4.5 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
 
+__plugin__["changelog"] = "v2.4.6 已退订自动恢复改为可选\n- 新增已退订自动恢复开关，默认关闭，避免 NextFind 无资源取消后反复订阅\n- 榜单与缺集订阅共用已创建记录去重，保留新作品订阅和手动管理\n- 开启后按原规则核对未收齐旧订阅，主动取消仍不自动订回\n\n" + __plugin__["changelog"]
+
 # 配置默认值（vue 模式无 config_schema，默认值集中在此，供定时任务/后端读取；
 # 前端 Config.vue 也用同一套默认初始化表单）。
 DEFAULTS = {
@@ -131,6 +133,7 @@ DEFAULTS = {
     "api_url": "", "api_key": "",
     "mp_api_enabled": False, "mp_api_key": "", "mp_whole_series": False,
     "schedule": "0 8 * * *", "notify": True, "ai_assist_recognition": False,
+    "restore_cancelled_subscriptions": False,
     "auto_fill_missing": False, "auto_fill_missing_limit": 20,
     # 缺集自动订阅不设每轮上限；保留旧字段仅为兼容历史配置。
     "auto_subscribe_missing": False, "auto_subscribe_missing_limit": 0,
@@ -723,10 +726,12 @@ def _subscribe_missing_round(cfg: dict, items: list, log=None, cancel_event=None
     # blindly add files when it is unavailable or use it to replace the library.
     try:
         subscriptions = _response_items(client.list_subscriptions(), "订阅列表")
-        from ._subscription_state import subscription_active, subscription_completed
+        from ._subscription_state import (subscription_active, subscription_completed,
+                                          subscription_cancelled, restore_enabled)
         active_ids = {_media_key(item) for item in subscriptions
                       if _tmdb_id(item) and _media_type(item) in ("movie", "tv")
-                      and (subscription_active(item) or subscription_completed(item))}
+                      and (subscription_active(item) or subscription_completed(item)
+                           or (not restore_enabled(cfg) and subscription_cancelled(item)))}
         if any(not _tmdb_id(item) or _media_type(item) not in ("movie", "tv") for item in subscriptions):
             from ._nextfind import NextFindError
             raise NextFindError("订阅列表缺少媒体类型或 TMDB ID，无法安全去重")
@@ -752,15 +757,16 @@ def _subscribe_missing_round(cfg: dict, items: list, log=None, cancel_event=None
         except Exception:
             stats["failed"] += 1
             continue
-        from ._subscription_state import suppressed
-        if suppressed(cfg, (media_type, tmdb_id)) or (media_type, tmdb_id) in active_ids:
+        from ._subscription_state import suppressed, restore_blocked
+        if (suppressed(cfg, (media_type, tmdb_id)) or (media_type, tmdb_id) in active_ids
+                or restore_blocked(cfg, (media_type, tmdb_id))):
             stats["skipped"] += 1
             continue
         pending.append((item, tmdb_id, title, media_type))
 
     if log:
         log.info(
-            "[自动订阅] 缺集订阅：检索到 %d 条，已订阅跳过 %d 条，待处理 %d 条，本轮不设新增上限",
+            "[自动订阅] 缺集订阅：检索到 %d 条，现有或历史订阅跳过 %d 条，待处理 %d 条，本轮不设新增上限",
             len(items), stats["skipped"], len(pending),
         )
 
@@ -983,6 +989,10 @@ async def _run_round(ctx, label: str, cancel_event, *, deadline=None, progress=N
 
         from . import _pipeline
         handled = dict(_state_get("handled", {}) or {})
+        from ._subscription_state import owned_identities
+        # Read persistent state only on the event loop; sync workers receive
+        # this validated snapshot rather than accessing the platform KV store.
+        cfg["_owned_subscriptions"] = owned_identities(handled)
         nf_cache = dict(_state_get("netflix_cache", {}) or {})
         # A seed checkpoint exists before scanning so cancellation during the
         # first phase can preserve already-confirmed local subscription writes.
@@ -1036,7 +1046,8 @@ async def _run_round(ctx, label: str, cancel_event, *, deadline=None, progress=N
                     {**handled, **dict(value.handled)}, missing_subs)
                 progress["result"] = value
 
-            progress["phase"] = "退订恢复与榜单订阅"
+            progress["phase"] = ("退订恢复与榜单订阅" if cfg.get("restore_cancelled_subscriptions")
+                                 else "榜单订阅")
             try:
                 # Still run the empty pipeline when sources are disabled: this
                 # keeps its result contract and existing isolated SDK fixtures.

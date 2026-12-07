@@ -31,7 +31,8 @@ from ._nextfind import (NextFindAuthError, NextFindClient, NextFindCancelledErro
 from ._bangumi import subject_titles
 from ._http_errors import request_error
 from ._subscription_state import (flag, history_identity, identity, owned, row_identity,
-                                  suppressed, explicit_missing, subscription_active, subscription_completed)
+                                  suppressed, explicit_missing, subscription_active, subscription_completed,
+                                  owned_identities, restore_enabled, restore_blocked, subscription_cancelled)
 
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 
@@ -489,7 +490,7 @@ def _pick_best(results: List[dict], item) -> Optional[dict]:
 
 def _process_item(client: NextFindClient, item, filters: Filters, handled: dict, cfg: dict, log=None):
     """处理单条，返回 (status, title, detail)。detail 为可读原因（供运行日志逐条展示）。
-    历史仅作记录；去重依据本轮状态与整部作品身份。"""
+    历史保留成功创建证据；默认不自动订回已处理的整部作品。"""
     title = item.title
     # A source-supplied year already takes precedence over the search year
     # below. Rejecting that same known year before searching avoids spending
@@ -518,6 +519,12 @@ def _process_item(client: NextFindClient, item, filters: Filters, handled: dict,
             fixed_identity = None
         if fixed_identity is not None and fixed_identity in cfg.get("_round_attempted", ()):
             return STATUS_DUPLICATE, title, "本轮相同作品已合并，不重复搜索或订阅"
+        if fixed_identity is not None:
+            if suppressed(cfg, fixed_identity):
+                return STATUS_FILTERED, title, "已主动取消，不自动订回"
+            if restore_blocked(cfg, fixed_identity, handled):
+                cfg.setdefault("_round_attempted", set()).add(fixed_identity)
+                return STATUS_ALREADY, title, "本插件已成功订阅过，退订恢复已关闭"
 
     # 解析：NextFind /search。
     best, matched_query, detected_season = _search_best(client, item, cfg)
@@ -565,6 +572,9 @@ def _process_item(client: NextFindClient, item, filters: Filters, handled: dict,
     seen = cfg.setdefault("_round_attempted", set())
     if wanted in seen:
         return STATUS_DUPLICATE, title, "本轮相同作品已合并，不重复订阅"
+    if restore_blocked(cfg, wanted, handled) or (not restore_enabled(cfg) and subscription_cancelled(best)):
+        seen.add(wanted)
+        return STATUS_ALREADY, title, "曾订阅或已退订，退订恢复已关闭"
 
     # 库/订阅判定（来自 /search，无需额外请求）。
     if _true_flag(best.get("is_in_library")):
@@ -605,6 +615,9 @@ def _record(handled: dict, key: str, title: str, status: str, item, tmdb_id, *, 
 
 def _restore_history(client, result, cfg, log=None):
     """Reconcile owned history even after titles have dropped off rankings."""
+    if not restore_enabled(cfg):
+        _check_cancelled(cfg)
+        return
     managed = {}
     for key, record in list(result.handled.items()):
         if not owned(record):
@@ -723,7 +736,8 @@ def run(cfg: dict, handled: dict, nf_cache: dict, log=None) -> RunResult:
     """执行一轮：遍历启用来源，逐条落地。返回汇总（handled/nf_cache 已更新，供写回 kv）。"""
     result = RunResult(handled=dict(handled or {}), nf_cache=dict(nf_cache or {}))
     cfg = {**cfg, "_round_attempted": set(cfg.get("_round_attempted") or ()),
-           "_round_search_cache": {}, "_round_rank_items": set()}
+           "_round_search_cache": {}, "_round_rank_items": set(),
+           "_owned_subscriptions": owned_identities(result.handled)}
     client = NextFindClient(cfg.get("api_url", ""), cfg.get("api_key", ""),
                             cancel_event=cfg.get("_cancel_event"), deadline=cfg.get("_run_deadline"))
     global_filters = _read_filters(cfg)

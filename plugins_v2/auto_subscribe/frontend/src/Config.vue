@@ -75,6 +75,7 @@ const DEFAULTS = {
   mp_api_enabled: false, mp_api_key: '', mp_whole_series: false,
   auto_fill_missing: false, auto_fill_missing_limit: 20,
   auto_subscribe_missing: false, auto_subscribe_missing_limit: 0,
+  restore_cancelled_subscriptions: false,
   emby_server: '', emby_api_key: '', tmdb_key: '', missing_air_delay_days: 1,
   min_year: 0, min_vote: 0, min_popularity: 0, media_type: 'all',
   charts_enabled: false, charts_boards: ['guduo:剧集', 'tmdb:tv'], charts_limit: 20, charts_cache_hours: 6,
@@ -448,10 +449,12 @@ watch(() => props.host.route?.path, () => { if (props.workspace) switchTab(route
                 <label class="as-ios-row as-ios-switch"><span class="as-ios-toggle"><input v-model="cfg.notify" type="checkbox" role="switch" /><span class="as-ios-toggle-track" aria-hidden="true"></span></span><span>推送运行结果</span></label>
                 <label class="as-ios-row as-ios-switch"><span class="as-ios-toggle"><input v-model="cfg.ai_assist_recognition" type="checkbox" role="switch" /><span class="as-ios-toggle-track" aria-hidden="true"></span></span><span>平台 AI 辅助识别</span></label>
                 <label class="as-ios-row as-ios-switch"><span class="as-ios-toggle"><input v-model="cfg.auto_fill_missing" type="checkbox" role="switch" /><span class="as-ios-toggle-track" aria-hidden="true"></span></span><span>自动补缺集</span></label>
+                <label class="as-ios-row as-ios-switch"><span class="as-ios-toggle"><input v-model="cfg.restore_cancelled_subscriptions" type="checkbox" role="switch" aria-describedby="restore-cancelled-help" /><span class="as-ios-toggle-track" aria-hidden="true"></span></span><span>已退订自动恢复</span></label>
                 <div v-if="cfg.auto_fill_missing" class="as-ios-host-field"><HostField :host="host" name="auto_fill_missing_limit" :spec="{ type: 'number', label: '每轮补缺上限', min: 1, max: 100 }" :value="cfg.auto_fill_missing_limit" @update="cfg.auto_fill_missing_limit = $event"><label class="as-ios-row"><span>每轮补缺上限</span><input v-model.number="cfg.auto_fill_missing_limit" class="as-ios-inp" type="number" min="1" max="100" /></label></HostField></div>
               </div>
               <div v-if="cfg.ai_assist_recognition" class="as-ios-hint">仅在常规搜索无结果时调用平台 AI 清洗片名、判断电影/剧集及季号；识别结果仍须经 NextFind 核验，平台 AI 不可用时自动降级。</div>
               <div v-if="cfg.auto_fill_missing" class="as-ios-hint as-ios-flow-hint">检查已有剧集订阅的入库进度，将明确缺集的项目加入补缺队列，每轮按补缺上限处理。不新增订阅，也无需启用榜单源。</div>
+              <div id="restore-cancelled-help" class="as-ios-hint as-ios-flow-hint">默认关闭：NextFind 因无资源取消订阅后，不再自动订回。开启后才恢复本插件创建且确认未收齐的旧订阅；主动取消仍不恢复。</div>
               <div class="as-ios-hint as-ios-flow-hint">本地缺集自动订阅请在左侧「本地缺集」设置。先保存配置，再测试连接或立即运行。</div>
               <div class="as-ios-row">
                 <button type="button" class="as-ios-btn as-ios-primary" :disabled="running" @click="runNow">{{ running ? '运行中…' : '立即运行一次' }}</button>
@@ -475,7 +478,7 @@ watch(() => props.host.route?.path, () => { if (props.workspace) switchTab(route
             <section class="as-ios-card">
               <label class="as-ios-row as-ios-switch"><span class="as-ios-toggle"><input v-model="cfg.auto_subscribe_missing" type="checkbox" role="switch" /><span class="as-ios-toggle-track" aria-hidden="true"></span></span><span>本地缺集自动订阅</span></label>
               <div class="as-ios-hint as-ios-flow-hint">从 Emby 读取本地剧集，按季号和集号对比 TMDB 已播集。一次订阅全部未订阅的缺集剧集；不再使用 NextFind 本地缺集接口，也不调用 AI。</div>
-              <div class="as-ios-hint as-ios-flow-hint">已有订阅不会重复新增。需要让 NextFind 搜索补缺时，请在「全局设置」开启「自动补缺集」。</div>
+              <div class="as-ios-hint as-ios-flow-hint">已有订阅不会重复新增，已退订作品默认不订回。恢复旧订阅可在「全局设置」开启「已退订自动恢复」；搜索现有订阅的缺集请开启「自动补缺集」。</div>
             </section>
             <section class="as-ios-card">
               <div class="as-ios-card-h">Emby 与 TMDB 连接</div>
