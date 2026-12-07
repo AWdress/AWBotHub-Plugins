@@ -20,6 +20,9 @@ from urllib.parse import quote, unquote, urlsplit
 WIKI = "https://github.com/AWdress/AWBotHub/wiki"
 PAGE_ROOT = WIKI + "/"
 DOCS_DIR = Path(__file__).with_name("wiki_docs")
+# Official Wiki slugs are URLs, not necessarily market-safe package filenames.
+# Keep this alias fixed rather than accepting arbitrary manifest file paths.
+_PAGE_FILES = {"系统授权": "System-License.md"}
 MAX_PAGES = 64
 MAX_PAGE_BYTES = 96 * 1024
 MAX_TOTAL_BYTES = 1024 * 1024
@@ -464,12 +467,15 @@ class WikiLibrary:
             if not isinstance(entry, dict):
                 raise ValueError("内置手册篇目无效")
             slug = entry.get("slug")
-            if not isinstance(slug, str) or _slug(slug) != slug or slug in documents or entry.get("file") != slug + ".md":
+            if not isinstance(slug, str) or _slug(slug) != slug or slug in documents:
+                raise ValueError("内置手册文件名无效")
+            filename = _PAGE_FILES.get(slug, slug + ".md")
+            if entry.get("file") != filename:
                 raise ValueError("内置手册文件名无效")
             checksum = entry.get("sha256")
             if not isinstance(checksum, str) or not re.fullmatch(r"[0-9a-f]{64}", checksum):
                 raise ValueError("内置手册校验值无效")
-            data = read_file(slug + ".md", MAX_PAGE_BYTES)
+            data = read_file(filename, MAX_PAGE_BYTES)
             total += len(data)
             if total > MAX_TOTAL_BYTES:
                 raise ValueError("内置手册总量超过安全限制")

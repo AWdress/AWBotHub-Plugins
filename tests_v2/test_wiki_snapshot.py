@@ -20,6 +20,7 @@ SOURCE = "https://github.com/AWdress/AWBotHub/wiki"
 COMMIT = "31460d1cd94b10e90c99ad4217bf8aa8bbfb120d"
 VERSION = "v2.0.4.5"
 DATE = "2026-12-08"
+PAGE_FILES = {"系统授权": "System-License.md"}
 # Independent pins from the upstream Wiki commit, normalized exactly as shipped.
 HASHES = {
     "Accounts-and-Notifications": "2d44317e0c9f5856e8428129267ea1af2c39ea47105fe44cb49001ece685b8d9",
@@ -108,9 +109,33 @@ class WikiSnapshotTests(unittest.IsolatedAsyncioTestCase):
         for row in manifest["pages"]:
             with self.subTest(page=row["slug"]):
                 text = self.library.state["documents"][row["slug"]]["text"]
-                self.assertEqual(row["file"], row["slug"] + ".md")
+                self.assertEqual(row["file"], PAGE_FILES.get(row["slug"], row["slug"] + ".md"))
                 self.assertEqual(row["sha256"], HASHES[row["slug"]])
                 self.assertEqual(hashlib.sha256(text.encode("utf-8")).hexdigest(), HASHES[row["slug"]])
+
+    async def test_package_paths_follow_market_ascii_policy(self):
+        package = Path(wiki.__file__).parent
+        for path in package.rglob("*"):
+            with self.subTest(path=path.relative_to(package).as_posix()):
+                self.assertFalse(path.is_symlink())
+                for part in path.relative_to(package).parts:
+                    self.assertFalse(part.startswith("."))
+                    self.assertRegex(part, r"^[A-Za-z0-9_.-]+$")
+        self.assertTrue((wiki.DOCS_DIR / "System-License.md").is_file())
+        self.assertFalse((wiki.DOCS_DIR / "系统授权.md").exists())
+
+    async def test_local_filename_alias_cannot_be_changed_by_source_manifest(self):
+        root = self.fixture()
+        path = root / "wiki_docs" / "source.json"
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        license_page = next(row for row in data["pages"] if row["slug"] == "系统授权")
+        for filename in ("系统授权.md", "../System-License.md", "/System-License.md",
+                         "nested/System-License.md", "Other.md", "System-License.md:stream"):
+            with self.subTest(filename=filename):
+                license_page["file"] = filename
+                path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "文件名无效"):
+                    wiki.WikiLibrary._read_builtin()
 
     async def test_every_faq_has_real_section_evidence_and_a_short_current_source(self):
         ids = {entry["id"] for entry in self.library.faqs}
@@ -255,7 +280,7 @@ class WikiSnapshotTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_missing_page_fails_closed_and_never_reads_remote_docs(self):
         root = self.fixture()
-        (root / "wiki_docs" / "系统授权.md").unlink()
+        (root / "wiki_docs" / "System-License.md").unlink()
         fresh = wiki.WikiLibrary(SimpleNamespace(), reader=self.reader)
         result = await fresh.refresh(force=True)
         self.assertFalse(result["ok"])
