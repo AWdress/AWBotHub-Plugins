@@ -32,6 +32,121 @@ _TOPICS = ("awbothub", "awbotnest", "cookie", "cookiecloud", "telegram", "bot", 
            "插件", "企微", "企业微信", "机器人", "账号", "定时", "备份", "日志", "管理员", "浏览器", "代理", "通知", "验证码", "模型", "密钥",
            "授权", "激活码", "分身", "功能页", "仪表盘", "主题", "侧栏", "界面偏好")
 
+# Standalone help topics are intentional requests too. Keep these aliases
+# separate from the signed Wiki snapshot: no article or answer is invented.
+# Only a complete short request can match; a topic mentioned in a sentence
+# ("今天研究了一下代理") must not turn ordinary group chat into commands.
+_SHORT_FAQ_ALIASES = {
+    "overview": ("awbothub", "平台介绍", "平台入门", "新手教程", "入门教程"),
+    "concepts": ("人形", "用户机器人", "账号类型", "账号与机器人", "用户号和机器人"),
+    "install": ("安装", "部署", "安装教程", "部署教程", "安装步骤", "部署步骤", "首次部署", "首次安装"),
+    "arm": ("架构支持", "支持架构", "nas", "群晖", "威联通", "处理器架构"),
+    "network-mode": ("容器网络", "docker网络", "host网络", "bridge网络"),
+    "admin": ("初始账号", "初始密码", "初始用户名", "默认用户名", "网页账号"),
+    "password": ("忘记管理员密码", "找回密码", "找回管理员密码", "重置网页密码"),
+    "tg-creds": ("telegramapi", "tgapi", "apiid", "apihash", "申请apiid", "申请apihash"),
+    "tg-login": ("telegram登录", "登录用户号", "添加telegram账号", "添加tg账号", "人形账号登录"),
+    "tg-qr": ("tg二维码", "telegram二维码", "登录二维码", "扫码登陆", "二维码登陆"),
+    "tg-reconnect": ("掉线重连", "自动重连", "自动上线", "telegram断线", "tg断线", "人形掉线"),
+    "otp": ("登录验证码", "tg验证码", "两步验证", "二步验证", "2fa密码", "二次密码"),
+    "proxy": ("代理", "代理设置", "代理配置", "http代理", "socks代理", "全局代理"),
+    "bot": ("bot", "机器人通知", "bot设置", "bot配置", "机器人配置", "机器人设置"),
+    "routes": ("通知", "推送", "消息通知", "通知渠道", "通知设置", "推送设置", "通知分流"),
+    "wecom": ("企微", "企业微信配置", "企业微信通知", "微信通知", "企业微信接入"),
+    "wecom-callback": ("企微文件", "企微指令", "企业微信文件", "微信回调", "回调地址"),
+    "bark": ("bark通知", "ios推送", "苹果推送"),
+    "webhook": ("webhook入站", "webhook出站", "webhook配置"),
+    "plugin-install": ("插件", "插件设置", "插件使用", "插件启用", "插件停用", "启动插件", "停用插件"),
+    "plugin-update": ("更新插件版本", "插件版本更新", "插件刷新", "重新加载插件"),
+    "plugin-upload": ("添加仓库", "插件源", "插件仓库地址", "本地插件", "导入插件", "安装zip"),
+    "cron": ("定时", "定时任务", "任务时间", "定时设置", "定时规则", "cron表达式", "定时表达式"),
+    "dependencies": ("依赖", "安装依赖", "依赖失败", "依赖问题", "依赖包", "缺少依赖"),
+    "cookie-sync": ("cookies", "cookie配置", "cookie设置", "同步浏览器", "浏览器cookie", "浏览器同步"),
+    "remote-cookie": ("远程cookiecloud配置", "远程cookie配置", "cookiecloud接入"),
+    "browser": ("浏览器", "浏览器配置", "浏览器设置", "浏览器内核", "仿真浏览器"),
+    "cloak-key": ("cloakbrowserkey", "cloakbrowser密钥", "浏览器密钥"),
+    "browser-update": ("更新内核", "升级内核", "更新cloakbrowser", "浏览器升级", "内核升级"),
+    "browser-channels": ("浏览器版本", "内核版本", "stable", "preview", "预览内核", "稳定内核"),
+    "ai-setup": ("ai", "人工智能", "模型服务", "服务商配置", "接入模型", "大模型配置"),
+    "ai-model": ("模型", "模型设置", "模型配置", "默认ai", "备用ai", "模型选择", "选择模型"),
+    "ai-permission": ("ai授权", "ai能力", "ai调用权限", "模型权限", "插件ai权限"),
+    "ai-protocol": ("接口协议", "接口格式", "chatcompletions", "responses", "messages协议"),
+    "ai-stats": ("ai统计", "模型统计", "token用量", "token费用", "模型费用", "调用统计"),
+    "config-backup": ("导入配置包", "导出配置包", "配置导入", "配置导出"),
+    "full-backup": ("备份", "迁移", "还原", "恢复数据", "服务器迁移", "数据备份", "系统备份"),
+    "update": ("更新", "升级", "平台升级", "系统更新", "系统升级", "版本更新"),
+    "log-cleanup": ("清空日志", "删除日志", "日志保留", "日志太多"),
+    "memory": ("内存问题", "内存不足", "爆内存", "容器重启", "异常重启"),
+    "memory-reclaim": ("释放内存", "回收内存", "内存释放"),
+    "api": ("api", "开放接口", "接口鉴权", "api认证", "api文档"),
+    "api-switch": ("api开关", "禁用api", "重置apikey", "更换apikey"),
+    "api-logs": ("读取api日志", "查询api日志", "获取插件日志"),
+    "dev-start": ("开发插件教程", "插件开发教程", "插件开发入门", "插件模板", "插件示例"),
+    "dev-config": ("schema", "vue配置页", "schema配置页", "插件表单", "配置页开发"),
+    "dev-schedule": ("插件定时开发", "注册cron", "插件调度", "定时任务注册"),
+    "dev-wecom-files": ("企微回传文件", "企微发送文件开发", "reply_file", "on_wecom_message"),
+    "dev-storage-sql": ("插件存储", "插件数据存储", "插件数据目录", "ctx.storage", "插件持久化"),
+    "dev-actions": ("插件动作", "助手插件按钮", "action接口", "agent_exposed"),
+    "dev-ui-toolbox": ("ui工具箱", "插件工具箱", "ui组件", "ui组件库", "界面组件库", "前端sdk", "ui-sdk"),
+    "assistant-start": ("助手入门", "系统助手配置", "系统助手启用", "系统助手设置"),
+    "assistant-attachments": ("系统助手附件", "助手任务停止", "助手停止", "停止助手任务"),
+    "assistant-images": ("系统助手图片", "助手图片限制", "助手文件限制", "助手图片大小"),
+    "assistant-voice": ("系统助手语音", "助手语音转写", "助手语音识别"),
+    "assistant-tg-pair": ("系统助手配对", "telegram助手配对", "tg配对", "bot配对", "助手白名单"),
+    "assistant-tg-mode": ("退出系统助手", "退出助手模式", "助手模式退出", "新建助手会话"),
+    "assistant-wecom-pair": ("企业微信系统助手", "系统助手企微配对", "企微助手接入"),
+    "assistant-wecom-confirm": ("微信助手按钮", "微工作台按钮", "企微助手交互"),
+    "assistant-confirm": ("系统助手权限", "系统助手确认", "助手操作权限", "助手确认按钮"),
+    "assistant-memory": ("系统助手记忆", "助手长期记忆", "助手记忆设置"),
+    "assistant-skills": ("系统助手技能", "系统助手添加技能", "技能管理"),
+    "assistant-reservations": ("系统助手预约", "系统助手定时", "助手定时预约"),
+    "assistant-notifications": ("系统助手通知", "助手结果通知", "助手预约结果"),
+    "assistant-source": ("系统助手改源码", "系统助手补丁", "助手修改插件"),
+    "assistant-docker-source": ("系统助手修改核心", "系统助手docker补丁"),
+    "assistant-issue": ("系统助手issue", "助手github反馈", "助手issue权限"),
+    "assistant-web": ("系统助手联网", "助手联网搜索", "助手网页读取"),
+    "assistant-mcp": ("mcp", "mcp接入", "系统助手mcp", "助手外部工具"),
+    "assistant-sandbox": ("沙箱", "系统助手沙箱", "沙箱设置"),
+    "assistant-queue": ("系统助手排队", "助手执行限制", "助手token上限"),
+    "assistant-appearance": ("系统助手外观", "系统助手人物", "悬浮助手", "悬浮人物"),
+    "assistant-history": ("系统助手历史", "助手会话记录", "助手聊天记录"),
+    "assistant-subagents": ("子助手", "子代理", "系统助手子代理", "助手多任务"),
+    "quick-open": ("快捷搜索", "快速搜索", "搜索入口", "快捷入口", "全局搜索"),
+    "dashboard-layout": ("仪表盘", "仪表板", "首页卡片", "首页排版", "仪表盘布局", "卡片排序"),
+    "appearance-local": ("外观设置", "外观同步", "主题同步", "背景同步", "偏好同步"),
+    "installation-stats": ("安装量", "安装数量", "匿名上报", "匿名统计设置"),
+    "service-health": ("健康接口", "健康检测", "存活检测", "就绪检测", "服务健康"),
+    "plugin-organization": ("插件分类", "插件收藏", "插件常用", "插件列表", "插件紧凑模式"),
+    "plugin-clones": ("插件多开", "插件克隆", "分身", "插件分身管理"),
+    "plugin-pages": ("独立页面", "功能页面", "侧栏入口", "插件侧栏", "插件功能入口"),
+    "plugin-dashboard": ("仪表盘插件", "插件首页卡片", "插件仪表盘入口"),
+    "theme-glass": ("主题", "背景", "透明", "玻璃效果", "透明模式", "背景图片", "自定义主题"),
+    "license-setup": ("授权", "授权码", "激活码", "激活", "授权入口", "授权设置"),
+    "license-scope": ("授权范围", "免费范围", "未授权范围", "免费功能", "市场只有几个插件"),
+    "license-network": ("授权有效期", "授权联网", "授权离线", "授权失效", "授权续验"),
+    "license-transfer": ("解绑授权", "授权解除绑定", "授权换绑", "授权换服务器"),
+    "license-sync": ("授权同步", "授权插件同步", "插件同步失败"),
+    "ui-refresh": ("界面更新", "刷新页面", "页面刷新", "刷新提示", "网页更新提示"),
+}
+
+
+def _short_request_core(text, *, strip_suffix=False):
+    """Strip only bounded request wrappers, never arbitrary sentence content."""
+    if not isinstance(text, str) or not text.strip() or len(text) > 180 or "\n" in text:
+        return None
+    value = unicodedata.normalize("NFKC", text).lower().strip()
+    if value.startswith(("/", "@", ".")) or re.search(r"https?://|[<>]", value):
+        return None
+    value = re.sub(r"\s+", "", value).strip("?？!！。.,，:： ")
+    value = re.sub(r"^(?:(?:请|麻烦)?(?:问(?:一下|下)|请教(?:一下|下)?|求教|求助|求(?:个|一下|一份)?|"
+                   r"给(?:我)?(?:发)?(?:个|一份|一下|下)?|发(?:我)?(?:个|一份|一下|下)?|想(?:了解|知道|看)|"
+                   r"有没有|哪里有|哪儿有)|请问|请|麻烦)", "", value, count=1)
+    if strip_suffix:
+        value = re.sub(r"(?:在哪里|在哪(?:里|儿)?|入口|链接|地址|教程|使用方法|操作步骤|怎么(?:用|弄|配|设置|配置)|"
+                       r"如何(?:用|配置|设置)|是什么|有吗|呢|吗|啊|呀)$", "", value, count=1)
+    value = re.sub(r"^awbothub(?:的)?(?=.)", "", value, count=1)
+    return re.sub(r"[\W_]+", "", value) or None
+
 # Topic + intent pairs recognize ordinary group questions, not a growing list
 # of exact sentences. Specific symptoms outrank generic product-name aliases.
 # Answers still come only from the verified, bundled FAQ entries.
@@ -100,6 +215,32 @@ _NATURAL_FAQS = tuple((key, re.compile(topic, re.I), re.compile(intent, re.I), s
     ("ai-protocol", r"(?<![a-z0-9_])ai(?![a-z0-9_])|模型|服务商", r"协议|responses|兼容接口|anthropic|gemini", 230),
     ("ai-stats", r"(?<![a-z0-9_])ai(?![a-z0-9_])|模型|token", r"统计|用量|费用|调用记录", 230),
     ("wecom", r"企业微信|企微", r"配置|设置|接入|连不上|不通|通知", 180),
+    ("tg-qr", r"telegram|(?<![a-z0-9_])tg(?![a-z0-9_])|人形|登录|登陆",
+     r"扫码|二维码", 232),
+    ("tg-reconnect", r"telegram|(?<![a-z0-9_])tg(?![a-z0-9_])|人形|用户账号|账号",
+     r"掉线|断线|离线|断开|重新连接|自动上线|重连", 232),
+    ("otp", r"验证码|两步验证|二步验证|(?<![a-z0-9_])2fa(?![a-z0-9_])",
+     r"收不到|没收到|过期|超时|失效|重发|不来|没来|密码|忘记", 233),
+    ("config-backup", r"配置包|配置备份|导入配置|导出配置",
+     r"恢复|还原|导入|导出|下载|备份|迁移|包含|全部", 232),
+    ("dependencies", r"依赖|(?<![a-z0-9_])pip(?![a-z0-9_])|plugin_deps|modulenotfounderror|featurenotfound",
+     r"装|慢|失败|错误|缺少|找不到|lxml|no module|tree builder", 232),
+    ("ai-permission", r"插件.{0,12}(?:ai|模型)|(?:ai|模型).{0,12}(?:能力|权限)",
+     r"未获准|勾选|权限|不能|无法|拒绝|没开|未开", 234),
+    ("ai-error", r"(?<![a-z0-9_])ai(?![a-z0-9_])|模型|服务商|生图",
+     r"401|403|404|429|限流|认证失败|鉴权失败|余额|模型不存在|model.{0,8}not.found|jsondecodeerror", 233),
+    ("ai-latency", r"(?<![a-z0-9_])ai(?![a-z0-9_])|模型",
+     r"超时|太慢|很慢|卡住|一直等待|timeout", 229),
+    ("service-health", r"healthz|readyz|存活|就绪|健康检查|健康检测",
+     r"503|检查|检测|接口|访问|请求|返回|什么意思", 234),
+    ("ui-refresh", r"界面有更新|刷新使用|页面断网|网页更新提示|结果待确认|网页草稿",
+     r"刷新|更新|断网|提交|保留|确认|草稿", 235),
+    ("dev-storage-sql", r"ctx\.storage|插件.{0,8}(?:数据库|存储|sqlite|sql|持久化)",
+     r"执行|使用|存|放|路径|目录|数据|sql", 234),
+    ("dev-config", r"插件.{0,8}(?:配置页|表单)|(?<![a-z0-9_])(?:schema|vue)(?![a-z0-9_])",
+     r"开发|怎么写|如何写|选|接入|表单|schema|vue|保存", 220),
+    ("dev-schedule", r"插件|schedule_cron|schedule_interval",
+     r"注册.{0,6}(?:任务|定时)|cron.{0,8}(?:没任务|没有任务|没运行)|time\.sleep", 235),
 ))
 
 # The platform assistant is a distinct feature, not the Telegram/NextFind or
@@ -145,7 +286,8 @@ _SPOKEN_QUESTION = re.compile(
     r"(?:有|哪位).{0,8}(?:大佬|大神|人).{0,6}(?:知道|会|懂)|"
     r"(?:想|不会|不太会|不懂).{0,18}(?:设置|配置|配|安装|部署|备份|迁移|运行)|"
     r"(?:不会|不太会).{0,8}(?:弄|用).{0,6}(?:代理|插件|配置)|干啥|下一步|"
-    r"同步不上|同步不了|进不去|保存不了|存不住|发不出|发不了|不发消息|连不上|掉线|离线|没签到|不签到|没登录|未登录|读不到|没生效|"
+    r"同步不上|同步不了|进不去|访问不了|访问失败|保存不了|存不住|发不出|发不了|不发消息|连不上|掉线|断线|离线|没签到|不签到|没登录|未登录|读不到|没生效|"
+    r"无法|异常|卡住|卡死|断开|闪退|超时|白屏|空白页|缺少依赖|no module|tree builder|验证码.{0,8}(?:没来|不来)|密码.{0,8}忘记|"
     r"保存.{0,12}(?:没了|丢|原样|恢复)|找不到|忘.{0,8}密码|排队|网页.{0,8}50[0234]|"
     r"模型列表.{0,12}(?:没有|不全)|(?:命令|人形).{0,8}(?:响应慢|延迟|卡顿)|"
     r"(?:吗|么|不)[啊呀呢]?\s*[?？!！。]*$", re.I)
@@ -178,11 +320,12 @@ def _documentation_topic(text):
     value = re.sub(r"\s+", "", value)
     match = re.fullmatch(
         r"(?:(?:请|麻烦)?(?:给(?:我)?(?:发)?(?:一份|一个|个|一下|下)?|发(?:一份|一个|个|一下|下)?|"
-        r"求(?:一份|一个|个)?|找(?:一下|下)?|看(?:一下|下)?|有没有|哪里有|哪儿有)|请|麻烦)?"
+        r"求(?:一份|一个|个|一下|下)?|找(?:一下|下)?|看(?:一下|下)?|有没有|哪里有|哪儿有|有)|请问|问下|请|麻烦)?"
         r"(?:awbothub(?:的)?)?"
         r"(?P<topic>插件开发文档|开发者文档|开发文档|插件开发指南|开发指南|插件开发规范|开发规范|"
-        r"使用文档|平台文档|官方文档|使用手册|wiki文档|文档|手册|wiki)"
-        r"(?:在哪(?:里|儿)?|在哪里|地址|链接|入口|有吗|呢|怎么(?:找|看)|发我(?:看看|一下|下)?)?",
+        r"开发手册|插件开发手册|使用文档|平台文档|官方文档|帮助文档|使用手册|用户手册|操作手册|"
+        r"使用指南|入门指南|说明书|wiki文档|文档|手册|wiki|官网|官方网站|官网首页|帮助)"
+        r"(?:在哪(?:里|儿)?|在哪里|地址|链接|入口|有吗|吗|呢|怎么(?:找|看)|发(?:我)?(?:看看|一下|下)?)?",
         value,
     )
     if not match:
@@ -608,6 +751,7 @@ class WikiLibrary:
             return None
         text = _normal(question)
         compact = self._compact(text)
+        request_cores = {_short_request_core(question), _short_request_core(question, strip_suffix=True)} - {None}
         # Fillers may separate topic and action in ordinary Chinese questions.
         spoken = re.sub(r"为什么|怎么|怎样|如何|为啥|请问|一直|突然|已经|还是|我的|这个|那个|咋|啊|呢|呀", "", compact)
         found = []
@@ -635,13 +779,24 @@ class WikiLibrary:
             found.append((score, False, entries[key]))
         for entry in self.faqs:
             if other_assistant and entry["page"] == "System-Assistant":
-                continue
+                # Existing explicit pairing aliases ("TG助手配对") describe
+                # the system assistant, not the Telegram-assistant plugin.
+                # Do not let that exception capture general plugin questions.
+                if entry["id"] != "assistant-tg-pair" or not any(
+                        self._compact(alias) in request_cores
+                        for alias in entry["aliases"] + list(_SHORT_FAQ_ALIASES.get(entry["id"], ()))):
+                    continue
             # A plugin's lifecycle is not an instruction to redeploy the platform.
             if "插件" in compact and entry["id"] in {"install", "update"}:
                 continue
-            for alias in entry["aliases"] + [entry["question"]]:
+            for alias in entry["aliases"] + list(_SHORT_FAQ_ALIASES.get(entry["id"], ())) + [entry["question"]]:
                 needle = self._compact(alias)
-                exact = compact == needle
+                # Polite wrappers do not make a supported help keyword stop
+                # being explicit. Extra aliases never match by substring.
+                short_alias = alias in _SHORT_FAQ_ALIASES.get(entry["id"], ())
+                exact = needle in request_cores if short_alias else compact == needle or needle in request_cores
+                if short_alias and not exact:
+                    continue
                 if re.fullmatch(r"[a-z0-9_]+", alias, re.I):
                     present = bool(re.search(r"(?<![a-z0-9_])" + re.escape(_normal(alias)) + r"(?![a-z0-9_])", text))
                 else:

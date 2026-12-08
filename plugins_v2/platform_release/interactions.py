@@ -3,11 +3,14 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import hashlib
 import html
 import re
 import time
+from collections import deque
 from datetime import datetime, timezone
 
+from .ai import AIAnswerer
 from .core import BotError, PublishError, _pieces, _selected_bot, parse_targets
 from .wiki import WIKI, WikiLibrary
 
@@ -55,11 +58,20 @@ class DeveloperAssistant:
         self.clients = {}
         self.bot_usernames = {}
         self.version_cache = None
+        self.ai = AIAnswerer(ctx, self.wiki)
+        self.ai_queue = asyncio.Queue(maxsize=20)
+        self.ai_task = None
+        self.ai_pending = set()
+        self.ai_seen = {}
+        self.ai_budget = deque()
+        self.ai_calls = deque()
+        self.ai_backoff_until = 0.0
+        self.ai_last_warning = float("-inf")
 
     @property
     def enabled(self):
         return any(self.ctx.config.get(key, False) for key in
-                   ("keyword_enabled", "wiki_enabled", "bug_feedback_enabled"))
+                   ("keyword_enabled", "wiki_enabled", "bug_feedback_enabled", "ai_enabled"))
 
     async def load(self):
         if self.state is not None:
@@ -115,10 +127,160 @@ class DeveloperAssistant:
     async def close(self):
         self.closed = True
         self.wakeup.set()
-        if self.task is not None and self.task is not asyncio.current_task():
-            self.task.cancel()
-            await asyncio.gather(self.task, return_exceptions=True)
+        tasks = [task for task in (self.task, self.ai_task)
+                 if task is not None and task is not asyncio.current_task()]
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
         self.task = None
+        self.ai_task = None
+        while not self.ai_queue.empty():
+            self.ai_queue.get_nowait()
+            self.ai_queue.task_done()
+        self.ai_pending.clear()
+        self.ai_seen.clear()
+
+    def _ai_warning(self, message, exc=None):
+        # No provider URLs, credentials, user content or raw transport errors.
+        now = time.monotonic()
+        if now - self.ai_last_warning >= 60:
+            self.ai_last_warning = now
+            self.ctx.log.warning(message, *([type(exc).__name__] if exc is not None else []))
+
+    def start_ai(self):
+        if self.closed or not self.ctx.config.get("ai_enabled", False):
+            return False
+        if self.ai_task is None or self.ai_task.done():
+            work = self.ai_worker()
+            try:
+                self.ai_task = self.ctx.create_task(work, name="开发者助手·AI文档答疑")
+            except Exception as exc:
+                work.close()
+                self._ai_warning("AI 答疑暂时无法启动（%s），请检查插件任务名额或授权", exc)
+                return False
+        return True
+
+    @staticmethod
+    def _ai_candidate(text):
+        # Do not require punctuation or a known Wiki topic: that is precisely
+        # what semantic recognition is for. Exclude only obvious non-questions
+        # and other plugins'/Bots' commands before paying for a model request.
+        if not 2 <= len(text) <= 2000 or text.startswith(("/", ".", "。")):
+            return False
+        if re.match(r"^@[A-Za-z0-9_]+(?:\s|$)", text):
+            return False  # Our own mention has already been removed.
+        if re.search(r"(?i)(?<![A-Za-z0-9_@])@[A-Za-z0-9_]*bot\b", text):
+            return False
+        if not re.search(r"[A-Za-z\u3400-\u9fff]", text):
+            return False
+        if re.fullmatch(r"https?://\S+", text, re.I):
+            return False
+        return not re.fullmatch(
+            r"(?i)(?:好的?|收到|谢谢|感谢|多谢|哈哈+|早上?好|晚上好|晚安|早安|大家好|ok|hi|hello)[!！。 .～~]*", text)
+
+    def _reply_ready(self, key, sender_id):
+        cooldown = _int(self.ctx.config.get("reply_cooldown", 15), 15, 0, 300)
+        return (key not in self.state["recent"] and key not in self.state["feedback"]
+                and time.time() - self.cooldown.get((sender_id, "reply"), 0) >= cooldown
+                and len(self.state["replies"]) < MAX_QUEUE)
+
+    def _ai_configuration(self):
+        # Pending text must not move to a newly selected provider, nor may an
+        # old provider's answer be published after its configuration changed.
+        # Queue only a fingerprint; never copy credentials into logs or state.
+        values = tuple(self.ctx.config.get(name) for name in (
+            "ai_base_url", "ai_api_key", "ai_model", "ai_timeout_seconds", "ai_max_tokens",
+            "reply_chats", "targets"))
+        return hashlib.sha256(repr(values).encode("utf-8")).digest()
+
+    def _ai_current(self, configuration, identity):
+        return (not self.closed and bool(self.ctx.config.get("ai_enabled", False))
+                and self._ai_configuration() == configuration
+                and _selected_bot(self.ctx) == identity[:2])
+
+    def _enqueue_ai(self, event, identity, text, key, sender_id):
+        now = time.monotonic()
+        self.ai_seen = {item: stamp for item, stamp in self.ai_seen.items() if now - stamp < 900}
+        if (self.closed or not self.ctx.config.get("ai_enabled", False)
+                or key in self.ai_seen or key in self.ai_pending or now < self.ai_backoff_until
+                or not self._reply_ready(key, sender_id) or self.ai_queue.full()):
+            return False
+        if not str(self.ctx.config.get("ai_base_url", "") or "").strip() or not str(
+                self.ctx.config.get("ai_model", "") or "").strip():
+            self._ai_warning("AI 答疑未配置接口地址或模型，继续保留本地问答；请在插件设置中填写并保存")
+            return False
+        while self.ai_budget and now - self.ai_budget[0] >= 60:
+            self.ai_budget.popleft()
+        limit = _int(self.ctx.config.get("ai_requests_per_minute", 12), 12, 1, 120)
+        if len(self.ai_budget) >= limit or not self.start_ai():
+            return False
+        self.ai_budget.append(now)
+        self.ai_pending.add(key)
+        self.ai_seen[key] = now
+        if len(self.ai_seen) > MAX_RECORDS:
+            self.ai_seen.pop(next(iter(self.ai_seen)))
+        # Only the current, scrubbed message goes to the model. No chat history,
+        # sender profile, account identifiers or attachments are fetched.
+        self.ai_queue.put_nowait((event, identity, redact(text), key, sender_id, now, self._ai_configuration()))
+        return True
+
+    async def ai_worker(self):
+        while not self.closed:
+            item = await self.ai_queue.get()
+            event, identity, text, key, sender_id, queued_at, configuration = item
+            try:
+                if (not self.ctx.config.get("ai_enabled", False)
+                        or time.monotonic() - queued_at > 90):
+                    continue
+
+                async def respond():
+                    if (self.closed or not self.ctx.config.get("ai_enabled", False)
+                            or self._ai_configuration() != configuration
+                            or time.monotonic() - queued_at > 90
+                            or time.monotonic() < self.ai_backoff_until
+                            or not self._reply_ready(key, sender_id) or not await self._allowed(event)):
+                        return
+                    # If routing changed while queued, never send through an old
+                    # Bot or reinterpret this event as belonging to a new Bot.
+                    if await self._identity(event) != identity:
+                        return
+                    if not self._ai_current(configuration, identity):
+                        return
+                    now = time.monotonic()
+                    while self.ai_calls and now - self.ai_calls[0] >= 60:
+                        self.ai_calls.popleft()
+                    limit = _int(self.ctx.config.get("ai_requests_per_minute", 12), 12, 1, 120)
+                    if len(self.ai_calls) >= limit:
+                        return
+                    self.ai_calls.append(now)
+                    answer = await self.ai.answer(text)
+                    if (not answer or self.closed or not self.ctx.config.get("ai_enabled", False)
+                            or self._ai_configuration() != configuration):
+                        return
+                    if not await self._allowed(event) or await self._identity(event) != identity:
+                        return
+                    if not self._ai_current(configuration, identity):
+                        return
+                    if not await self._claim(key, sender_id):
+                        return
+                    # Uses the same topic, dedup and persisted reply cleanup as
+                    # Wiki. User questions are never put in the deletion queue.
+                    await self._reply(event, identity, answer,
+                                      guard=lambda: self._ai_current(configuration, identity))
+
+                # Re-enter the platform's ordinary authorization and resource
+                # gate from the managed worker; do not call long business inline
+                # from the event listener or bypass a denied callback.
+                await self.ctx.execute("assistant:ai-reply", respond)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                self.ai_backoff_until = time.monotonic() + 60
+                self._ai_warning("AI 答疑暂未完成（%s），暂停新 AI 请求 60 秒；本地问答不受影响", exc)
+            finally:
+                self.ai_pending.discard(key)
+                self.ai_queue.task_done()
 
     async def refresh_wiki(self):
         result = await self.wiki.refresh(force=True)
@@ -166,7 +328,7 @@ class DeveloperAssistant:
             return text, False, True
         command = re.match(r"^/(?:wiki|问答|提问)(?:@[A-Za-z0-9_]+)?(?=\s|$)", text, re.I)
         if command:
-            if self.ctx.config.get("wiki_enabled", False):
+            if self.ctx.config.get("wiki_enabled", False) or self.ctx.config.get("ai_enabled", False):
                 return text[command.end():].strip(), True, False
             return text, False, False
         addressed = False
@@ -211,8 +373,10 @@ class DeveloperAssistant:
         # as a message_thread_id by Bot API in some Telegram deployments.
         return top if type(top) is int and top > 1 else None
 
-    async def _reply(self, event, identity, markup):
+    async def _reply(self, event, identity, markup, *, guard=None):
         async with self.reply_lock:
+            if guard is not None and not guard():
+                return None
             return await self._reply_locked(event, identity, markup)
 
     async def _reply_locked(self, event, identity, markup, *, cleanup_delay=None):
@@ -440,11 +604,18 @@ class DeveloperAssistant:
             custom = None if is_feedback else self._keyword(text)
             bug_help = feedback and bool(re.search(r"(?i)\bbug\b|反馈|报错|无法|没反应|出错|失败|故障", text))
             wiki = bool(self.ctx.config.get("wiki_enabled", False)) and not text.startswith("/")
+            known_wiki = wiki and self.wiki.should_answer(text)
             if wiki:
-                wiki = bool(addressed or getattr(event, "is_private", False) or self.wiki.should_answer(text))
-            if not (is_feedback or custom is not None or bug_help or wiki):
+                wiki = bool(addressed or getattr(event, "is_private", False) or known_wiki)
+            if addressed and not text and self.ctx.config.get("ai_enabled", False):
+                wiki = True  # The empty fallback command still gets a usage hint.
+            use_ai = bool(self.ctx.config.get("ai_enabled", False) and not known_wiki and self._ai_candidate(text))
+            if not (is_feedback or custom is not None or bug_help or wiki or use_ai):
                 return
             key = f"{identity[2]}:{event.chat_id}:{event.id}"
+            if use_ai and not is_feedback and custom is None:
+                self._enqueue_ai(event, identity, text, key, sender_id)
+                return
             body = text[len("#bug反馈"):].strip(" \r\n:：") if is_feedback else ""
             if not await self._claim(key, sender_id, feedback=is_feedback and bool(body)):
                 return
