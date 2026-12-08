@@ -28,7 +28,7 @@ from ._charts import DEFAULTS as CHART_DEFAULTS, CATALOG as CHART_CATALOG, SOURC
 __plugin__ = {
     "name": "NextFind 助手",
     "id": "auto_subscribe",
-    "version": '2.4.6',
+    "version": '2.4.7',
     "author": "AWdress",
     "description": "NextFind 资源、订阅与本地媒体库助手，支持榜单订阅、缺集补订、资源查询和管理。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/auto_subscribe/logo.png",
@@ -125,6 +125,8 @@ __plugin__["changelog"] = (
 __plugin__["changelog"] = 'v2.4.5 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
 
 __plugin__["changelog"] = "v2.4.6 已退订自动恢复改为可选\n- 新增已退订自动恢复开关，默认关闭，避免 NextFind 无资源取消后反复订阅\n- 榜单与缺集订阅共用已创建记录去重，保留新作品订阅和手动管理\n- 开启后按原规则核对未收齐旧订阅，主动取消仍不自动订回\n\n" + __plugin__["changelog"]
+
+__plugin__["changelog"] = "v2.4.7 核对剧集续播、季名与缺集去重\n- 剧集年份按 TMDB 实际已播集核对，季名与篇名不凭相似度猜测\n- 猫眼初始化等待完整有效的官网响应，避免刷新中断导致整批失败\n- 缺集订阅先校验 NextFind 身份一致性，保留现有订阅与退订保护\n\n" + __plugin__["changelog"]
 
 # 配置默认值（vue 模式无 config_schema，默认值集中在此，供定时任务/后端读取；
 # 前端 Config.vue 也用同一套默认初始化表单）。
@@ -727,14 +729,14 @@ def _subscribe_missing_round(cfg: dict, items: list, log=None, cancel_event=None
     try:
         subscriptions = _response_items(client.list_subscriptions(), "订阅列表")
         from ._subscription_state import (subscription_active, subscription_completed,
-                                          subscription_cancelled, restore_enabled)
-        active_ids = {_media_key(item) for item in subscriptions
-                      if _tmdb_id(item) and _media_type(item) in ("movie", "tv")
-                      and (subscription_active(item) or subscription_completed(item)
-                           or (not restore_enabled(cfg) and subscription_cancelled(item)))}
-        if any(not _tmdb_id(item) or _media_type(item) not in ("movie", "tv") for item in subscriptions):
-            from ._nextfind import NextFindError
-            raise NextFindError("订阅列表缺少媒体类型或 TMDB ID，无法安全去重")
+                                          subscription_cancelled, restore_enabled, row_identity)
+        # Validate every identity before considering statuses. Conflicting
+        # aliases or a subscription's own record ID cannot prove that a TMDB
+        # work is absent and authorize another add.
+        identified = [(row_identity(item), item) for item in subscriptions]
+        active_ids = {wanted for wanted, item in identified
+                      if (subscription_active(item) or subscription_completed(item)
+                          or (not restore_enabled(cfg) and subscription_cancelled(item)))}
     except Exception as exc:
         stats["unprocessed"] = len(items)
         _round_error(stats, exc, "缺集订阅：读取现有订阅", log)

@@ -33,6 +33,9 @@ from ._http_errors import request_error
 from ._subscription_state import (flag, history_identity, identity, owned, row_identity,
                                   suppressed, explicit_missing, subscription_active, subscription_completed,
                                   owned_identities, restore_enabled, restore_blocked, subscription_cancelled)
+from ._season_titles import (title_queries, base_queries, requires_season_match,
+                             season_title_match, SeasonTitleConflict)
+from ._tmdb_recognition import TmdbRecognition, RecognitionError
 
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 
@@ -218,69 +221,53 @@ def _year_int(value) -> Optional[int]:
     return int(m.group(1)) if m else None
 
 
-_CN_DIGITS = {"零": 0, "〇": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4,
-              "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
-_SEASON_RE = re.compile(
-    r"\s*第\s*(?P<number>\d+|[零〇一二两三四五六七八九十百]+)\s*季(?:\s*.*)?$",
-    re.IGNORECASE,
-)
-
-
-def _number_int(value: str) -> Optional[int]:
-    """解析阿拉伯数字或常见中文数字（季号通常不超过百）。"""
-    value = str(value or "").strip()
-    if value.isdigit():
-        return int(value)
-    if not value or any(ch not in _CN_DIGITS and ch not in "十百" for ch in value):
-        return None
-    total, current = 0, 0
-    for ch in value:
-        if ch in _CN_DIGITS:
-            current = _CN_DIGITS[ch]
-        elif ch == "十":
-            total += (current or 1) * 10
-            current = 0
-        elif ch == "百":
-            total += (current or 1) * 100
-            current = 0
-    return total + current
-
-
 def _title_queries(item) -> tuple[List[str], Optional[int]]:
-    """生成保守的搜索回退：原题优先，带“第N季”时再搜基础剧名。"""
-    title = re.sub(r"\s+", " ", str(item.title or "")).strip()
-    queries = [title] if title else []
-    season = item.season
-    if item.type_hint == "tv":
-        match = _SEASON_RE.search(title)
-        if match:
-            season = season if season is not None else _number_int(match.group("number"))
-            base = title[:match.start()].strip(" -–—:：·～~")
-            if base and base not in queries:
-                queries.append(base)
-    # 蜜柑经常把英文/日文名与中文名并排展示，例如
-    # “Candy Caries 蛀在糖糖里”。拆开后逐个交给 NextFind 核验，
-    # 比直接搜索整串更容易命中，同时不会直接产生订阅误判。
-    if item.source_meta.get("mikan_id") and title:
-        for separator in ("/", "／", "|", "｜"):
-            if separator in title:
-                for part in title.split(separator):
-                    candidate = part.strip(" -–—:：·～~")
-                    if len(candidate) >= 2 and candidate not in queries:
-                        queries.append(candidate)
-        first_cjk = re.search(r"[\u3400-\u9fff]", title)
-        if first_cjk and re.search(r"[A-Za-z]", title[:first_cjk.start()]):
-            left = title[:first_cjk.start()].strip(" -–—:：·～~")
-            right = title[first_cjk.start():].strip(" -–—:：·～~")
-            for candidate in (right, left):
-                if len(candidate) >= 2 and candidate not in queries:
-                    queries.append(candidate)
+    """Original title, explicit season bases, then verified-source aliases."""
+    return title_queries(item)
+
+
+def _needs_title_season_match(item):
+    # Keep an existing provider's plain numeric season hint compatible. Text
+    # which encodes a season/chapter must not silently become a whole-TV add.
+    return requires_season_match(replace(item, season=None))
+
+
+def _confirmed_title_season(candidate, item, cfg, season):
+    if str(candidate.get("raw_type") or "").lower() != "tv":
+        return None
+    reader = TmdbRecognition(cfg)
+    series = reader.tv(candidate.get("id"))
+    # A generic base alias must not erase a named edition from the source.
+    titles = [item.title]
     aliases = item.source_meta.get("search_titles")
-    if isinstance(aliases, list):
-        for alias in aliases[:4]:
-            if isinstance(alias, str) and 1 < len(alias.strip()) <= 300 and alias.strip() not in queries:
-                queries.append(alias.strip())
-    return queries[:8], season
+    for value in (aliases[:4] if isinstance(aliases, list) else []):
+        if isinstance(value, str) and _needs_title_season_match(
+                replace(item, title=value, source_meta={}, season=None)):
+            titles.append(value)
+    found = {value for title in titles if (value := season_title_match(
+        title, series, season=season, type_hint="tv")) is not None}
+    if len(found) == 1:
+        return found.pop()
+    if len(found) > 1:
+        raise SeasonTitleConflict("同一标题对应多个 TMDB 季，本次不新增")
+    # Localized names can live on a season rather than the TV summary. Bound
+    # fallback reads; no exact proof means skip, never guess a season number.
+    rows = series.get("seasons")
+    rows = [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+    numbers = [season] if season is not None else [row.get("season_number") for row in
+               sorted(rows, key=lambda row: str(row.get("air_date") or ""), reverse=True)[:4]]
+    details = []
+    for number in numbers:
+        if isinstance(number, bool) or not isinstance(number, int) or number < 0:
+            continue
+        if not any(row.get("season_number") == number for row in rows):
+            continue
+        details.append(reader.season(candidate.get("id"), number))
+    found = {value for title in titles if (value := season_title_match(
+        title, series, details, season=season, type_hint="tv")) is not None}
+    if len(found) > 1:
+        raise SeasonTitleConflict("同一标题对应多个 TMDB 季，本次不新增")
+    return found.pop() if found else None
 
 
 def _genre_ids(candidate):
@@ -336,18 +323,52 @@ def _confirm_chart_genre(candidate, item, cfg):
 
 def _search_best(client: NextFindClient, item, cfg=None):
     """依次搜索原题和安全回退标题，返回候选、实际查询词和识别出的季号。"""
+    cfg = cfg if cfg is not None else {}
     queries, season = _title_queries(item)
+    verify_season = _needs_title_season_match(item)
+    if verify_season:
+        queries = list(dict.fromkeys([*queries, *base_queries(item)]))
+    search_item = replace(item, type_hint="tv") if verify_season and item.type_hint is None else item
     for query in queries:
         _check_cancelled(cfg)
-        results = _search_round(client, query, item.type_hint, cfg)
+        results = _search_round(client, query, search_item.type_hint, cfg)
         # Only verify viable identity/name candidates, not unrelated search hits.
         remaining = list(results)
-        best = _pick_best(remaining, item)
-        while best and not _confirm_chart_genre(best, item, cfg):
+        best = _pick_best(remaining, search_item)
+        confirmed = {}
+        checks = 0
+        while best:
+            # These states cannot authorize an add. Let the main pipeline
+            # report the normal skip without requiring extra TMDB metadata.
+            wanted = row_identity(best, search=True)
+            no_add = (suppressed(cfg, wanted) or restore_blocked(cfg, wanted)
+                      or (not restore_enabled(cfg) and subscription_cancelled(best))
+                      or _true_flag(best.get("is_in_library"))
+                      or _true_flag(best.get("is_subscribed")))
+            # With several same-name season candidates, an already-owned
+            # remake must not hide a different show's matching season.
+            if no_add and (not verify_season or len(results) == 1
+                           or item.source_meta.get("tmdb_id") is not None):
+                return best, query, season
+            if _confirm_chart_genre(best, item, cfg):
+                if not verify_season:
+                    return best, query, season
+                number = _confirmed_title_season(best, item, cfg, season)
+                if number is not None:
+                    wanted = row_identity(best, search=True)
+                    if wanted in confirmed:
+                        raise RecognitionError("NextFind 同一剧集返回多条状态，无法安全新增")
+                    confirmed[wanted] = (best, number)
             remaining = [candidate for candidate in remaining if candidate is not best]
-            best = _pick_best(remaining, item)
-        if best:
-            return best, query, season
+            best = _pick_best(remaining, search_item)
+            checks += 1
+            if checks >= 8 and best:
+                raise RecognitionError("季名候选过多，无法唯一核对，本次不新增")
+        if len(confirmed) > 1:
+            raise RecognitionError("季名匹配到多个剧集，无法唯一核对，本次不新增")
+        if confirmed:
+            best, number = next(iter(confirmed.values()))
+            return best, query, number
     return None, "", season
 
 
@@ -476,11 +497,14 @@ def _pick_best(results: List[dict], item) -> Optional[dict]:
     want_year = _year_int(item.year)
     if want_year:
         exact = [r for r in candidates if _year_int(r.get("year")) == want_year]
-        if exact:
-            return exact[0]
         near = [r for r in candidates if (yr := _year_int(r.get("year"))) and abs(yr - want_year) <= 1]
-        if near:
-            return near[0]
+        matches = exact or near
+        if matches:
+            if (item.season is None and not _needs_title_season_match(item)
+                    and any(str(row.get("raw_type") or "").lower() == "tv" for row in matches)
+                    and len(matches) > 1):
+                raise RecognitionError("同名同年搜索结果不唯一，无法安全识别，本次不新增")
+            return matches[0]
         # 电影的发行年就是作品年份；明确年份却只搜到相隔多年的同名电影时，
         # 宁可判为未识别，也不能误订旧作。剧集年份通常是首播年，续季不适用此限制。
         if item.type_hint == "movie" and any(_year_int(r.get("year")) for r in candidates):
@@ -492,11 +516,12 @@ def _process_item(client: NextFindClient, item, filters: Filters, handled: dict,
     """处理单条，返回 (status, title, detail)。detail 为可读原因（供运行日志逐条展示）。
     历史保留成功创建证据；默认不自动订回已处理的整部作品。"""
     title = item.title
-    # A source-supplied year already takes precedence over the search year
-    # below. Rejecting that same known year before searching avoids spending
-    # NextFind requests on entries which cannot pass this source's filter.
+    if "_owned_subscriptions" not in cfg:
+        cfg["_owned_subscriptions"] = owned_identities(handled)
+    # Only movies have a stable release year. A TV/unknown source year can be
+    # the first season's premiere and must not reject a continuing series.
     known_year = _year_int(item.year)
-    if filters.min_year and known_year and known_year < filters.min_year:
+    if item.type_hint == "movie" and filters.min_year and known_year and known_year < filters.min_year:
         return STATUS_FILTERED, title, f"年份 {known_year} < {filters.min_year}"
     # pre 过滤：热度（豆瓣 source_meta.count，无则跳过该过滤）。
     if filters.min_popularity:
@@ -545,10 +570,7 @@ def _process_item(client: NextFindClient, item, filters: Filters, handled: dict,
     if not tmdb_id or raw_type not in ("movie", "tv"):
         return STATUS_UNRECOGNIZED, title, "结果无有效 tmdb/类型"
 
-    # post 过滤：年份、类型、评分。
-    year = _year_int(item.year) or _year_int(best.get("year"))
-    if filters.min_year and year and year < filters.min_year:
-        return STATUS_FILTERED, title, f"年份 {year} < {filters.min_year}"
+    # Cheap filters and existing-subscription facts precede extra metadata I/O.
     if filters.media_type in ("movie", "tv") and raw_type != filters.media_type:
         return STATUS_FILTERED, title, f"类型 {raw_type} ≠ {filters.media_type}"
     if filters.min_vote:
@@ -585,6 +607,40 @@ def _process_item(client: NextFindClient, item, filters: Filters, handled: dict,
         seen.add(wanted)
         _record(handled, key, title, STATUS_SUBSCRIBED_EXISTS, item, tmdb_id, search_title=search_title)
         return STATUS_SUBSCRIBED_EXISTS, title, tag
+
+    if assisted_by and _needs_title_season_match(item):
+        detected_season = _confirmed_title_season(best, item, cfg, detected_season)
+        if detected_season is None:
+            return STATUS_UNRECOGNIZED, title, "TMDB 未能确认原标题对应的季，不按基础剧名猜测订阅"
+        season = detected_season
+        key = make_history_key(tmdb_id, raw_type, season)
+        tag = f"tmdb {tmdb_id} S{season}，{assisted_by}：{matched_query}"
+
+    if filters.min_year:
+        if raw_type == "tv":
+            try:
+                reader = TmdbRecognition(cfg)
+                if (known_year and known_year < filters.min_year and season is None
+                        and item.source_meta.get("tmdb_id") is None):
+                    # Lifting the old source-year prefilter must not make a
+                    # different same-name remake eligible merely because it
+                    # still airs. A current source year can describe a sequel;
+                    # an old, unqualified title needs matching premiere proof.
+                    premiere = (_year_int(reader.tv(tmdb_id).get("first_air_date"))
+                                or _year_int(best.get("year")))
+                    if premiere is None:
+                        raise RecognitionError("TMDB 未能核对原标题年份，本次不新增")
+                    if abs(premiere - known_year) > 1:
+                        return STATUS_UNRECOGNIZED, title, "原标题年份与剧集首播年不符，无法排除同名重拍作品"
+                aired = reader.latest_aired(tmdb_id, season)
+            except RecognitionError as error:
+                return STATUS_ERROR, title, str(error)
+            year = aired.year
+            tag += f"，TMDB 最新已播 {aired.isoformat()}"
+        else:
+            year = _year_int(item.year) or _year_int(best.get("year"))
+        if year and year < filters.min_year:
+            return STATUS_FILTERED, title, f"{'TMDB 最新已播年份' if raw_type == 'tv' else '年份'} {year} < {filters.min_year}"
 
     # 加订阅。
     _check_cancelled(cfg)
@@ -737,6 +793,7 @@ def run(cfg: dict, handled: dict, nf_cache: dict, log=None) -> RunResult:
     result = RunResult(handled=dict(handled or {}), nf_cache=dict(nf_cache or {}))
     cfg = {**cfg, "_round_attempted": set(cfg.get("_round_attempted") or ()),
            "_round_search_cache": {}, "_round_rank_items": set(),
+           "_tmdb_recognition_cache": {},
            "_owned_subscriptions": owned_identities(result.handled)}
     client = NextFindClient(cfg.get("api_url", ""), cfg.get("api_key", ""),
                             cancel_event=cfg.get("_cancel_event"), deadline=cfg.get("_run_deadline"))

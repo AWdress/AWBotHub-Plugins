@@ -97,6 +97,64 @@ async def _read_payload(response):
         raise _BoardError(str(exc)) from None
 
 
+async def _initialize_rankings(page, timeout_seconds):
+    """Wait for a complete native response across the initial page reload.
+
+    The host navigates before invoking us. Its first API request may still be
+    in flight: reloading can deliver that request's response headers and then
+    abort its body. A response event alone therefore cannot establish a valid
+    board. Keep listening until a full, validated response arrives within the
+    same startup budget, including the site's own normal refreshes.
+    """
+    responses = asyncio.Queue()
+    readers = []
+
+    async def read_response(response):
+        try:
+            show_date = _show_date(response.url)
+            key = _response_key(response.url)
+            payload = await _read_payload(response)
+            responses.put_nowait((key, show_date, payload))
+        except _BoardError as exc:
+            responses.put_nowait(exc)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            responses.put_nowait(_BoardError("猫眼网播初始化响应读取失败"))
+
+    def received(response):
+        if _is_web_response(response):
+            # Reading response bodies makes no requests. A body from the old
+            # document can stall as well as fail; do not let it block a later
+            # complete response from the reloaded page.
+            readers.append(asyncio.create_task(read_response(response)))
+
+    page.on("response", received)
+    last_error = None
+    try:
+        try:
+            async with asyncio.timeout(timeout_seconds):
+                await page.reload(wait_until="domcontentloaded", timeout=timeout_seconds * 1000)
+                while True:
+                    candidate = await responses.get()
+                    if isinstance(candidate, _BoardError):
+                        # Never accept a failed/empty body as an empty board.
+                        # The next response must independently validate.
+                        last_error = candidate
+                    else:
+                        return candidate
+        except TimeoutError:
+            if last_error is not None:
+                raise last_error from None
+            raise
+    finally:
+        page.remove_listener("response", received)
+        for reader in readers:
+            if not reader.done():
+                reader.cancel()
+        await asyncio.gather(*readers, return_exceptions=True)
+
+
 async def _selected_key(page):
     series = (await page.locator(".plat-choice.active:not(.plat-select)").inner_text(timeout=3000)).strip()
     platform = (await page.locator(".plat-select").inner_text(timeout=3000)).strip()
@@ -138,17 +196,8 @@ async def collect_web_rankings(page, options, *, timeout_seconds=None, checkpoin
     try:
         async with asyncio.timeout(timeout_seconds):
             try:
-                # SDK navigates before the async callback. Reload once with a
-                # response waiter already installed, so startup cannot miss the
-                # page's first successful normal signed API request.
-                async with page.expect_response(_is_web_response,
-                                                timeout=min(timeout_seconds, _INITIALIZE_TIMEOUT_SECONDS) * 1000) as waiting:
-                    await page.reload(wait_until="domcontentloaded",
-                                      timeout=min(timeout_seconds, _INITIALIZE_TIMEOUT_SECONDS) * 1000)
-                initial = await waiting.value
-                show_date = _show_date(initial.url)
-                initial_key = _response_key(initial.url)
-                payload = await _read_payload(initial)
+                initial_key, show_date, payload = await _initialize_rankings(
+                    page, min(timeout_seconds, _INITIALIZE_TIMEOUT_SECONDS))
                 observed = {initial_key: payload}
                 if initial_key in keys:
                     result["web_data"][initial_key] = payload
