@@ -168,6 +168,28 @@ def _question_intent(text):
     return bool(_QUESTION.search(text) or _SPOKEN_QUESTION.search(text))
 
 
+def _documentation_topic(text):
+    """Recognize explicit document requests, not mentions in ordinary chat."""
+    if not isinstance(text, str) or not text.strip() or len(text) > 2000:
+        return None
+    value = _normal(text).strip().strip("?？!！。.,，:： ")
+    if value.startswith(("/", "@")):
+        return None  # Addressing/commands belong to the existing event router.
+    value = re.sub(r"\s+", "", value)
+    match = re.fullmatch(
+        r"(?:(?:请|麻烦)?(?:给(?:我)?(?:发)?(?:一份|一个|个|一下|下)?|发(?:一份|一个|个|一下|下)?|"
+        r"求(?:一份|一个|个)?|找(?:一下|下)?|看(?:一下|下)?|有没有|哪里有|哪儿有)|请|麻烦)?"
+        r"(?:awbothub(?:的)?)?"
+        r"(?P<topic>插件开发文档|开发者文档|开发文档|插件开发指南|开发指南|插件开发规范|开发规范|"
+        r"使用文档|平台文档|官方文档|使用手册|wiki文档|文档|手册|wiki)"
+        r"(?:在哪(?:里|儿)?|在哪里|地址|链接|入口|有吗|呢|怎么(?:找|看)|发我(?:看看|一下|下)?)?",
+        value,
+    )
+    if not match:
+        return None
+    return "development" if "开发" in match["topic"] else "user"
+
+
 def _needs_setting_detail(text):
     return bool(re.search(r"(?:找不到|不知道|不清楚).{0,6}(?:设置|配置).{0,4}(?:入口|在哪|页面)", text))
 
@@ -636,6 +658,8 @@ class WikiLibrary:
         """Recognize supported short topics/questions, without answering group chat."""
         if not isinstance(text, str) or not text.strip() or len(text) > 2000 or not self.index:
             return False
+        if _documentation_topic(text):
+            return True
         match = self._best_faq(text)
         if match and match["exact"]:
             return True  # e.g. "CookieCloud", "ARM", "企微回调".
@@ -696,10 +720,39 @@ class WikiLibrary:
             break
         return prefix + "\n".join(output) + footer
 
+    def _documentation_answer(self, topic):
+        # Fixed official links only. Full API specifications are linked, not
+        # fetched or misrepresented as part of the bundled Wiki knowledge.
+        if topic == "development":
+            root = "https://github.com/AWdress/AWBotHub/blob/main/docs/"
+            rows = (
+                (("开发入门", PAGE_ROOT + "Plugin-Development"),
+                 ("开发指南", root + "PLUGIN_GUIDE.md")),
+                (("硬性规范", root + "SPEC.md"),
+                 ("UI 工具箱", root + "PLUGIN_UI_SDK.md"),
+                 ("开放 API", root + "API.md")),
+            )
+            title = "AWBotHub 开发文档"
+            note = "开发入门已内置；完整规范和接口请打开对应链接。"
+        else:
+            rows = ((("官网", "https://www.awhub.cn/"),
+                     ("Wiki 使用手册", "https://www.awhub.cn/#/wiki/start"),
+                     ("首次部署教程", "https://www.awhub.cn/#/wiki/installation")),)
+            title = "AWBotHub 使用文档"
+            note = "首次部署先看安装教程；功能配置与常见问题查阅 Wiki。\n也可以直接在群里提出具体问题。"
+        links = [" · ".join('<a href="' + html.escape(url, quote=True) + '">'
+                            + html.escape(label) + "</a>" for label, url in row)
+                 for row in rows]
+        return ("<b>" + title + "</b>\n" + "\n".join(links) + "\n\n" + note
+                + "\n\n<i>内置手册 " + html.escape(self.state["platform_version"]) + "</i>")
+
     async def answer(self, question):
         await self.refresh()
         if not self.index:
             return '<b>内置手册暂不可用</b>\n请重新载入手册或重新安装插件。\n<a href="' + WIKI + '">打开官方手册</a>'
+        documentation = _documentation_topic(question)
+        if documentation:
+            return self._documentation_answer(documentation)
         if _question_intent(question) and _needs_setting_detail(question) and not self._best_faq(question):
             return "你想设置哪一项？例如 Bot 通知、企微回调、Cookie、AI 或插件。\n说一下具体功能，我再给你操作步骤。"
         matched = self._best_faq(question)
