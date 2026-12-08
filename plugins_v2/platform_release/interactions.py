@@ -186,18 +186,26 @@ class DeveloperAssistant:
                 and len(self.state["replies"]) < MAX_QUEUE)
 
     def _ai_configuration(self):
-        # Pending text must not move to a newly selected provider, nor may an
-        # old provider's answer be published after its configuration changed.
-        # Queue only a fingerprint; never copy credentials into logs or state.
+        # Only plugin-local limits and routing belong here. The public platform
+        # AI facade owns provider/model selection and rechecks its permissions.
         values = tuple(self.ctx.config.get(name) for name in (
-            "ai_base_url", "ai_api_key", "ai_model", "ai_timeout_seconds", "ai_max_tokens",
+            "ai_timeout_seconds", "ai_max_tokens",
             "reply_chats", "targets"))
         return hashlib.sha256(repr(values).encode("utf-8")).digest()
+
+    def _platform_ai_ready(self):
+        try:
+            return bool(self.ctx.ai.is_available("text"))
+        except Exception:
+            # No fallback provider or direct transport when the platform denies
+            # access or its AI service is unavailable.
+            return False
 
     def _ai_current(self, configuration, identity):
         return (not self.closed and bool(self.ctx.config.get("ai_enabled", False))
                 and self._ai_configuration() == configuration
-                and _selected_bot(self.ctx) == identity[:2])
+                and _selected_bot(self.ctx) == identity[:2]
+                and self._platform_ai_ready())
 
     def _enqueue_ai(self, event, identity, text, key, sender_id):
         now = time.monotonic()
@@ -206,9 +214,8 @@ class DeveloperAssistant:
                 or key in self.ai_seen or key in self.ai_pending or now < self.ai_backoff_until
                 or not self._reply_ready(key, sender_id) or self.ai_queue.full()):
             return False
-        if not str(self.ctx.config.get("ai_base_url", "") or "").strip() or not str(
-                self.ctx.config.get("ai_model", "") or "").strip():
-            self._ai_warning("AI 答疑未配置接口地址或模型，继续保留本地问答；请在插件设置中填写并保存")
+        if not self._platform_ai_ready():
+            self._ai_warning("平台 AI 文本能力未配置或未授权给开发者助手，继续保留本地问答；请检查平台 AI 设置")
             return False
         while self.ai_budget and now - self.ai_budget[0] >= 60:
             self.ai_budget.popleft()

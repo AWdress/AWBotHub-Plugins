@@ -20,8 +20,6 @@ class AIContext(Context):
         values = {
             "wiki_enabled": False, "keyword_enabled": False,
             "bug_feedback_enabled": False, "ai_enabled": True,
-            "ai_base_url": "https://offline-ai.invalid/v1",
-            "ai_model": "offline-model", "ai_api_key": "",
             "ai_requests_per_minute": 120,
         }
         values.update(config or {})
@@ -29,6 +27,7 @@ class AIContext(Context):
         self.created_tasks = []
         self.task_names = []
         self.execute = AsyncMock(side_effect=self._execute)
+        self.ai = NS(is_available=Mock(return_value=True))
 
     @staticmethod
     async def _execute(operation, callback):
@@ -117,6 +116,7 @@ class DeveloperAIRoutingTests(unittest.IsolatedAsyncioTestCase):
         self.ctx.execute.assert_awaited_once()
         self.assertEqual(self.ctx.execute.await_args.args[0], "assistant:ai-reply")
         self.assertEqual(len(self.ctx.created_tasks), 1)
+        self.ctx.ai.is_available.assert_any_call("text")
 
     async def test_disabled_ai_never_starts_a_worker_or_model(self):
         self.ctx.config["ai_enabled"] = False
@@ -429,15 +429,24 @@ class DeveloperAIRoutingTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.assistant.ai_task)
         self.assertNotIn("private-resource-error", repr(self.ctx.log.mock_calls))
 
-    async def test_unconfigured_model_is_silent_and_does_not_start_worker(self):
-        for value in ({"ai_base_url": ""}, {"ai_model": ""}):
-            with self.subTest(value=value):
-                context, publisher, assistant = self.make_assistant(value)
-                await assistant.handle(self.event())
-                await self.drain(assistant)
-                assistant.ai.answer.assert_not_awaited()
-                publisher._bot.assert_not_awaited()
-                self.assertFalse(context.created_tasks)
+    async def test_unavailable_platform_ai_is_silent_and_does_not_start_worker(self):
+        self.ctx.ai.is_available.return_value = False
+        await self.assistant.handle(self.event())
+        await self.drain()
+        self.assistant.ai.answer.assert_not_awaited()
+        self.ctx.execute.assert_not_awaited()
+        self.publisher._bot.assert_not_awaited()
+        self.assertFalse(self.ctx.created_tasks)
+        self.ctx.ai.is_available.assert_any_call("text")
+
+    async def test_platform_ai_capability_check_failure_is_fail_closed_and_does_not_leak(self):
+        self.ctx.ai.is_available.side_effect = RuntimeError("private-platform-ai-error")
+        await self.assistant.handle(self.event())
+        await self.drain()
+        self.assistant.ai.answer.assert_not_awaited()
+        self.publisher._bot.assert_not_awaited()
+        self.assertFalse(self.ctx.created_tasks)
+        self.assertNotIn("private-platform-ai-error", repr(self.ctx.log.mock_calls))
 
     async def test_model_exception_does_not_leak_content_or_stop_worker(self):
         private = "private-token-and-chat-content"
@@ -520,7 +529,7 @@ class DeveloperAIRoutingTests(unittest.IsolatedAsyncioTestCase):
                 await self.drain(assistant)
                 publisher._bot.assert_not_awaited()
 
-    async def test_queued_questions_are_not_transmitted_to_a_new_provider(self):
+    async def test_queued_questions_are_discarded_after_ai_permission_revocation(self):
         started, release = asyncio.Event(), asyncio.Event()
 
         async def model(question):
@@ -533,18 +542,44 @@ class DeveloperAIRoutingTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(started.wait(), timeout=1)
         await self.assistant.handle(self.event(message_id=1122, sender_id=SENDER + 1))
         self.assertEqual(self.assistant.ai_queue.qsize(), 1)
-        self.ctx.config["ai_base_url"] = "https://different-provider.invalid/v1"
+        self.ctx.ai.is_available.return_value = False
         release.set()
         await self.drain()
         self.assistant.ai.answer.assert_awaited_once()
         self.publisher._bot.assert_not_awaited()
         self.assertFalse(self.assistant.state["recent"])
 
-    async def test_inflight_answer_is_dropped_if_provider_model_or_key_changes(self):
+    async def test_queued_questions_are_discarded_after_scope_or_timeout_changes(self):
         for update in (
-            {"ai_base_url": "https://different-provider.invalid/v1"},
-            {"ai_model": "changed-model"},
-            {"ai_api_key": "new-private-provider-key"},
+            {"ai_timeout_seconds": 45},
+            {"reply_chats": f"{CHAT},{CHAT - 1}"},
+        ):
+            with self.subTest(config_field=next(iter(update))):
+                context, publisher, assistant = self.make_assistant()
+                started, release = asyncio.Event(), asyncio.Event()
+
+                async def model(question):
+                    started.set()
+                    await release.wait()
+                    return ANSWER
+
+                assistant.ai.answer.side_effect = model
+                await assistant.handle(self.event(message_id=1131))
+                await asyncio.wait_for(started.wait(), timeout=1)
+                await assistant.handle(self.event(message_id=1132, sender_id=SENDER + 1))
+                self.assertEqual(assistant.ai_queue.qsize(), 1)
+                context.config.update(update)
+                release.set()
+                await self.drain(assistant)
+                assistant.ai.answer.assert_awaited_once()
+                publisher._bot.assert_not_awaited()
+                self.assertFalse(assistant.state["recent"])
+
+    async def test_inflight_answer_is_dropped_if_scope_or_ai_limits_change(self):
+        for update in (
+            {"ai_timeout_seconds": 45},
+            {"ai_max_tokens": 800},
+            {"reply_chats": f"{CHAT},{CHAT - 1}"},
         ):
             with self.subTest(config_field=next(iter(update))):
                 context, publisher, assistant = self.make_assistant()
@@ -564,9 +599,8 @@ class DeveloperAIRoutingTests(unittest.IsolatedAsyncioTestCase):
                 assistant.ai.answer.assert_awaited_once()
                 publisher._bot.assert_not_awaited()
                 self.assertFalse(assistant.state["recent"])
-                self.assertNotIn("new-private-provider-key", repr(context.log.mock_calls))
 
-    async def test_provider_change_during_worker_identity_await_prevents_model_call(self):
+    async def test_ai_permission_revocation_during_worker_identity_await_prevents_model_call(self):
         original_identity = self.assistant._identity
         calls = 0
 
@@ -575,9 +609,9 @@ class DeveloperAIRoutingTests(unittest.IsolatedAsyncioTestCase):
             calls += 1
             result = await original_identity(event)
             if calls == 2:
-                # The handler already captured the old provider fingerprint.
-                # Model admission must recheck after the worker's identity await.
-                self.ctx.config["ai_base_url"] = "https://changed-during-await.invalid/v1"
+                # Permission was valid at admission but can be revoked during
+                # awaited identity checks, before the model call is reached.
+                self.ctx.ai.is_available.return_value = False
             return result
 
         with patch.object(self.assistant, "_identity", side_effect=identity) as identity_call:
@@ -588,29 +622,47 @@ class DeveloperAIRoutingTests(unittest.IsolatedAsyncioTestCase):
         self.publisher._bot.assert_not_awaited()
         self.assertFalse(self.assistant.state["recent"])
 
-    async def test_disabled_ai_waiting_for_reply_lock_does_not_send_prepared_answer(self):
-        claimed = asyncio.Event()
-        original_claim = self.assistant._claim
+    async def test_platform_ai_permission_revoked_after_model_return_prevents_send(self):
+        async def model(question):
+            self.ctx.ai.is_available.return_value = False
+            return ANSWER
 
-        async def claim(*args, **kwargs):
-            result = await original_claim(*args, **kwargs)
-            if result:
-                claimed.set()
-            return result
-
-        await self.assistant.reply_lock.acquire()
-        try:
-            with patch.object(self.assistant, "_claim", side_effect=claim):
-                await self.assistant.handle(self.event())
-                await asyncio.wait_for(claimed.wait(), timeout=1)
-                self.assistant.ai.answer.assert_awaited_once()
-                self.assertTrue(self.assistant.state["recent"])
-                self.publisher._bot.assert_not_awaited()
-                self.ctx.config["ai_enabled"] = False
-        finally:
-            self.assistant.reply_lock.release()
+        self.assistant.ai.answer.side_effect = model
+        await self.assistant.handle(self.event())
         await self.drain()
+        self.assistant.ai.answer.assert_awaited_once()
         self.publisher._bot.assert_not_awaited()
+        self.assertFalse(self.assistant.state["recent"])
+
+    async def test_disabled_ai_or_revoked_permission_waiting_for_reply_lock_does_not_send_prepared_answer(self):
+        for revoke_permission in (False, True):
+            with self.subTest(revoke_permission=revoke_permission):
+                context, publisher, assistant = self.make_assistant()
+                claimed = asyncio.Event()
+                original_claim = assistant._claim
+
+                async def claim(*args, **kwargs):
+                    result = await original_claim(*args, **kwargs)
+                    if result:
+                        claimed.set()
+                    return result
+
+                await assistant.reply_lock.acquire()
+                try:
+                    with patch.object(assistant, "_claim", side_effect=claim):
+                        await assistant.handle(self.event())
+                        await asyncio.wait_for(claimed.wait(), timeout=1)
+                        assistant.ai.answer.assert_awaited_once()
+                        self.assertTrue(assistant.state["recent"])
+                        publisher._bot.assert_not_awaited()
+                        if revoke_permission:
+                            context.ai.is_available.return_value = False
+                        else:
+                            context.config["ai_enabled"] = False
+                finally:
+                    assistant.reply_lock.release()
+                await self.drain(assistant)
+                publisher._bot.assert_not_awaited()
 
     async def test_close_cancels_active_model_and_drains_queue_without_orphan_sends(self):
         started, cancelled = asyncio.Event(), asyncio.Event()

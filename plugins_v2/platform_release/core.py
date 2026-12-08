@@ -1031,10 +1031,22 @@ class ReleasePublisher:
         return await self.check()  # Always refresh latest before any resumed send.
 
 
+def _retire_legacy_ai_config(ctx):
+    # The public config API merges updates; clear obsolete standalone settings
+    # rather than reaching into platform internals to remove keys. No secret is
+    # logged, migrated to another store, or used for a fallback request.
+    config = ctx.config
+    retired = {key: "" for key in ("ai_base_url", "ai_api_key", "ai_model")
+               if key in config and config[key] != ""}
+    if retired:
+        ctx.update_config(retired)
+
+
 async def setup(ctx):
     from . import __plugin__
     from .interactions import DeveloperAssistant
 
+    _retire_legacy_ai_config(ctx)
     defaults = {key: copy.deepcopy(field["default"]) for key, field in __plugin__["config_schema"].items()
                 if "default" in field}
     missing = {k: v for k, v in defaults.items() if k not in ctx.config or ctx.config[k] is None}

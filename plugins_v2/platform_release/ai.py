@@ -1,8 +1,8 @@
 """Opt-in, bounded AI document classification and grounded short answers.
 
-Only the current scrubbed question and verified local manual excerpts leave the
-process. This client has no tools, history, background tasks, retries or URL
-fetching other than the explicitly configured OpenAI-compatible endpoint.
+Only the current scrubbed question and verified local manual excerpts reach the
+public platform AI capability. The platform chooses and authorizes its model;
+this client has no independent credentials, HTTP, tools, history or retries.
 """
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import html
 import json
 import re
 import unicodedata
-from urllib.parse import quote, unquote, urlsplit, urlunsplit
+from urllib.parse import quote
 
 from .wiki import MAX_REPLY_UNITS, PAGE_ROOT, _cut, _slug, _units
 
@@ -56,29 +56,6 @@ def redact(text):
     value = re.sub(r"\b\d{6,}:[A-Za-z0-9_-]{20,}\b", "[Bot Token 已隐藏]", value)
     value = re.sub(r"\bsk-[A-Za-z0-9_-]{12,}\b", "[API Key 已隐藏]", value)
     return re.sub(r"(https?://)[^\s/@:]+:[^\s/@]+@", r"\1[已隐藏]@", value)
-
-
-def _endpoint(value):
-    if not isinstance(value, str) or not value.strip():
-        raise AIError("请先配置 AI 接口地址和模型")
-    value = value.strip()
-    if len(value) > 2048 or re.search(r"[\s\\]", value) or "?" in value or "#" in value:
-        raise AIError("AI 接口地址格式无效，请勿包含凭据、查询参数或片段")
-    try:
-        parsed = urlsplit(value)
-        port = parsed.port
-        if (parsed.scheme not in {"http", "https"} or not parsed.hostname
-                or parsed.username is not None or parsed.password is not None
-                or parsed.query or parsed.fragment or port == 0):
-            raise ValueError
-        if any(part in {".", ".."} for part in unquote(parsed.path).split("/")):
-            raise ValueError
-    except (ValueError, UnicodeError):
-        raise AIError("AI 接口地址格式无效，请勿包含凭据、查询参数或片段") from None
-    path = parsed.path.rstrip("/")
-    if not path.endswith("/chat/completions"):
-        path += "/chat/completions"
-    return urlunsplit((parsed.scheme, parsed.netloc, path, "", ""))
 
 
 def _integer(value, default, minimum, maximum):
@@ -155,31 +132,32 @@ class AIAnswerer:
             add(item["slug"], item["heading"], item["text"])
         return evidence
 
-    async def _read(self, endpoint, key, payload, timeout):
+    def _platform_ai(self):
+        try:
+            service = getattr(self.ctx, "ai", None)
+            if service is None or not service.is_available("text"):
+                raise AIError("平台 AI 文本能力不可用，请在系统设置配置 AI 并允许开发者助手使用")
+            return service
+        except AIError:
+            raise
+        except Exception:
+            raise AIError("平台 AI 文本能力不可用，请检查系统 AI 设置与插件权限") from None
+
+    async def _chat(self, service, prompt, max_tokens, timeout):
         try:
             async with asyncio.timeout(timeout):
-                async with self.ctx.http.stream(
-                    "POST", endpoint, content=payload, timeout=timeout,
-                    follow_redirects=False,
-                    headers={**({"Authorization": "Bearer " + key} if key else {}),
-                             "Accept": "application/json", "Content-Type": "application/json"},
-                ) as response:
-                    if response.status_code != 200:
-                        raise AIError("AI 接口暂不可用，请检查接口、模型、密钥或额度")
-                    body = bytearray()
-                    async for chunk in response.aiter_bytes():
-                        if len(body) + len(chunk) > MAX_BODY_BYTES:
-                            raise AIError("AI 接口响应过大，已停止处理")
-                        body.extend(chunk)
-            return bytes(body)
+                # Do not select a model or inspect provider credentials here:
+                # the public capability performs platform policy enforcement.
+                return await service.chat(prompt, system=_SYSTEM, temperature=0,
+                                          max_tokens=max_tokens)
         except asyncio.CancelledError:
-            raise
-        except AIError:
             raise
         except TimeoutError:
             raise AIError("AI 答疑超时，请稍后再试") from None
+        except PermissionError:
+            raise AIError("平台 AI 未允许本插件使用，请检查系统 AI 设置与插件权限") from None
         except Exception:
-            raise AIError("AI 接口请求失败，请检查网络或接口配置") from None
+            raise AIError("平台 AI 答疑暂不可用，请检查系统 AI 设置、模型和网络") from None
 
     @staticmethod
     def _render(answer, sources):
@@ -213,16 +191,8 @@ class AIAnswerer:
         if not isinstance(question, str) or not question.strip() or len(question) > 2000:
             return None
         config = self.ctx.config
-        endpoint = _endpoint(config.get("ai_base_url", ""))
-        key, model = config.get("ai_api_key", ""), config.get("ai_model", "")
-        if (not isinstance(key, str) or len(key) > 8192
-                or re.search(r"[\r\n]", key) or not isinstance(model, str)
-                or not model.strip() or len(model) > 200 or re.search(r"[\r\n]", model)):
-            raise AIError("请先配置有效的 AI 接口地址、模型和可选密钥")
+        service = self._platform_ai()
         question = redact(question)
-        # Protect direct callers if the configured key itself occurs unlabelled.
-        if key.strip():
-            question = question.replace(key.strip(), "[API Key 已隐藏]")
         try:
             await self.wiki.load()
             if not self.wiki.state:
@@ -234,34 +204,30 @@ class AIAnswerer:
             raise
         except Exception:
             raise AIError("内置文档暂不可用，暂不能进行 AI 答疑") from None
-        payload = {
-            "model": model.strip(), "stream": False, "temperature": 0,
-            "max_tokens": _integer(config.get("ai_max_tokens", 500), 500, 128, 1500),
-            "response_format": {"type": "json_object"},
-            "messages": [{"role": "system", "content": _SYSTEM},
-                         {"role": "user", "content": json.dumps(
-                             {"question": question, "evidence": evidence},
-                             ensure_ascii=False)}],
-        }
         try:
-            serialized = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
+            prompt = json.dumps({"question": question, "evidence": evidence},
+                                ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+            request_bytes = len(prompt.encode("utf-8")) + len(_SYSTEM.encode("utf-8"))
         except (ValueError, TypeError, UnicodeError):
             raise AIError("AI 答疑输入格式无效，已停止处理") from None
-        if len(serialized) > MAX_REQUEST_BYTES:
+        if request_bytes > MAX_REQUEST_BYTES:
             raise AIError("AI 答疑请求超过安全大小限制，已停止处理")
-        raw = await self._read(endpoint, key.strip(), serialized,
-                               _integer(config.get("ai_timeout_seconds", 30), 30, 5, 90))
+        content = await self._chat(service, prompt,
+                                   _integer(config.get("ai_max_tokens", 500), 500, 128, 1500),
+                                   _integer(config.get("ai_timeout_seconds", 30), 30, 5, 90))
         try:
-            data = _json(raw.decode("utf-8"))
-            choices = data["choices"]
-            if not isinstance(choices, list) or not choices:
+            if not isinstance(content, str):
                 raise ValueError
-            message = choices[0]["message"]
-            if message.get("refusal"):
-                return None
-            content = message["content"]
-            if not isinstance(content, str) or len(content) > 20000:
+            if len(content.encode("utf-8")) > MAX_BODY_BYTES:
+                raise AIError("AI 答疑响应过大，已停止处理")
+            if len(content) > 20000:
                 raise ValueError
+            content = content.strip()
+            if content.startswith("```"):
+                fenced = re.fullmatch(r"```(?:json)?[ \t]*\r?\n(.*?)\r?\n```", content, re.I | re.S)
+                if not fenced or "```" in fenced[1]:
+                    raise ValueError
+                content = fenced[1]
             result = _json(content)
             if (not isinstance(result, dict) or set(result) != {"reply", "answer", "sources"}
                     or type(result["reply"]) is not bool or not isinstance(result["answer"], str)
@@ -284,10 +250,7 @@ class AIAnswerer:
                 if item["page"] not in seen:
                     selected.append(item)
                     seen.add(item["page"])
-            answer = result["answer"]
-            if key.strip():
-                answer = answer.replace(key.strip(), "[API Key 已隐藏]")
-            return self._render(answer, selected[:3])
+            return self._render(result["answer"], selected[:3])
         except (ValueError, TypeError, KeyError, IndexError, AttributeError, UnicodeError,
                 RecursionError, OverflowError):
             raise AIError("AI 答疑返回格式或来源无效，已停止作答") from None
