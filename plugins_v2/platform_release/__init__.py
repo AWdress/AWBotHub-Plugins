@@ -3,7 +3,7 @@
 __plugin__ = {
     "id": "platform_release",
     "name": "开发者助手",
-    "version": "0.1.7",
+    "version": "0.1.8",
     "author": "AWdress",
     "scope": "bot",
     "instance_mode": "shared",
@@ -119,6 +119,27 @@ __plugin__ = {
             "help": "使用平台已配置并授权给本插件的 AI 文本能力，无需另填接口、密钥或模型。本地关键词和 Wiki 未命中时，判断群消息是否在询问 AWBotHub，并根据内置文档简短回答；闲聊不答复。开启后，候选文字及文档证据发送给平台选定的服务商，会尽力隐藏常见密钥；不上传历史、用户资料或附件，请勿发送敏感内容。独立于 Wiki 开关，默认关闭。",
             "section": "AI智能答疑", "cols": 12, "order": 43,
         },
+        # update_config merges; empty retired keys can remain in saved forms.
+        # Keep schema tombstones so strict saves and secret masking still work.
+        # No defaults: fresh installs do not create independent AI settings.
+        "ai_base_url": {
+            "type": "password", "secret": True, "readonly": True, "label": "旧版 AI 接口（已停用）",
+            "show_if": {"ai_enabled": "__retired__"},
+            "help": "仅兼容历史配置，启动即清空，不参与 AI 请求。",
+            "section": "AI智能答疑", "order": 44,
+        },
+        "ai_api_key": {
+            "type": "password", "secret": True, "readonly": True, "label": "旧版 AI 密钥（已停用）",
+            "show_if": {"ai_enabled": "__retired__"},
+            "help": "仅兼容历史配置，启动即清空，不参与 AI 请求。",
+            "section": "AI智能答疑", "order": 45,
+        },
+        "ai_model": {
+            "type": "password", "secret": True, "readonly": True, "label": "旧版 AI 模型（已停用）",
+            "show_if": {"ai_enabled": "__retired__"},
+            "help": "仅兼容历史配置，启动即清空，不参与 AI 请求。",
+            "section": "AI智能答疑", "order": 46,
+        },
         "ai_requests_per_minute": {
             "type": "number", "default": 12, "min": 1, "max": 120, "step": 1,
             "label": "每分钟最多分析消息数",
@@ -183,3 +204,5 @@ __plugin__["changelog"] = "v0.1.5 修复文档关键词触发\n- 群内直接发
 __plugin__["changelog"] = "v0.1.6 扩展关键词与可选 AI 群聊答疑\n- 补齐常见主题别称、短关键词和口语提问，本地命中优先并保留简短来源回复\n- 新增独立 AI 接口、模型和敏感密钥配置，识别允许群组中的自然提问并根据内置 Wiki 作答\n- AI 默认关闭，不传历史或附件；提供每分钟限额、有限队列、超时、错误退避和停用取消\n- 保留 Bot 身份、群组范围、授权与资源检查、冷却防重和问题原文，闲聊及其他 Bot 命令不接管\n\n" + __plugin__["changelog"]
 
 __plugin__["changelog"] = "v0.1.7 AI 答疑接入平台服务\n- 统一使用平台 AI 文本能力及插件权限，模型和密钥由平台管理，无需独立配置接口\n- 移除独立接口、模型和密钥设置，启动时清空旧配置，不保留备用直连\n- 发送前复检平台 AI 可用权限，保留本地 Wiki 优先、限额、超时、取消与防重复回复\n\n" + __plugin__["changelog"]
+
+__plugin__["changelog"] = "v0.1.8 修复旧版 AI 配置保存\n- 保留隐藏的旧字段兼容声明，修复升级后提示包含未声明配置项\n- 旧接口、模型与密钥仍在启动时清空，清理前按敏感字段遮罩，新安装不创建旧配置\n- 不恢复独立 AI 设置或直连接口，智能答疑继续使用平台 AI 与权限\n\n" + __plugin__["changelog"]

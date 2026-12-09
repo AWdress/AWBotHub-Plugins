@@ -1033,8 +1033,9 @@ class ReleasePublisher:
 
 def _retire_legacy_ai_config(ctx):
     # The public config API merges updates; clear obsolete standalone settings
-    # rather than reaching into platform internals to remove keys. No secret is
-    # logged, migrated to another store, or used for a fallback request.
+    # rather than reaching into platform internals to remove keys. Their hidden
+    # schema declarations must remain: even empty keys face strict save checks.
+    # No secret is logged, migrated, or used for a fallback request.
     config = ctx.config
     retired = {key: "" for key in ("ai_base_url", "ai_api_key", "ai_model")
                if key in config and config[key] != ""}
