@@ -150,7 +150,6 @@ onBeforeUnmount(() => { alive = false; clearInterval(statusTimer) })
     <header class="nsk-page-head">
       <div>
         <h2>NodeSeek 签到</h2>
-        <p>Cookie 可直接签到；失效时使用对应账号密码通过 CloakBrowser 自动登录。</p>
       </div>
       <span class="nsk-state" :class="{busy: running}">{{ running ? '签到中' : '就绪' }}</span>
     </header>
@@ -161,7 +160,7 @@ onBeforeUnmount(() => { alive = false; clearInterval(statusTimer) })
       <div class="nsk-section-head">
         <div>
           <h3 id="account-title">账号与 Cookie</h3>
-          <p>账号逐个添加；多个 Cookie 仍用“ &amp; ”分隔，并与账号顺序对应。</p>
+          <p>多个 Cookie 用“ &amp; ”分隔，顺序与账号一致。</p>
         </div>
         <button class="nsk-secondary" type="button" :disabled="loading" @click="addAccount">添加账号</button>
       </div>
@@ -173,9 +172,9 @@ onBeforeUnmount(() => { alive = false; clearInterval(statusTimer) })
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
           </button>
         </div>
-        <small>留空也可以，插件会使用下方账密登录并获取 Cookie。</small>
+        <small>留空或失效时，使用对应账号密码重新登录。</small>
       </label>
-      <LoadingState v-if="loading" label="正在安全读取账号配置…" />
+      <LoadingState v-if="loading" label="正在读取账号…" />
       <EmptyState v-else-if="!form.accounts.length" title="尚未添加登录账号" description="已有有效 Cookie 时可以不添加。" />
       <div v-else class="nsk-account-list">
         <article v-for="(account, index) in form.accounts" :key="index" class="nsk-account-row">
@@ -208,7 +207,7 @@ onBeforeUnmount(() => { alive = false; clearInterval(statusTimer) })
     <section aria-labelledby="schedule-title">
       <h3 id="schedule-title">签到设置</h3>
       <div class="nsk-form-grid">
-        <label class="nsk-field nsk-wide"><span>签到 Cron</span><component :is="CronInput" :value="form.cron" @update="form.cron = $event" /><small>标准五段 Cron，默认每天 08:00。</small></label>
+        <label class="nsk-field nsk-wide"><span>签到 Cron</span><component :is="CronInput" :value="form.cron" @update="form.cron = $event" /></label>
         <HostField :host="host" name="timeout" :spec="{type:'number',label:'请求超时（秒）',min:5,max:120}" :value="form.timeout" @update="form.timeout=$event"><label class="nsk-field"><span>请求超时（秒）</span><input v-model.number="form.timeout" type="number" min="5" max="120"></label></HostField>
         <HostField :host="host" name="captcha_timeout" :spec="{type:'number',label:'浏览器验证超时（秒）',min:30,max:300}" :value="form.captcha_timeout" @update="form.captcha_timeout=$event"><label class="nsk-field"><span>浏览器验证超时（秒）</span><input v-model.number="form.captcha_timeout" type="number" min="30" max="300"></label></HostField>
       </div>

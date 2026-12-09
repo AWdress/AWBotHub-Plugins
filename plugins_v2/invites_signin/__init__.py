@@ -14,7 +14,7 @@ import requests
 __plugin__ = {
     "name": "药丸签到",
     "id": "invites_signin",
-    "version": "0.0.7",
+    "version": '0.0.8',
     "author": "AWdress",
     "description": "invites.fun 药丸论坛自动签到，支持账号密码登录、Cookie 保活、定时签到和历史记录。",
     "icon": "https://raw.githubusercontent.com/thsrite/MoviePilot-Plugins/main/icons/invites.png",
@@ -40,12 +40,12 @@ __plugin__ = {
         },
         "keepalive": {
             "type": "boolean", "default": True, "label": "每小时 Cookie 保活",
-            "help": "启用自动签到后，每小时整点访问一次论坛。",
+            "help": "需开启自动签到。",
             "section": "功能开关", "cols": 4, "order": 3,
         },
         "cookie": {
             "type": "password", "default": "", "label": "药丸 Cookie",
-            "help": "可选；已有 Cookie 时优先使用，失效后可用下方账号密码自动恢复。可用显示按钮受控查看。",
+            "help": "优先使用 Cookie；失效后用下方账号密码重新登录。",
             "section": "账号", "cols": 12, "order": 10,
         },
         "username": {
@@ -55,12 +55,11 @@ __plugin__ = {
         },
         "password": {
             "type": "password", "default": "", "label": "药丸密码",
-            "help": "仅在 Cookie/登录令牌无效时用于自动重新登录；可用显示按钮受控查看。",
             "section": "账号", "cols": 6, "order": 12,
         },
         "cron": {
             "type": "string", "format": "cron", "default": "0 9 * * *", "label": "签到 Cron",
-            "help": "标准五段 Cron，默认每天 09:00。整点失败时可换成非整点分钟。",
+            "help": "五段格式：分 时 日 月 星期。",
             "section": "定时", "cols": 6, "order": 20,
         },
         "history_days": {
@@ -270,6 +269,8 @@ def _keepalive(cookie: str, timeout: int, access_token: str = "", user_id: str =
 
 
 __plugin__["changelog"] = "v0.0.7 新增只读仪表盘卡片\n- 新增仪表盘签到结果卡片，不触发签到、登录或保活，不显示登录令牌\n\n" + __plugin__["changelog"]
+
+__plugin__["changelog"] = 'v0.0.8 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
 async def setup(ctx):
     global _run_lock

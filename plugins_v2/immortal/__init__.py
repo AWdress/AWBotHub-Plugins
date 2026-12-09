@@ -1,7 +1,7 @@
 """Immortal source-embedded integration for AWBotHub."""
 
 __plugin__ = {
-    "id": "immortal", "name": "Immortal", "version": '0.0.5', "author": "AWdress",
+    "id": "immortal", "name": "Immortal", "version": '0.0.6', "author": "AWdress",
     "scope": "standalone", "instance_mode": "shared", "plugin_api_version": 2,
     "render_mode": "vue", "webhook": False,
     "description": "内置 Immortal 资源、影片、演员、订阅和下载管理；无需另行运行 Immortal 服务。",
@@ -15,13 +15,13 @@ __plugin__ = {
     "resources": {"timeout_seconds": 7200, "max_concurrency": 8, "max_background_tasks": 36},
     "config_schema": {
         "auto_tasks": {"type": "boolean", "default": False, "label": "启用定时任务",
-                       "help": "默认关闭。开启后只运行管理界面中已启用的任务；使用北京时间。"},
+                       "help": "仅运行管理界面中已启用的任务，使用北京时间。"},
         "allow_downloads": {"type": "boolean", "default": False, "label": "允许提交下载",
-                            "help": "默认关闭。开启并保存后，手动下载或订阅任务才会向已配置的下载器提交文件。"},
+                            "help": "开启后可提交下载任务，可能产生下载流量。"},
         "notify_results": {"type": "boolean", "default": False, "label": "发送任务通知",
-                           "help": "使用平台的通知渠道，不在插件重复配置 Telegram 或企业微信凭证。"},
+                           "help": "使用平台通知渠道。"},
         "database_url": {"type": "password", "secret": True, "default": "", "label": "外部数据库地址（可留空）",
-                         "help": "留空使用插件独立 SQLite 数据库；已有 PostgreSQL 可填写连接地址并安装 psycopg2-binary。更换地址不会迁移旧数据。不要填写平台数据库。"},
+                         "help": "留空使用独立 SQLite；外部 PostgreSQL 需安装 psycopg2-binary。切换不迁移数据，请勿使用平台数据库。"},
     },
 }
 
@@ -29,6 +29,8 @@ _service = None
 __plugin__['changelog'] = 'v0.0.4 平台资源工作台\n- 内置管理台提供独立页面，运行状态与设置分开导航\n- 新增只读任务统计卡片，不请求数据库或外部服务\n\n' + __plugin__.get('changelog', '')
 
 __plugin__["changelog"] = 'v0.0.5 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
+
+__plugin__["changelog"] = 'v0.0.6 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
 
 async def setup(ctx):

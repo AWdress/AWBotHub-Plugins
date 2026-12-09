@@ -5,7 +5,7 @@ from .core import setup as _native_setup, teardown as _native_teardown
 
 __plugin__ = {'name': '插件开发探针',
  'id': 'probe',
- 'version': "2.0.2",
+ 'version': '2.0.3',
  'plugin_api_version': 2,
  'author': 'AWdress',
  'description': '开发插件时采集消息/会话/按钮/回调的完整信息：回复消息发 .probe 导出带访问路径的字段速查 + 原始结构；.cbprobe 抓 Bot 收到的回调。',
@@ -35,20 +35,19 @@ __plugin__ = {'name': '插件开发探针',
                                       'label': '删除命令消息',
                                       'cols': 3,
                                       'order': 1,
-                                      'section': '功能开关',
-                                      'help': '导出后是否删除你发出的命令本身。'},
+                                      'section': '功能开关'},
                    'command': {'type': 'string',
                                'default': '.probe',
                                'label': '探测命令',
                                'order': 10,
                                'section': '命令配置',
-                               'help': '自己发出、以此开头的消息会触发。/probe 与 .probe 等价。'},
+                               'help': '回复目标消息使用；/probe 与 .probe 等价。'},
                    'cb_command': {'type': 'string',
                                   'default': '.cbprobe',
                                   'label': '回调抓取开关命令',
                                   'order': 11,
                                   'section': '命令配置',
-                                  'help': '「命令 on」开启、「命令 off」关闭抓取 Bot 收到的内联按钮回调。仅 Bot 账号生效。'},
+                                  'help': '命令后加 on／off 开关；仅 Bot 账号生效。'},
                    'max_value_len': {'type': 'number',
                                      'min': 50,
                                      'max': 1000,
@@ -56,11 +55,13 @@ __plugin__ = {'name': '插件开发探针',
                                      'label': '单字段截断长度',
                                      'order': 20,
                                      'section': '输出设置',
-                                     'help': '速查区里文本类字段超过该长度会截断（原始结构区不截断）。'}},
+                                     'help': '仅截断速查区，原始结构保留完整内容。'}},
  'tags': ['网络探测', '延迟测试', '服务监控']}
 
 __plugin__["min_platform_version"] = "2.0.4.3"
 __plugin__["changelog"] = "v2.0.2 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
+
+__plugin__["changelog"] = 'v2.0.3 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 async def setup(ctx):
     await _native_setup(ctx)
 

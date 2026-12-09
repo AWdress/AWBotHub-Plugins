@@ -30,7 +30,7 @@ from ._quiz import (
 __plugin__ = {
     "name": "影巢答题红包",
     "id": "hdhive_quiz",
-    "version": "2.0.9",
+    "version": '2.1.0',
     "author": "AWdress",
     "scope": "user",
     "min_platform_version": "2.0.4.3",
@@ -54,6 +54,8 @@ __plugin__ = {
 __plugin__["changelog"] = "v2.0.8 修复答题群组名单\n- 已识别群组仅显示当前填写范围，移除无关或旧名称\n- 名单兼容中英文逗号、空白和数组；非空无效群组配置不再误放行\n\n" + __plugin__["changelog"]
 
 __plugin__["changelog"] = "v2.0.9 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
+
+__plugin__["changelog"] = 'v2.1.0 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
 DEFAULTS = {
     "enabled": False,

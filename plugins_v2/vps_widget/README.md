@@ -2,7 +2,7 @@
 
 AWBotHub 的影视榜单插件，参考 [MakkaPakka518/VPS-Widget](https://github.com/MakkaPakka518/VPS-Widget) 的产品功能与公开数据接口，使用独立实现的 Python 采集器和 Widget 生成器。不是 VPS 监控工具，也不启动独立 Node 服务或额外端口。
 
-版本：`0.0.4`。需要 Python 3.11 或更新版本，适用于 AWBotHub。
+版本：`0.0.5`。需要 Python 3.11 或更新版本，适用于 AWBotHub。
 
 ## 第一次使用
 

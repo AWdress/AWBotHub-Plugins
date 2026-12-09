@@ -5,7 +5,7 @@ from .core import setup as _core_setup, teardown as _core_teardown
 
 __plugin__ = {'name': 'AWBlackjack',
  'id': 'awblackjack',
- 'version': '2.0.2',
+ 'version': '2.0.3',
  'author': 'AWdress',
  'description': 'SpringSunday 21 点单账号自动挂机插件，通过 MQTT 与其他实例同步对局状态并协助处理平局。',
  'icon': 'https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/awblackjack.png',
@@ -59,7 +59,7 @@ __plugin__ = {'name': 'AWBlackjack',
  'config_schema': {'enabled': {'type': 'boolean',
                                'default': False,
                                'label': '启用自动挂机',
-                               'help': '保存并重新加载插件后启动。每个插件实例只配置一个站点账号。',
+                               'help': '每个实例仅配置一个站点账号；保存并重载后启动。',
                                'section': '功能开关',
                                'cols': 4,
                                'order': 1},
@@ -78,7 +78,7 @@ __plugin__ = {'name': 'AWBlackjack',
                    'my_id': {'type': 'number',
                              'default': 0,
                              'label': '站点用户 ID',
-                             'help': '用于 MQTT 区分不同实例，所有实例必须使用不同 ID。',
+                             'help': '各实例必须使用不同 ID。',
                              'section': '站点账号',
                              'cols': 4,
                              'order': 10},
@@ -257,6 +257,8 @@ __plugin__ = {'name': 'AWBlackjack',
                                       'order': 80}},
  'tags': ['二十一点', 'Telegram游戏', '积分下注'],
  'plugin_api_version': 2}
+
+__plugin__["changelog"] = 'v2.0.3 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
 async def setup(ctx):
     await _core_setup(ctx)

@@ -2,7 +2,7 @@
 from .core import setup, teardown
 
 __plugin__ = {
-    "id": "aw115mst", "name": "AW115MST", "version": '0.0.4', "plugin_api_version": 2,
+    "id": "aw115mst", "name": "AW115MST", "version": '0.0.5', "plugin_api_version": 2,
     "author": "AWdress", "scope": "bot", "render_mode": "vue",
     "description": "本地文件 SHA1 检测与 115 秒传入库，支持扫码登录、复制/移动分类、定时巡检、待秒传重检、可选真实上传和运行记录。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/aw115mst/logo.png",
@@ -57,3 +57,5 @@ __plugin__ = {
 __plugin__['changelog'] = 'v0.0.3 平台秒传工作台\n- 新增独立任务与文件记录页面、只读进度和文件状态统计\n- 卡片使用本地统计缓存，不扫描目录、不请求网盘\n\n' + __plugin__.get('changelog', '')
 
 __plugin__["changelog"] = 'v0.0.4 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
+
+__plugin__["changelog"] = 'v0.0.5 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]

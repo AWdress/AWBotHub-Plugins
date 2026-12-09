@@ -1,1 +1,0 @@
-import{importShared as o}from"./__federation_fn_import-E6wRZccp.js";import t from"./__federation_expose_Config-BZcLZ84J.js";const{openBlock:r,createBlock:c}=await o("vue"),u={__name:"Workspace",props:{host:{type:Object,required:!0}},setup(e){return(a,p)=>(r(),c(t,{host:e.host,workspace:""},null,8,["host"]))}};export{u as default};

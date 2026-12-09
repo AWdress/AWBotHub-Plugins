@@ -5,7 +5,7 @@ from .core import setup as _native_setup, teardown as _native_teardown
 
 __plugin__ = {'name': 'U2送糖',
  'id': 'u2_dmhy',
- 'version': "2.0.5",
+ 'version': '2.0.6',
  'plugin_api_version': 2,
  'requirements': ['httpx>=0.27', 'beautifulsoup4>=4.12', "Pillow>=10.0"],
  'author': 'AWdress',
@@ -40,7 +40,7 @@ __plugin__ = {'name': 'U2送糖',
                                      'enum': ['poster', 'receipt'],
                                      'options': [{'value': 'poster', 'label': '典藏海报'}, {'value': 'receipt', 'label': '简洁票据'}],
                                      'section': '限频与清理', 'order': 29,
-                                     'help': '图片仅显示顶部摘要，正文保留在同条消息图注；长名单仅展示前几名与总数。'},
+                                     'help': '长名单仅显示前几名和总数。'},
                    'cookie': {'type': 'password',
  'secret': True,
                               'default': '',
@@ -53,7 +53,7 @@ __plugin__ = {'name': 'U2送糖',
                                   'label': '单人命令',
                                   'section': '命令',
                                   'order': 20,
-                                  'help': '单人赠送命令。/u2 与 .u2 等价。'},
+                                  'help': '/u2 与 .u2 等价。'},
                    'u2s_command': {'type': 'string',
                                    'default': '.u2s',
                                    'label': '批量命令',
@@ -67,7 +67,7 @@ __plugin__ = {'name': 'U2送糖',
                                         'step': 10,
                                         'section': '限频与清理',
                                         'order': 30,
-                                        'help': '两次赠送的最小间隔（u2 站限频，建议 ≥300）。批量时每个之间也按此间隔。'},
+                                        'help': '含批量赠送；建议至少 300 秒，减少站点限流。'},
                    'result_delete': {'type': 'number',
                                      'default': 90,
                                      'label': '结果自动删除(秒)',
@@ -95,3 +95,5 @@ async def teardown(ctx):
     await _native_teardown(ctx)
 
 __plugin__["changelog"] = "v2.0.5 单条海报图文\n- 单人和批量送糖的最终结果使用靛蓝海报，保留逐人赠送结果。\n- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n\n" + __plugin__.get("changelog", "")
+
+__plugin__["changelog"] = 'v2.0.6 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]

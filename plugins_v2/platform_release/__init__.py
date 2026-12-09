@@ -3,7 +3,7 @@
 __plugin__ = {
     "id": "platform_release",
     "name": "开发者助手",
-    "version": "0.1.8",
+    "version": '0.1.9',
     "author": "AWdress",
     "scope": "bot",
     "instance_mode": "shared",
@@ -23,57 +23,52 @@ __plugin__ = {
             "enum": ["poster", "receipt"],
             "options": [{"value": "poster", "label": "典藏海报"}, {"value": "receipt", "label": "简洁票据"}],
             "section": "发布设置", "order": 5,
-            "help": "图片仅显示顶部摘要，更新节选保留在同条消息图注，完整发布说明通过 GitHub 原文链接查看。",
         },
         "auto_check": {
             "type": "boolean", "default": False, "label": "自动检查最新版本",
-            "help": "默认关闭。开启并保存后按下方间隔检查；首次发布所选类型中的最新版本。同版本的标题或正文修改后编辑原公告，不重复发送；不补发历史。",
+            "help": "只发布最新版本；同版本有变动时编辑原公告，不补发历史。",
             "section": "发布设置", "order": 1,
         },
         "include_prereleases": {
             "type": "boolean", "default": False, "label": "包含预发行版",
-            "help": "默认关闭，只检查正式版。开启后从正式版和预发行版中按发布时间选最新一条；不发送草稿、不补历史。关闭后若正式版更旧，也不会回发旧版。",
             "section": "发布设置", "order": 2,
         },
         "targets": {
             "type": "text", "default": "", "label": "发到哪些群组或频道",
-            "help": "每行填写一个群组/频道 ID（例如 -1001234567890）或公开用户名（例如 @your_channel）。不支持用户私聊。先把平台 Bot 加入目标；群组需发送消息、置顶权限，频道需发布消息、编辑消息权限（用于置顶）。发送后固定置顶首条。",
+            "help": "每行一个群组／频道 ID 或 @用户名，不支持私聊。Bot 需有发送及置顶权限；频道需有发布及编辑权限。",
             "section": "发布设置", "cols": 12, "order": 3,
         },
         "check_interval": {
             "type": "number", "default": 15, "min": 5, "max": 1440, "step": 1,
-            "label": "每隔多少分钟检查",
-            "help": "默认 15 分钟，每天最多约 96 次检查；可设 5～1440 分钟。使用缓存及 GitHub 条件请求，无变化不发消息，不持续占用浏览器。关闭自动检查后不创建定时任务。",
+            "label": "检查间隔（分钟）",
             "section": "发布设置", "order": 4,
         },
         "run_now": {
             "type": "action", "action": "run_now", "label": "检查并发布最新版本",
-            "help": "使用已保存的配置。未收到最新版本的目标会发送公告；同版本标题或正文变化时编辑原消息，保留首条消息和置顶；置顶失败时只补置顶。执行后关闭并重新打开配置页，在下方查看具体结果。",
             "section": "发布设置", "order": 10,
         },
         "show_status": {
             "type": "action", "action": "show_status", "label": "查看发布记录",
-            "help": "读取缓存、各目标发布和置顶状态，不发送消息；执行后关闭并重新打开配置页，在下方查看具体结果。",
             "section": "发布设置", "order": 11,
         },
         "retry_uncertain": {
             "type": "action", "action": "retry_uncertain", "danger": True,
             "label": "确认未发送并重试",
-            "help": "仅在目标群/频道核对确实未收到后使用；网络中断可能实际已发送，盲目重试会重复。只恢复发送结果不明确的目标，不清除成功记录。执行后关闭并重新打开配置页查看具体结果。",
+            "help": "先到目标会话确认未收到。网络中断时可能已送达，直接重试会重复发送。",
             "section": "发布设置", "order": 12,
         },
         "reformat_existing": {
             "type": "action", "action": "reformat_existing", "label": "更新已发布公告格式",
-            "help": "更新当前目标中仍有发送记录的原公告；不补发、不换版本，图片和置顶不变。记录缺失或消息已删除则无法更新。",
+            "help": "仅修改有记录的原公告，不补发；版本、图片和置顶不变。",
             "section": "发布设置", "order": 13,
         },
         "last_result": {
             "type": "info", "default": "尚未检查", "label": "检查结果与发布记录",
+            "help": "按钮使用已保存配置；执行后重新打开本页查看结果。",
             "section": "发布设置", "cols": 12, "order": 20,
         },
         "keyword_enabled": {
             "type": "boolean", "default": False, "label": "启用关键词回复",
-            "help": "默认关闭。开启后先匹配下方规则，命中只回复这一条，不再检索 Wiki。保留时间到后清理 Bot 答复及发送者的这条触发消息，附带图片或文件也会随整条消息删除，插件无法恢复；群内需授予 Bot 删除消息权限。不会回复其他机器人或频道广播消息。",
             "section": "关键词回复", "order": 30,
         },
         "keyword_rules": {
@@ -82,32 +77,31 @@ __plugin__ = {
                 {"keywords": "最新版本,版本", "match": "exact", "reply": "当前最新版本：{version}\n{release_url}"},
                 {"keywords": "帮助", "match": "exact", "reply": "使用文档：{wiki_url}\n提交问题请以 #bug反馈 开头，并说明版本、操作步骤和报错。"},
             ],
-            "help": "按列表顺序匹配，命中第一条后停止。多个关键词用逗号分隔；回复按纯文本发送，可换行。支持变量 {version}（最新版本）、{release_url}（发布链接）、{wiki_url}（使用文档）。修改后请保存。",
+            "help": "命中首条即停止。可用变量：{version} 版本号、{release_url} 发布链接、{wiki_url} 文档链接。",
             "fields": {
                 "keywords": {
                     "type": "string", "default": "", "label": "关键词",
-                    "help": "例如：最新版本,版本。多个关键词用英文或中文逗号分隔。",
+                    "help": "多个词用逗号分隔，如：最新版本,版本。",
                 },
                 "match": {
                     "type": "select", "default": "exact", "label": "匹配方式",
                     "options": [{"value": "exact", "label": "完全一致"}, {"value": "contains", "label": "包含关键词"}],
-                    "help": "完全一致：整条消息等于关键词；包含关键词：消息中出现关键词即可。",
                 },
                 "reply": {
                     "type": "text", "default": "", "label": "回复内容",
-                    "help": "直接填写要回复的文字，可换行；不解析 HTML 或 Markdown。",
+                    "help": "纯文本，可换行；不解析 HTML 或 Markdown。",
                 },
             },
             "section": "关键词回复", "cols": 12, "order": 31,
         },
         "wiki_enabled": {
             "type": "boolean", "default": False, "label": "启用 Wiki 问答",
-            "help": "默认关闭。在允许的群组直接提问或发送主题关键词即可，支持常见别称和口语表达。使用内置 13 篇官方手册简答并附来源，不请求在线 Wiki；关键词优先。只有另行启用 AI 智能答疑后，未命中的消息才会交给 AI 判断。",
+            "help": "群内直接提问即可；使用内置手册，随插件升级更新。自定义关键词优先。",
             "section": "Wiki问答", "order": 40,
         },
         "refresh_wiki": {
             "type": "action", "action": "refresh_wiki", "label": "重新读取内置文档",
-            "help": "重新读取插件包中的离线手册，不连接 GitHub Wiki，也不会下载新手册；手册随插件升级更新。执行后关闭并重新打开配置页，查看下方文档状态。",
+            "help": "仅重新读取本地手册，不下载新内容。重新打开本页查看状态。",
             "section": "Wiki问答", "order": 41,
         },
         "wiki_status": {
@@ -116,7 +110,7 @@ __plugin__ = {
         },
         "ai_enabled": {
             "type": "boolean", "default": False, "label": "启用 AI 智能答疑",
-            "help": "使用平台已配置并授权给本插件的 AI 文本能力，无需另填接口、密钥或模型。本地关键词和 Wiki 未命中时，判断群消息是否在询问 AWBotHub，并根据内置文档简短回答；闲聊不答复。开启后，候选文字及文档证据发送给平台选定的服务商，会尽力隐藏常见密钥；不上传历史、用户资料或附件，请勿发送敏感内容。独立于 Wiki 开关，默认关闭。",
+            "help": "需配置平台 AI 并授权本插件。仅分析本地问答未命中的提问；候选文字与文档会发送给模型服务商，请勿发送敏感信息。",
             "section": "AI智能答疑", "cols": 12, "order": 43,
         },
         # update_config merges; empty retired keys can remain in saved forms.
@@ -143,41 +137,39 @@ __plugin__ = {
         "ai_requests_per_minute": {
             "type": "number", "default": 12, "min": 1, "max": 120, "step": 1,
             "label": "每分钟最多分析消息数",
-            "help": "所有允许群组和私聊合计，默认 12 条；分析闲聊也可能计费。单请求顺序执行，最多排队 20 条，超限或等待超过 90 秒跳过，不补扫历史；本地命中的问题不占额度。",
+            "help": "所有回复会话共用；分析后未回复的消息也可能计费。",
             "section": "AI智能答疑", "order": 47,
         },
         "ai_timeout_seconds": {
             "type": "number", "default": 30, "min": 5, "max": 90, "step": 1,
             "label": "AI 请求超时（秒）",
-            "help": "限制等待平台 AI 的总时间，插件不自行重试；平台按自己的配置选择模型及故障回退。异常后暂停新 AI 请求 60 秒，本地问答继续可用。",
             "section": "AI智能答疑", "order": 48,
         },
         "ai_max_tokens": {
             "type": "number", "default": 500, "min": 128, "max": 1500, "step": 1,
             "label": "AI 输出 Token 上限",
-            "help": "只限制输出，不限制输入计费。每次 AI 分析会提交内置问答摘要及少量原文，以识别不同说法；最终答案仍保持简短并附来源，依据不足时只提示补充问题。",
+            "help": "仅限制输出，不限制输入计费。",
             "section": "AI智能答疑", "order": 49,
         },
         "bug_feedback_enabled": {
             "type": "boolean", "default": False, "label": "启用问题反馈",
-            "help": "默认关闭。用户以 #bug反馈 开头发送问题，Bot 通知平台主人；内容不规范时提示填写方式。建议包含版本、问题、操作步骤和报错，勿发送 Cookie、密码或 API 密钥。主人收件人读取平台默认 Bot 私聊接收人；未填写时由平台账号 SDK 解析，只接受正数用户 ID。主人须先私聊此 Bot 并发送 /start；通知成功后才回复已送达，主人收到的反馈不会自动删除。",
+            "help": "以 #bug反馈 开头，私聊通知平台主人；勿附密码或密钥。需设置 Bot 私聊接收人，对方先向 Bot 发送 /start。",
             "section": "问题反馈", "cols": 12, "order": 50,
         },
         "reply_chats": {
             "type": "text", "default": "", "label": "在哪些群组回复",
-            "help": "每行填写一个负数群组 ID（如 -1001234567890）或 @群组用户名；留空沿用发布目标中的群组。Wiki、关键词和 AI 均遵守此范围；开启任一回复功能后 Bot 私聊可用。频道广播不答复，讨论群单独填写。群内需把 Bot 设为管理员，或在 BotFather 关闭 Privacy Mode 后重新加群，才能收到普通文字。只使用平台 Bot。",
+            "help": "每行一个负数群组 ID 或 @用户名；留空沿用发布群组，讨论群单独填写。Bot 需为管理员，或关闭 Privacy Mode 后重新加群，才能收到普通消息。",
             "section": "回复范围与清理", "cols": 12, "order": 60,
         },
         "reply_delete_seconds": {
             "type": "number", "default": 60, "min": 0, "max": 86400, "step": 1,
-            "label": "回复保留多少秒",
-            "help": "默认 60 秒，最长 86400 秒（1 天）。关键词命中后，到期清理 Bot 答复及发送者的触发消息，附带图片或文件也会随整条消息删除，插件无法恢复；群内需 Bot 删除消息权限。Wiki 问题和反馈原文保留，只清理 Bot 临时答复；发布公告（含置顶公告）与主人收到的反馈不清理。0 只让后续消息不再入队，不取消已有待删任务。手动置顶临时答复仍按时清理；重启恢复，停用期间不执行。",
+            "label": "回复保留时间（秒）",
+            "help": "到期删除临时答复；关键词触发原消息及其附件也会删除，无法恢复，需 Bot 删除权限。Wiki 问题、反馈原文和公告保留。0 仅停止新增删除任务。",
             "section": "回复范围与清理", "order": 61,
         },
         "reply_cooldown": {
             "type": "number", "default": 15, "min": 3, "max": 300, "step": 1,
             "label": "同一用户回复间隔（秒）",
-            "help": "默认 15 秒，可设 3～300 秒。同一用户短时间连续发消息只回复一次，避免刷屏。",
             "section": "回复范围与清理", "order": 62,
         },
     },
@@ -206,3 +198,5 @@ __plugin__["changelog"] = "v0.1.6 扩展关键词与可选 AI 群聊答疑\n- �
 __plugin__["changelog"] = "v0.1.7 AI 答疑接入平台服务\n- 统一使用平台 AI 文本能力及插件权限，模型和密钥由平台管理，无需独立配置接口\n- 移除独立接口、模型和密钥设置，启动时清空旧配置，不保留备用直连\n- 发送前复检平台 AI 可用权限，保留本地 Wiki 优先、限额、超时、取消与防重复回复\n\n" + __plugin__["changelog"]
 
 __plugin__["changelog"] = "v0.1.8 修复旧版 AI 配置保存\n- 保留隐藏的旧字段兼容声明，修复升级后提示包含未声明配置项\n- 旧接口、模型与密钥仍在启动时清空，清理前按敏感字段遮罩，新安装不创建旧配置\n- 不恢复独立 AI 设置或直连接口，智能答疑继续使用平台 AI 与权限\n\n" + __plugin__["changelog"]
+
+__plugin__["changelog"] = 'v0.1.9 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]

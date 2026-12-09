@@ -102,7 +102,6 @@ onBeforeUnmount(() => { alive = false; clearInterval(timer) })
     <header class="gpc-page-head">
       <div>
         <h2>GPT-GOD 自动签到</h2>
-        <p>逐个管理签到账号，密码默认隐藏并由平台受控保存。</p>
       </div>
       <span class="gpc-state" :class="{busy: status.running}">{{ status.running ? '签到中' : '就绪' }}</span>
     </header>
@@ -120,10 +119,10 @@ onBeforeUnmount(() => { alive = false; clearInterval(timer) })
 
     <section aria-labelledby="accounts-title">
       <div class="gpc-section-head">
-        <div><h3 id="accounts-title">签到账号</h3><p>一个账号一行，支持独立添加和删除。</p></div>
+        <div><h3 id="accounts-title">签到账号</h3></div>
         <button class="gpc-secondary" type="button" :disabled="loading" @click="addAccount">添加账号</button>
       </div>
-      <LoadingState v-if="loading" label="正在安全读取账号配置…" />
+      <LoadingState v-if="loading" label="正在读取账号…" />
       <EmptyState v-else-if="!form.accounts.length" title="尚未添加账号" description="点击“添加账号”开始配置。" />
       <div v-else class="gpc-account-list">
         <article v-for="(account, index) in form.accounts" :key="index" class="gpc-account-row">

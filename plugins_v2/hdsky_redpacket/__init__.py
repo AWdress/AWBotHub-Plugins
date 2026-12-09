@@ -5,7 +5,7 @@ from .core import setup as _native_setup, teardown as _native_teardown
 
 __plugin__ = {'name': '拼手气红包(HDSKY)',
  'id': 'hdsky_redpacket',
- 'version': '2.0.6',
+ 'version': '2.0.7',
  'plugin_api_version': 2,
  'author': 'AWdress',
  'scope': 'user',
@@ -36,8 +36,7 @@ __plugin__ = {'name': '拼手气红包(HDSKY)',
                                       'label': '启用拼手气红包',
                                       'cols': 3,
                                       'order': 1,
-                                      'section': '功能开关',
-                                      'help': '检测「拼手气红包」消息并自动点击「抢红包」内联按钮。'},
+                                      'section': '功能开关'},
                    'button_pre_send': {'type': 'boolean',
                                        'default': False,
                                        'label': '发言占位（/red前）',
@@ -45,14 +44,13 @@ __plugin__ = {'name': '拼手气红包(HDSKY)',
                                        'order': 2,
                                        'section': '功能开关',
                                        'show_if': {'button_enabled': True},
-                                       'help': '检测到 /red 发包命令时先发一条消息占位（随即删除），应对「限最近发言人」。'},
+                                       'help': '检测到 /red 时发送并立即删除占位消息，用于“限最近发言人”红包。'},
                    'notify_owner': {'type': 'boolean',
                                     'default': True,
                                     'label': '抢包结果通知我',
                                     'cols': 3,
                                     'order': 3,
-                                    'section': '功能开关',
-                                    'help': '抢到/失败时用机器人通知平台主人。'},
+                                    'section': '功能开关'},
                    'button_groups': {'type': 'chat',
                                      'default': [],
                                      'label': '监听群组ID',
@@ -79,6 +77,8 @@ __plugin__ = {'name': '拼手气红包(HDSKY)',
                                             'show_if': {'button_enabled': True}}},
  'tags': ['天空红包', '自动领取', '动态密码']}
 __plugin__["changelog"] = "v2.0.6 修复监听群组名称残留\n- 清空会话配置或没有可用客户端时清除旧的已识别名称\n- 仅修正辅助名称显示，不改变定时、监听或转发的生效范围与权限\n\n" + __plugin__["changelog"]
+
+__plugin__["changelog"] = 'v2.0.7 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
 async def setup(ctx):
     await _native_setup(ctx)

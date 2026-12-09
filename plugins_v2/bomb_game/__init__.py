@@ -13,7 +13,7 @@ from .helpers import (configured_id_allowed, extract_amount, is_continuous_comma
 from .state import GameStateManager
 
 __plugin__ = {
-    "id": "bomb_game", "name": "数字炸弹", "version": "2.0.4",
+    "id": "bomb_game", "name": "数字炸弹", "version": '2.0.5',
     "author": "AWdress", "scope": "user", "plugin_api_version": 2,
     "description": "群内数字炸弹竞猜：开启后群友回复+金额参与组奖池，轮流猜数字，猜中/范围耗尽即爆炸，中奖者按比例分奖池。",
     "requirements": ["Pillow>=10.0"],
@@ -214,3 +214,5 @@ async def teardown(ctx):
     ctx.log.info("[数字炸弹] 已停用")
 
 __plugin__["changelog"] = "v2.0.4 单条海报图文\n- 报名、开局、进展和结算统一海报；报名名单原地更新，不改变回复参与目标。\n- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n\n" + __plugin__.get("changelog", "")
+
+__plugin__["changelog"] = 'v2.0.5 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]

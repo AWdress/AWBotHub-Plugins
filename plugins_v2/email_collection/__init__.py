@@ -19,7 +19,7 @@ from urllib.parse import unquote, urlsplit
 __plugin__ = {
     "name": "邮件集",
     "id": "email_collection",
-    "version": '0.1.0',
+    "version": '0.1.1',
     "author": "AWdress",
     "description": "近实时轮询多个 IMAP 邮箱，支持已读回查、验证码识别、关键词过滤和 AI 邮件概要。",
     "icon": "https://raw.githubusercontent.com/EWEDLCM/MoviePilot-Plugins/main/icons/yjj.png",
@@ -35,7 +35,6 @@ __plugin__ = {
         "enabled": {"type": "boolean", "default": False, "label": "启用邮件监控", "section": "功能开关", "order": 1},
         "push_all": {
             "type": "boolean", "default": False, "label": "推送所有新邮件（忽略筛选）",
-            "help": "开启后普通邮件也会推送；关闭后只推送命中关键词或验证码的邮件。",
             "section": "功能开关", "order": 2,
         },
         "ai_verification": {"type": "boolean", "default": False, "label": "AI 验证码识别", "help": "通过平台统一 AI 识别邮件正文或图片中的验证码。", "section": "AI 功能", "order": 30},
@@ -45,7 +44,7 @@ __plugin__ = {
         "ai_timeout": {"type": "number", "default": 60, "min": 10, "max": 180, "step": 1, "label": "AI 超时（秒）", "section": "AI 功能", "order": 34},
         "mailboxes": {
             "type": "list", "default": [], "label": "邮箱账号", "item_label": "邮箱",
-            "secret": True, "help": "逐个添加邮箱，授权码默认隐藏并由平台受控保存。",
+            "secret": True,
             "section": "邮箱", "cols": 12, "order": 10,
             "fields": {
                 "provider": {
@@ -65,14 +64,14 @@ __plugin__ = {
         },
         "keywords": {"type": "string", "default": "验证码|重要通知|账单|订单", "label": "关键词（用 | 分隔）", "section": "过滤", "order": 20},
         "poll_seconds": {"type": "number", "default": 30, "min": 10, "max": 300, "label": "轮询间隔（秒）", "section": "运行设置", "order": 21},
-        "manual_check_limit": {"type": "number", "default": 10, "min": 1, "max": 500, "step": 1, "label": "立即检查回查数量", "help": "点击立即检查时，每个邮箱回查最近多少封邮件；包含已读和未读邮件。", "section": "运行设置", "order": 22},
+        "manual_check_limit": {"type": "number", "default": 10, "min": 1, "max": 500, "step": 1, "label": "立即检查回查数量", "help": "每个邮箱分别计数，包含已读邮件。", "section": "运行设置", "order": 22},
         "imap_proxy_url": {
             "type": "password", "default": "", "secret": True,
             "label": "IMAP 代理地址",
-            "help": "容器无法直连 993 端口时填写；支持 http://、socks5:// 和 socks5h://，留空使用 IPv4 直连。",
+            "help": "无法直连时填写；支持 http://、socks5://、socks5h://，留空直连。",
             "section": "运行设置", "order": 23,
         },
-        "check_now": {"type": "action", "label": "立即检查", "action": "check_now", "help": "立即回查近期已读和未读邮件，已处理邮件不会重复推送。", "section": "操作", "cols": 6, "order": 40},
+        "check_now": {"type": "action", "label": "立即检查", "action": "check_now", "help": "包含近期已读邮件，已处理的不重复推送。", "section": "操作", "cols": 6, "order": 40},
     },
 }
 
@@ -92,6 +91,8 @@ __plugin__["changelog"] = (
 )
 
 __plugin__["changelog"] = 'v0.1.0 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
+
+__plugin__["changelog"] = 'v0.1.1 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
 PROVIDER_HOSTS = {
     "qq": "imap.qq.com",

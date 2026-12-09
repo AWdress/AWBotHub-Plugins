@@ -32,10 +32,10 @@ onBeforeUnmount(() => { mounted = false })
 const busy = computed(() => loading.value || saving.value || !!acting.value || !!revealing.value || confirming.value)
 const dirty = computed(() => loaded.value && JSON.stringify(configPayload(schema, values.value)) !== JSON.stringify(baseline.value))
 const tabs = [
-  { id: 'print', label: '打印设置', title: '连接打印机', note: '先设置连接，再保存并检查。打印机地址不是管理网页地址。' },
-  { id: 'family', label: '家人权限', title: '允许谁打印', note: '机器人与企业微信应用从平台读取，这里只设置允许使用的家人。' },
-  { id: 'tools', label: '任务与工具', title: '任务与连接', note: '点击后才查询，不会自动打印。工具使用已保存的设置。' },
-  { id: 'help', label: '使用帮助', title: '怎么开始使用', note: 'Telegram 直接发文件；企微／微信发照片，文档先回复“打印文件”。详细说明按需展开。' },
+  { id: 'print', label: '打印设置', title: '连接打印机', note: '' },
+  { id: 'family', label: '家人权限', title: '允许谁打印', note: '' },
+  { id: 'tools', label: '任务与工具', title: '任务与连接', note: '工具使用已保存的设置。' },
+  { id: 'help', label: '使用帮助', title: '使用帮助', note: '' },
 ]
 const activeTab = ref('print')
 const formElement = ref(null)
@@ -99,23 +99,6 @@ const shortLabels = {
   ipp_timeout_seconds: '连接超时（秒）', default_copies: '默认份数', max_copies: '最多份数',
   max_pages: '最多页数', max_file_mb: '文件上限（MB）', max_queue: '未结束任务上限',
   max_storage_mb: '缓存上限（MB）', retention_hours: '文件保留（小时）',
-}
-const shortHints = {
-  print_mode: '支持 IPP 的网络打印机选直连；USB 打印机等通过 Windows 电脑打印。',
-  print_color_mode: '默认跟随打印机。选黑白后，新文件按黑白打印；已收到的文件不变。设备不支持时会提示。',
-  wecom_reply_mode: '默认文字指令。企微 App 可切换按钮卡片；微信插件／微工作台请保留文字，避免看不到按钮。',
-  ipp_url: '填写平台能够访问的 IPP 地址。同一局域网不需要 FRP。',
-  device_id: '与电脑端 device_id 一致。', device_token: '留空时先生成密钥，再点眼睛查看，复制到电脑端。',
-  printer_name: '留空使用电脑端默认打印机。', telegram_users: '数字 ID，每行一个；留空不允许任何人。',
-  wecom_users: '通讯录 UserID，每行一个；同一成员也须在平台回调名单中授权。',
-  public_base_url: '企微／微信上传 PDF 必填。填写手机能访问的平台 HTTPS 地址，有部署子路径也要带上；不是打印机地址。',
-  enabled: '默认关闭。连接和家人名单设置完成后再开启。',
-  auto_print: '默认关闭。保持关闭时，家人回复“打印”后才开始，避免误打。',
-  ipp_printer_uri: '通常留空，由打印机自动提供。', ipp_timeout_seconds: '默认 30 秒，范围 5–120 秒。',
-  default_copies: '默认 1 份。', max_copies: '默认 3 份，最多 5 份。',
-  max_pages: '默认 50 页，超限拒绝整份文件。', max_file_mb: '默认 20 MB；企微最高 20 MB。',
-  max_queue: '默认 30 个，包含待核查任务。', max_storage_mb: '默认 200 MB。',
-  retention_hours: '默认 24 小时，不会自动重打。',
 }
 function fieldLabel(key, spec) { return shortLabels[key] || spec.label || key }
 function actionHint(key, spec) {
@@ -371,7 +354,7 @@ onMounted(load)
         class="tab-panel" role="tabpanel" :aria-labelledby="`rp-tab-${tab.id}`" tabindex="0">
         <header class="page-heading">
           <h3>{{ tab.title }}</h3>
-          <p>{{ tab.note }}</p>
+          <p v-if="tab.note">{{ tab.note }}</p>
         </header>
 
         <template v-for="section in sections.filter((item) => item.tab === tab.id)" :key="section.id">
@@ -380,7 +363,7 @@ onMounted(load)
           :aria-label="section.title || tab.title">
           <template v-if="section.id === 'advanced'">
             <label class="advanced-toggle" for="rp-show_advanced" data-field="show_advanced">
-              <span><strong>高级设置</strong><small>份数、文件限制与保留时间，通常保持默认即可。</small></span>
+              <span><strong>高级设置</strong></span>
               <input id="rp-show_advanced" type="checkbox" role="switch" :checked="values.show_advanced === true"
                 :disabled="busy" aria-label="显示高级设置" @change="update('show_advanced', $event.target.checked)">
             </label>
@@ -401,12 +384,12 @@ onMounted(load)
                 <div class="tool-main">
                   <button type="button" class="button" :class="{ danger: spec.danger }" :disabled="busy"
                     @click="requestAction(key, spec)">{{ acting === key ? '正在执行…' : spec.label || key }}</button>
-                  <p class="help">{{ actionHint(key, spec) }}</p>
+                  <p v-if="spec.help" class="help">{{ spec.help }}</p>
                 </div>
               </template>
               <template v-else-if="spec.type === 'boolean'">
                 <label class="switch-row" :for="`rp-${key}`">
-                  <span><strong>{{ fieldLabel(key, spec) }}</strong><small>{{ shortHints[key] || spec.help }}</small></span>
+                  <span><strong>{{ fieldLabel(key, spec) }}</strong><small v-if="spec.help">{{ spec.help }}</small></span>
                   <input :id="`rp-${key}`" type="checkbox" role="switch" :checked="values[key] === true"
                     :disabled="busy" :aria-label="spec.label" @change="update(key, $event.target.checked)">
                 </label>
@@ -416,7 +399,7 @@ onMounted(load)
                 <div v-if="spec.type === 'password' || spec.secret" class="secret-input">
                   <input :id="`rp-${key}`" :type="visibleSecrets[key] ? 'text' : 'password'" :value="values[key] ?? ''"
                     :disabled="busy || (key === 'device_token' && secretSyncRequired)" autocomplete="off"
-                    :aria-label="spec.label" :aria-describedby="`rp-help-${key}`" @input="update(key, $event.target.value)">
+                    :aria-label="spec.label" :aria-describedby="spec.help ? `rp-help-${key}` : undefined" @input="update(key, $event.target.value)">
                   <button type="button" class="eye" :disabled="busy || (key === 'device_token' && secretSyncRequired)"
                     :aria-label="`${visibleSecrets[key] ? '隐藏' : '查看'}${spec.label}`" :aria-pressed="!!visibleSecrets[key]" @click="toggleSecret(key)">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -425,24 +408,20 @@ onMounted(load)
                   </button>
                 </div>
                 <textarea v-else-if="spec.type === 'text'" :id="`rp-${key}`" rows="3" :value="values[key] ?? ''"
-                  :disabled="busy" :aria-label="spec.label" :aria-describedby="`rp-help-${key}`" @input="update(key, $event.target.value)" />
+                  :disabled="busy" :aria-label="spec.label" :aria-describedby="spec.help ? `rp-help-${key}` : undefined" @input="update(key, $event.target.value)" />
                 <select v-else-if="spec.type === 'select'" :id="`rp-${key}`" :value="values[key]" :disabled="busy"
-                  :aria-label="spec.label" :aria-describedby="`rp-help-${key}`" :aria-invalid="!!errors[key]" @change="selectChange(key, spec, $event)">
+                  :aria-label="spec.label" :aria-describedby="spec.help ? `rp-help-${key}` : undefined" :aria-invalid="!!errors[key]" @change="selectChange(key, spec, $event)">
                   <option v-if="emptySelect(key, spec)" :value="values[key]" disabled>请选择{{ fieldLabel(key, spec) }}</option>
                   <option v-for="option in options(spec)" :key="String(option.value)" :value="option.value">{{ option.label }}</option>
                 </select>
                 <fieldset v-else-if="spec.type === 'number'" class="host-field" :disabled="busy"><HostField :host="host" :name="key" :spec="{ ...spec, label: fieldLabel(key, spec), help: '' }" :value="values[key] ?? ''" @update="update(key, $event)"><input :id="`rp-${key}`" type="number" :min="spec.min" :max="spec.max"
                   :step="spec.step ?? 1" :value="values[key] ?? ''" :disabled="busy" :aria-label="spec.label"
-                  :aria-describedby="`rp-help-${key}`" :aria-invalid="!!errors[key]"
+                  :aria-describedby="spec.help ? `rp-help-${key}` : undefined" :aria-invalid="!!errors[key]"
                   @input="update(key, $event.target.value === '' ? '' : Number($event.target.value))"></HostField></fieldset>
                 <input v-else :id="`rp-${key}`" type="text" :value="values[key] ?? ''" :disabled="busy"
-                  :aria-label="spec.label" :aria-describedby="`rp-help-${key}`" :aria-invalid="!!errors[key]"
+                  :aria-label="spec.label" :aria-describedby="spec.help ? `rp-help-${key}` : undefined" :aria-invalid="!!errors[key]"
                   @input="update(key, $event.target.value)">
-                <p v-if="shortHints[key]" :id="`rp-help-${key}`" class="help">{{ shortHints[key] }}</p>
-                <details v-if="spec.help" class="field-help">
-                  <summary>详细说明</summary>
-                  <p :id="shortHints[key] ? undefined : `rp-help-${key}`">{{ spec.help }}</p>
-                </details>
+                <p v-if="spec.help" :id="`rp-help-${key}`" class="help">{{ spec.help }}</p>
                 <p v-if="errors[key]" class="field-error" role="alert">{{ errors[key] }}</p>
               </template>
             </div>
@@ -458,7 +437,6 @@ onMounted(load)
       <footer class="savebar">
         <p :class="{ error: saveFailed && saveNotice, changed: dirty && !saveNotice }" role="status">
           {{ saveNotice || (dirty ? '有未保存的更改' : '设置已读取') }}
-          <small v-if="!saveNotice">{{ dirty ? '切换分类不会丢失填写，保存后才生效。' : '保存不会发送打印任务。' }}</small>
         </p>
         <button type="submit" class="button primary" :disabled="busy || secretSyncRequired">{{ saving ? '正在保存…' : '保存配置' }}</button>
       </footer>

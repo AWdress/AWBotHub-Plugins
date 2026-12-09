@@ -28,7 +28,7 @@ from ._charts import DEFAULTS as CHART_DEFAULTS, CATALOG as CHART_CATALOG, SOURC
 __plugin__ = {
     "name": "NextFind 助手",
     "id": "auto_subscribe",
-    "version": '2.4.7',
+    "version": '2.4.8',
     "author": "AWdress",
     "description": "NextFind 资源、订阅与本地媒体库助手，支持榜单订阅、缺集补订、资源查询和管理。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/auto_subscribe/logo.png",
@@ -127,6 +127,8 @@ __plugin__["changelog"] = 'v2.4.5 接入平台 UI 工具箱\n- 配置与功能�
 __plugin__["changelog"] = "v2.4.6 已退订自动恢复改为可选\n- 新增已退订自动恢复开关，默认关闭，避免 NextFind 无资源取消后反复订阅\n- 榜单与缺集订阅共用已创建记录去重，保留新作品订阅和手动管理\n- 开启后按原规则核对未收齐旧订阅，主动取消仍不自动订回\n\n" + __plugin__["changelog"]
 
 __plugin__["changelog"] = "v2.4.7 核对剧集续播、季名与缺集去重\n- 剧集年份按 TMDB 实际已播集核对，季名与篇名不凭相似度猜测\n- 猫眼初始化等待完整有效的官网响应，避免刷新中断导致整批失败\n- 缺集订阅先校验 NextFind 身份一致性，保留现有订阅与退订保护\n\n" + __plugin__["changelog"]
+
+__plugin__["changelog"] = 'v2.4.8 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
 # 配置默认值（vue 模式无 config_schema，默认值集中在此，供定时任务/后端读取；
 # 前端 Config.vue 也用同一套默认初始化表单）。

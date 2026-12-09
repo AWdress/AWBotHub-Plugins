@@ -16,7 +16,7 @@ import requests
 __plugin__ = {
     "name": "百度贴吧签到",
     "id": "tieba_signin",
-    "version": "0.1.6",
+    "version": '0.1.7',
     "author": "AWdress",
     "description": "使用百度贴吧 Cookie 自动完成关注贴吧签到，支持多账号、定时执行，通知显示简洁统计，完整吧名及结果保留在记录中。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/tieba_signin/logo.png",
@@ -72,7 +72,6 @@ __plugin__ = {
         "accounts": {
             "type": "list", "default": [],
             "label": "贴吧账号", "item_label": "账号",
-            "help": "逐个添加账号；Cookie 默认隐藏，可按行点击眼睛查看。",
             "section": "账号", "cols": 12, "order": 10,
             "fields": {
                 "name": {"type": "string", "label": "账号名称"},
@@ -81,8 +80,8 @@ __plugin__ = {
         },
         # 旧版本/误填配置可能残留顶层 cookie；隐藏声明仅用于一次性清理，界面不展示。
         "cookie": {"type": "password", "default": "", "secret": True, "show_if": {"_legacy_cookie_visible": True}, "label": ""},
-        "delay": {"type": "number", "default": 3, "min": 0, "max": 15, "step": 1, "label": "贴吧间隔（秒）", "help": "每个贴吧签到请求之间的间隔，避免触发频率限制。", "section": "签到设置", "order": 20},
-        "cron": {"type": "string", "format": "cron", "default": "5 8 * * *", "label": "签到 Cron", "help": "标准五段 Cron，默认每天 08:05。", "section": "签到设置", "order": 21},
+        "delay": {"type": "number", "default": 3, "min": 0, "max": 15, "step": 1, "label": "贴吧间隔（秒）", "section": "签到设置", "order": 20},
+        "cron": {"type": "string", "format": "cron", "default": "5 8 * * *", "label": "签到 Cron", "help": "五段格式：分 时 日 月 星期。", "section": "签到设置", "order": 21},
         "timeout": {"type": "number", "default": 30, "min": 5, "max": 120, "step": 1, "label": "请求超时（秒）", "section": "签到设置", "order": 22},
         "run_now": {"type": "action", "label": "立即签到", "action": "run_now", "section": "操作", "cols": 6, "order": 30},
         "last_result": {"type": "info", "default": "尚未运行", "label": "最近结果", "section": "运行状态", "cols": 12, "order": 40},
@@ -514,6 +513,8 @@ async def _browser_signin_one(account: Dict[str, str], delay: int, timeout: int,
 
 
 __plugin__["changelog"] = "v0.1.6 新增只读仪表盘卡片\n- 新增仪表盘签到结果卡片，仅读取本实例已保存统计，不自动发起签到\n\n" + __plugin__["changelog"]
+
+__plugin__["changelog"] = 'v0.1.7 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
 async def setup(ctx):
     global _run_lock

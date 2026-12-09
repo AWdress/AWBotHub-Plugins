@@ -21,7 +21,7 @@ from ._snatch import TokenSnatcher, extract_text
 __plugin__ = {
     "name": "影巢口令红包（测试）",
     "id": "yingchao_redpacket",
-    "version": "2.0.6",
+    "version": '2.0.7',
     "author": "AWdress",
     "scope": "user",
     "default_enabled": False,
@@ -33,37 +33,36 @@ __plugin__ = {
         "token_enabled": {
             "type": "boolean", "default": False, "label": "启用口令红包监控",
             "cols": 3, "order": 1, "section": "功能开关",
-            "help": "监控指定发包人发的「口令红包」（图片/文档口令），OCR识别或复制他人口令参与。属影巢测试功能。",
+            "help": "会以你的账号在群内发送口令，请仅添加可信发包人。",
         },
         "token_ocr_enabled": {
             "type": "boolean", "default": False, "label": "启用OCR识别图片口令",
             "cols": 3, "order": 2, "section": "功能开关",
             "show_if": {"token_enabled": True},
-            "help": "开启则用 ddddocr 识别图片口令自动参与（识别率较低，失败自动退回复制模式）；关闭则只复制他人已确认的口令（更稳）。需安装 ddddocr，未安装时自动降级为复制模式。",
+            "help": "需安装 ddddocr；识别失败或关闭时，改为复制他人已确认的口令。",
         },
         "token_trap_detection": {
             "type": "boolean", "default": True, "label": "口令陷阱检测",
             "cols": 3, "order": 3, "section": "功能开关",
             "show_if": {"token_enabled": True},
-            "help": "发送口令前检查危险/可疑关键词。命令前缀与注入字符始终拦截，不受此开关影响。",
+            "help": "拦截命中关键词的口令；命令前缀与注入字符始终拦截。",
         },
         "notify_owner": {
             "type": "boolean", "default": True, "label": "抢包结果通知我",
             "cols": 3, "order": 4, "section": "功能开关",
-            "help": "抢到/拦截/失败时用机器人通知平台主人。",
         },
         "token_targets": {
             "type": "text", "default": "", "label": "监控发包人",
             "order": 10, "section": "参数配置",
             "show_if": {"token_enabled": True},
-            "help": "一行一个，格式 `用户ID 备注` 或 `用户ID`。只抢这些人发的口令红包。",
+            "help": "每行一个用户 ID，可在空格后添加备注。",
         },
         "token_join_delay": {
             "type": "slider", "default": 0, "label": "参与延迟(秒)",
             "min": 0, "max": 60, "step": 1,
             "order": 11, "section": "参数配置",
             "show_if": {"token_enabled": True},
-            "help": "识别/复制到口令后等待多少秒再发送，0=立即。",
+            "help": "0 为立即发送。",
         },
         "token_trap_keywords": {
             "type": "text",
@@ -75,6 +74,8 @@ __plugin__ = {
         },
     },
 }
+
+__plugin__["changelog"] = 'v2.0.7 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
 # 口令红包状态机（setup 时创建）
 _snatcher: TokenSnatcher | None = None

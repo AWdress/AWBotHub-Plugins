@@ -160,7 +160,7 @@ onBeforeUnmount(() => { alive = false; clearInterval(timer) })
     <header class="ecl-page-head">
       <div>
         <h2>邮件集</h2>
-        <p>后台按间隔检查未读邮件；立即检查会回查近期已读和未读邮件。</p>
+        <p>后台只查未读邮件；立即检查包含近期已读邮件。</p>
       </div>
       <span class="ecl-state" :class="{busy: running || checking}">{{ running || checking ? '检查中' : '就绪' }}</span>
     </header>
@@ -169,10 +169,10 @@ onBeforeUnmount(() => { alive = false; clearInterval(timer) })
 
     <section aria-labelledby="mailboxes-title">
       <div class="ecl-section-head">
-        <div><h3 id="mailboxes-title">邮箱账号</h3><p>每个邮箱单独选择服务商，授权码默认隐藏。</p></div>
+        <div><h3 id="mailboxes-title">邮箱账号</h3></div>
         <button class="ecl-secondary" type="button" :disabled="loading" @click="addMailbox">添加邮箱</button>
       </div>
-      <LoadingState v-if="loading" label="正在安全读取邮箱配置…" />
+      <LoadingState v-if="loading" label="正在读取邮箱配置…" />
       <EmptyState v-else-if="!form.mailboxes.length" title="尚未添加邮箱" description="点击“添加邮箱”开始配置。" />
       <div v-else class="ecl-mailbox-list">
         <article v-for="(mailbox, index) in form.mailboxes" :key="index" class="ecl-mailbox-row">
@@ -192,7 +192,7 @@ onBeforeUnmount(() => { alive = false; clearInterval(timer) })
         <label>
           <span class="ecl-switch-copy">
             <strong>推送所有新邮件</strong>
-            <small>开启后忽略关键词和验证码筛选，普通邮件也会推送；通常保持关闭。</small>
+            <small>忽略关键词和验证码筛选，普通邮件也会推送。</small>
           </span>
           <input v-model="form.push_all" type="checkbox" role="switch">
         </label>
@@ -201,7 +201,7 @@ onBeforeUnmount(() => { alive = false; clearInterval(timer) })
         <div class="ecl-wide"><HostField :host="host" name="keywords" :spec="{type:'string',label:'关键词（用 | 分隔）',placeholder:'验证码|重要通知|账单|订单'}" :value="form.keywords" @update="form.keywords=String($event).trim()"><label class="ecl-wide"><span>关键词（用 | 分隔）</span><input v-model.trim="form.keywords" type="text" placeholder="验证码|重要通知|账单|订单"></label></HostField></div>
         <HostField :host="host" name="poll_seconds" :spec="{type:'number',label:'轮询间隔（秒）',min:10,max:300}" :value="form.poll_seconds" @update="form.poll_seconds=$event"><label><span>轮询间隔（秒）</span><input v-model.number="form.poll_seconds" type="number" min="10" max="300"></label></HostField>
         <HostField :host="host" name="manual_check_limit" :spec="{type:'number',label:'立即检查回查数量',min:1,max:500}" :value="form.manual_check_limit" @update="form.manual_check_limit=$event"><label><span>立即检查回查数量</span><input v-model.number="form.manual_check_limit" type="number" min="1" max="500"></label></HostField>
-        <label class="ecl-wide"><span>IMAP 代理地址（可选）</span><div class="ecl-secret"><input v-model.trim="form.imap_proxy_url" :type="proxyVisible ? 'text' : 'password'" autocomplete="off" placeholder="容器无法直连 993 时填写，如 socks5://host:port"><button type="button" :aria-label="proxyVisible ? '隐藏代理地址' : '显示代理地址'" @click="proxyVisible = !proxyVisible"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div><small>留空时固定使用 IPv4 直连并自动重试；支持 HTTP、SOCKS4 和 SOCKS5 代理。</small></label>
+        <label class="ecl-wide"><span>IMAP 代理地址（可选）</span><div class="ecl-secret"><input v-model.trim="form.imap_proxy_url" :type="proxyVisible ? 'text' : 'password'" autocomplete="off" placeholder="容器无法直连 993 时填写，如 socks5://host:port"><button type="button" :aria-label="proxyVisible ? '隐藏代理地址' : '显示代理地址'" @click="proxyVisible = !proxyVisible"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div><small>留空直连；支持 HTTP、SOCKS4、SOCKS5。</small></label>
       </div>
     </section>
 

@@ -180,7 +180,6 @@ onBeforeUnmount(() => { if (timer) window.clearInterval(timer) })
           <svg class="hh-read-title-icon" viewBox="0 0 24 24" aria-hidden="true" v-html="iconPath('inbox')"></svg>
           <div>
             <h2>消息管理</h2>
-            <p>可以将未读消息批量设为已读，或删除收件箱全部消息。</p>
           </div>
         </div>
         <span class="hh-read-state" :class="statusTone"><i></i>{{ phaseLabel }}</span>
@@ -221,27 +220,27 @@ onBeforeUnmount(() => { if (timer) window.clearInterval(timer) })
       <div class="hh-read-content-grid">
         <section class="hh-read-settings" aria-labelledby="settings-heading">
           <div class="hh-read-section-head">
-            <div><h3 id="settings-heading">运行设置</h3><p>开始任务时会先自动保存这些设置。</p></div>
+            <div><h3 id="settings-heading">运行设置</h3></div>
             <button class="hh-read-button hh-read-compact" :disabled="saving" @click="save">{{ saving ? '保存中…' : '保存' }}</button>
           </div>
           <label class="hh-read-toggle-row">
-            <span><b>启用插件</b><small>关闭后不能启动新任务</small></span>
+            <span><b>启用插件</b></span>
             <input v-model="cfg.enabled" type="checkbox" role="switch" /><span class="hh-read-track" aria-hidden="true"><span></span></span>
           </label>
           <label class="hh-read-toggle-row">
-            <span><b>完成后推送结果</b><small>通过平台通知渠道发送处理汇总</small></span>
+            <span><b>完成后推送结果</b></span>
             <input v-model="cfg.notify_result" type="checkbox" role="switch" /><span class="hh-read-track" aria-hidden="true"><span></span></span>
           </label>
           <div class="hh-read-field-grid">
             <label><span>翻页间隔</span><div class="hh-read-input-unit"><input v-model.number="cfg.page_delay" type="number" min="0.2" max="10" step="0.1" /><em>秒</em></div></label>
             <label><span>最多扫描</span><div class="hh-read-input-unit"><input v-model.number="cfg.max_pages" type="number" min="1" max="1000" /><em>页</em></div></label>
           </div>
-          <p class="hh-read-notice"><b>全部已读</b>只处理带 <code>icon-unread.svg</code> 标记的消息；<b>删除全部消息</b>会清空当前收件箱中的已读和未读消息，且无法撤销。</p>
+          <p class="hh-read-notice"><b>删除全部消息</b>会清空收件箱，包含已读与未读消息，无法撤销。</p>
         </section>
 
         <section class="hh-read-history-area" aria-labelledby="history-heading">
           <div class="hh-read-section-head">
-            <div><h3 id="history-heading">最近运行</h3><p>保留最近 20 次处理结果。</p></div>
+            <div><h3 id="history-heading">最近运行</h3></div>
             <div class="hh-read-head-actions">
               <button class="hh-read-icon-button" title="刷新记录" aria-label="刷新记录" @click="loadHistory">
                 <svg viewBox="0 0 24 24" aria-hidden="true" v-html="iconPath('refresh')"></svg>

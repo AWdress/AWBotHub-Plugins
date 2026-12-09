@@ -84,7 +84,7 @@ onBeforeUnmount(() => clearInterval(timer))
     <ErrorState v-else-if="loadError" title="转盘配置读取失败" :message="loadError" @retry="load" />
     <template v-else>
     <header>
-      <div><p class="hh-lottery-eyebrow">HHANCLUB</p><h2>幸运转盘</h2><p class="hh-lottery-sub">可指定任意正整数次数，或按当前余额自动抽完。</p></div>
+      <div><h2>幸运转盘</h2></div>
       <span class="hh-lottery-state" :class="{ live: status.running }"><i />{{ stateText }}</span>
     </header>
 
@@ -113,8 +113,8 @@ onBeforeUnmount(() => clearInterval(timer))
     <div class="hh-lottery-grid">
       <div class="hh-lottery-card hh-lottery-settings">
         <div class="hh-lottery-card-heading">
-          <div><h3>抽奖设置</h3><p>配置抽取策略、停止条件与结果通知。</p></div>
-          <label class="hh-lottery-toggle-row hh-lottery-switch"><span><b>启用转盘</b><small>允许启动新任务</small></span><input v-model="cfg.enabled" type="checkbox"><span class="hh-lottery-switch-track" aria-hidden="true"><span></span></span></label>
+          <div><h3>抽奖设置</h3></div>
+          <label class="hh-lottery-toggle-row hh-lottery-switch"><span><b>启用转盘</b></span><input v-model="cfg.enabled" type="checkbox"><span class="hh-lottery-switch-track" aria-hidden="true"><span></span></span></label>
         </div>
 
         <div class="hh-lottery-settings-columns">
@@ -123,19 +123,17 @@ onBeforeUnmount(() => clearInterval(timer))
             <label><span>抽奖方式</span><select v-model="cfg.lottery_mode"><option value="fixed">指定次数</option><option value="balance">按余额抽完</option><option value="reserve">保留余额抽取</option></select></label>
             <label v-if="cfg.lottery_mode === 'fixed'"><span>抽奖次数</span><input v-model.number="cfg.lottery_count" type="number" min="1" step="1"></label>
             <label v-else-if="cfg.lottery_mode === 'reserve'"><span>保留憨豆</span><input v-model.number="cfg.reserve_beans" type="number" min="0" step="1000"></label>
-            <p v-else class="hh-lottery-mode-note">启动时读取余额与单次消耗，自动计算本次可抽次数。</p>
             <label><span>抽奖间隔（秒）</span><input v-model.number="cfg.interval_seconds" type="number" min="3" max="30"></label>
             <label><span>余额校准间隔</span><input v-model.number="cfg.sync_every_draws" type="number" min="1" max="200"></label>
             <label class="hh-lottery-switch"><input v-model="cfg.auto_clean_lottery_mail" type="checkbox"><span class="hh-lottery-switch-track" aria-hidden="true"><span></span></span><span>校准时清理转盘通知</span></label>
             <div class="hh-lottery-group-divider"></div>
             <label class="hh-lottery-switch"><input v-model="cfg.scheduled_stop_enabled" type="checkbox"><span class="hh-lottery-switch-track" aria-hidden="true"><span></span></span><span>到指定日期时间自动停止</span></label>
             <label v-if="cfg.scheduled_stop_enabled" class="hh-lottery-stacked-field"><span>停止日期时间</span><input v-model="cfg.scheduled_stop_at" type="datetime-local"></label>
-            <p v-if="cfg.scheduled_stop_enabled" class="hh-lottery-mode-note">计划会持久化，平台重启后继续剩余任务，并按时停止。</p>
           </section>
 
           <section class="hh-lottery-setting-group">
             <h4>大奖与通知</h4>
-            <label class="hh-lottery-feature-toggle hh-lottery-switch"><span><b>实时大奖通知</b><small>命中后立即推送富文本表格</small></span><input v-model="cfg.prize_notify_enabled" type="checkbox"><span class="hh-lottery-switch-track" aria-hidden="true"><span></span></span></label>
+            <label class="hh-lottery-feature-toggle hh-lottery-switch"><span><b>实时大奖通知</b></span><input v-model="cfg.prize_notify_enabled" type="checkbox"><span class="hh-lottery-switch-track" aria-hidden="true"><span></span></span></label>
             <div v-if="cfg.prize_notify_enabled" class="hh-lottery-stop-box hh-lottery-prize-notice-box">
               <div class="hh-lottery-prize-options">
                 <label class="hh-lottery-check"><input v-model="cfg.prize_notify_vip" type="checkbox"> VIP</label>
@@ -146,7 +144,7 @@ onBeforeUnmount(() => clearInterval(timer))
               <label><span>通知关键词</span><input v-model="cfg.prize_notify_keywords" type="text" placeholder="逗号分隔"></label>
               <label><span>相同奖品冷却</span><div class="hh-lottery-input-unit"><input v-model.number="cfg.prize_notify_cooldown" type="number" min="0" max="86400"><em>秒</em></div></label>
             </div>
-            <label class="hh-lottery-feature-toggle hh-lottery-switch"><span><b>命中大奖后自动停止</b><small>关闭时只通知，不中断任务</small></span><input v-model="cfg.stop_on_prize" type="checkbox"><span class="hh-lottery-switch-track" aria-hidden="true"><span></span></span></label>
+            <label class="hh-lottery-feature-toggle hh-lottery-switch"><span><b>命中大奖后自动停止</b></span><input v-model="cfg.stop_on_prize" type="checkbox"><span class="hh-lottery-switch-track" aria-hidden="true"><span></span></span></label>
             <div v-if="cfg.stop_on_prize" class="hh-lottery-stop-box">
               <div class="hh-lottery-prize-options">
                 <label class="hh-lottery-check"><input v-model="cfg.stop_on_vip" type="checkbox"> VIP</label>

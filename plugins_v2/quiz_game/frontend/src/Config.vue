@@ -14,21 +14,21 @@
           <div class="guide-heading">
             <div>
               <h3 id="command-guide-title">命令与玩法</h3>
-              <p>命令仅由插件绑定的本人账号发送，群友只需直接发送答案。</p>
+              <p>本人发命令，群友直接答题。</p>
             </div>
             <span class="guide-badge">本人命令</span>
           </div>
           <div class="command-list">
             <div class="command-item">
               <code>开启答题</code>
-              <span>按下方设置的题目数量生成题目并开始，也支持“开始答题”。</span>
+              <span>开始一场答题，也支持“开始答题”。</span>
             </div>
             <div class="command-item">
               <code>结束答题</code>
               <span>立即结束本场，并清理题目、奖励等答题消息。</span>
             </div>
           </div>
-          <p class="guide-note">最先答对的群友获奖，答错会收到短暂提示；单题超时会公布答案并继续下一题。完成全部题目或由本人发送结束命令后，系统会清理本场消息。</p>
+          <p class="guide-note">最先答对者获奖；超时公布答案并继续。结束后清理本场消息。</p>
         </section>
 
         <div class="section">
@@ -36,7 +36,6 @@
           <label class="row"><span>允许的群组</span><input v-model="cfg.valid_groups" class="inp" placeholder="留空=不限制，多个 ID 用逗号分隔" /></label>
           <div v-if="configuredChatNames.length" class="chat-names"><span class="chat-label">已识别：</span><span v-for="item in configuredChatNames" :key="item.id" class="chat-name">{{ item.title }} ({{ item.id }})</span></div>
           <label class="row row-top"><span>答题黑名单</span><textarea v-model="cfg.blacklist_users" class="inp textarea" rows="4" placeholder="用户 ID 或 @username，支持逗号或换行分隔" /></label>
-          <p class="tip">黑名单用户的答案将被静默忽略，不提示、不计分，也不会发放奖励。</p>
         </div>
 
         <div class="section">
@@ -47,10 +46,10 @@
           </select></label>
 
           <template v-if="cfg.source === 'ai'">
-            <p class="tip">使用平台统一 AI 服务（在「系统设置→AI 服务」配置）。</p>
+            <p class="tip">请在「系统设置 → AI 服务」配置并授权本插件。</p>
             <label class="row switch"><input v-model="cfg.ai_image_enabled" type="checkbox" role="switch" /><span>启用 AI 图文题</span></label>
             <label v-if="cfg.ai_image_enabled" class="row indent"><span>配图题比例</span><div class="range-control"><input v-model.number="cfg.ai_image_ratio" type="range" min="0" max="100" step="10" /><output>{{ cfg.ai_image_ratio }}%</output></div></label>
-            <p v-if="cfg.ai_image_enabled" class="tip indent-tip">仅为部分题目生成无文字配图；平台生图不可用或生成失败时自动使用纯文字题。</p>
+            <p v-if="cfg.ai_image_enabled" class="tip indent-tip">生图失败时使用文字题，可能产生 AI 调用费用。</p>
           </template>
 
           <template v-if="cfg.source === 'tianapi'">
@@ -71,7 +70,7 @@
         <div class="section">
           <h3>答题规则</h3>
           <label class="row"><span>消息样式</span><select v-model="cfg.message_style" class="inp"><option value="poster">典藏海报</option><option value="receipt">简洁票据</option></select></label>
-          <p class="tip">结果图片仅保留顶部摘要，正文放在同条消息图注；长名单仅展示前几名与总数。</p>
+          <p class="tip">长名单仅显示前几名和总数。</p>
           <HostField :host="host" name="question_count" :spec="{ type: 'number', label: '每场题目数量', min: 1, max: 20 }" :value="cfg.question_count" @update="cfg.question_count = $event"><label class="row"><span>每场题目数量</span><input v-model.number="cfg.question_count" type="number" class="inp" min="1" max="20" /></label></HostField>
           <label class="row"><span>答题超时(秒)</span><input v-model.number="cfg.timeout" type="number" class="inp" min="10" /></label>
           <label class="row"><span>自动删除延迟(秒)</span><input v-model.number="cfg.auto_delete_delay" type="number" class="inp" min="0" /></label>

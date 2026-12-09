@@ -9,7 +9,7 @@ except ImportError:
 
 __plugin__ = {'name': 'AWRelay',
  'id': 'awrelay',
- 'version': '2.1.0',
+ 'version': '2.1.1',
  'author': 'AWdress',
  'description': '轻量自托管的 Telegram 私聊消息中转机器人。访客私聊转发到群组论坛话题，管理员在对应话题内回复用户。内置人机验证、广告过滤、黑名单。',
  'icon': 'https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/awrelay/logo.png',
@@ -233,3 +233,5 @@ __plugin__["name"] = 'AWRelay'
 
 __plugin__["changelog"] = 'v2.0.9 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
 __plugin__["changelog"] = "v2.1.0 修复话题群组名称对应\n- 编辑话题群组 ID 后不再把旧群名配给新 ID\n- 仅显示与当前群组 ID 一致的已识别名称，保留中继与访客管理功能\n\n" + __plugin__["changelog"]
+
+__plugin__["changelog"] = 'v2.1.1 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]

@@ -452,17 +452,17 @@ watch(() => props.host.route?.path, () => { if (props.workspace) switchTab(route
                 <label class="as-ios-row as-ios-switch"><span class="as-ios-toggle"><input v-model="cfg.restore_cancelled_subscriptions" type="checkbox" role="switch" aria-describedby="restore-cancelled-help" /><span class="as-ios-toggle-track" aria-hidden="true"></span></span><span>已退订自动恢复</span></label>
                 <div v-if="cfg.auto_fill_missing" class="as-ios-host-field"><HostField :host="host" name="auto_fill_missing_limit" :spec="{ type: 'number', label: '每轮补缺上限', min: 1, max: 100 }" :value="cfg.auto_fill_missing_limit" @update="cfg.auto_fill_missing_limit = $event"><label class="as-ios-row"><span>每轮补缺上限</span><input v-model.number="cfg.auto_fill_missing_limit" class="as-ios-inp" type="number" min="1" max="100" /></label></HostField></div>
               </div>
-              <div v-if="cfg.ai_assist_recognition" class="as-ios-hint">仅在常规搜索无结果时调用平台 AI 清洗片名、判断电影/剧集及季号；识别结果仍须经 NextFind 核验，平台 AI 不可用时自动降级。</div>
-              <div v-if="cfg.auto_fill_missing" class="as-ios-hint as-ios-flow-hint">检查已有剧集订阅的入库进度，将明确缺集的项目加入补缺队列，每轮按补缺上限处理。不新增订阅，也无需启用榜单源。</div>
-              <div id="restore-cancelled-help" class="as-ios-hint as-ios-flow-hint">默认关闭：NextFind 因无资源取消订阅后，不再自动订回。开启后才恢复本插件创建且确认未收齐的旧订阅；主动取消仍不恢复。</div>
-              <div class="as-ios-hint as-ios-flow-hint">本地缺集自动订阅请在左侧「本地缺集」设置。先保存配置，再测试连接或立即运行。</div>
+              <div v-if="cfg.ai_assist_recognition" class="as-ios-hint">常规搜索无结果时，将片名交给平台 AI 辅助识别，再由 NextFind 核验。</div>
+              <div v-if="cfg.auto_fill_missing" class="as-ios-hint as-ios-flow-hint">只补已有订阅的缺集，不新增订阅。</div>
+              <div id="restore-cancelled-help" class="as-ios-hint as-ios-flow-hint">仅恢复本插件因无资源退订且未收齐的作品；主动取消的不恢复。</div>
+              <div class="as-ios-hint as-ios-flow-hint">测试或运行前请先保存。</div>
               <div class="as-ios-row">
                 <button type="button" class="as-ios-btn as-ios-primary" :disabled="running" @click="runNow">{{ running ? '运行中…' : '立即运行一次' }}</button>
               </div>
               <pre v-if="runOutput" class="as-ios-output">{{ runOutput }}</pre>
             </section>
             <section class="as-ios-card">
-              <div class="as-ios-card-h">全局过滤（各来源默认；可在来源内单独覆盖）</div>
+              <div class="as-ios-card-h">全局过滤</div>
               <div class="as-ios-grid">
                 <label class="as-ios-row"><span>年份≥</span><input v-model.number="cfg.min_year" class="as-ios-inp" type="number" /><span class="as-ios-hint">0=不限</span></label>
                 <label class="as-ios-row"><span>评分≥</span><input v-model.number="cfg.min_vote" class="as-ios-inp" type="number" min="0" max="10" step="0.5" /><span class="as-ios-hint">0=不限</span></label>
@@ -477,15 +477,15 @@ watch(() => props.host.route?.path, () => { if (props.workspace) switchTab(route
             <h3 class="as-ios-det-title">本地缺集</h3>
             <section class="as-ios-card">
               <label class="as-ios-row as-ios-switch"><span class="as-ios-toggle"><input v-model="cfg.auto_subscribe_missing" type="checkbox" role="switch" /><span class="as-ios-toggle-track" aria-hidden="true"></span></span><span>本地缺集自动订阅</span></label>
-              <div class="as-ios-hint as-ios-flow-hint">从 Emby 读取本地剧集，按季号和集号对比 TMDB 已播集。一次订阅全部未订阅的缺集剧集；不再使用 NextFind 本地缺集接口，也不调用 AI。</div>
-              <div class="as-ios-hint as-ios-flow-hint">已有订阅不会重复新增，已退订作品默认不订回。恢复旧订阅可在「全局设置」开启「已退订自动恢复」；搜索现有订阅的缺集请开启「自动补缺集」。</div>
+              <div class="as-ios-hint as-ios-flow-hint">对比 Emby 与 TMDB 已播集，为未订阅的缺集剧集新增订阅。</div>
+              <div class="as-ios-hint as-ios-flow-hint">退订作品受「已退订自动恢复」控制；已有订阅的补缺请用「自动补缺集」。</div>
             </section>
             <section class="as-ios-card">
               <div class="as-ios-card-h">Emby 与 TMDB 连接</div>
               <label class="as-ios-fld"><span class="as-ios-lbl">Emby 服务地址</span>
                 <input v-model="cfg.emby_server" class="as-ios-inp" placeholder="https://你的Emby域名" />
               </label>
-              <div class="as-ios-hint as-ios-flow-hint">填写平台所在服务器能访问的 Emby 地址，支持反代域名和带 /emby 的地址。API Key 需能读取完整剧集库。</div>
+              <div class="as-ios-hint as-ios-flow-hint">地址须能从平台访问，API Key 须能读取完整剧集库。</div>
               <label class="as-ios-fld"><span class="as-ios-lbl">Emby API Key</span><div class="as-ios-secret-field">
                 <input v-model="cfg.emby_api_key" class="as-ios-inp" :type="secretVisible.emby_api_key ? 'text' : 'password'" autocomplete="off" placeholder="在 Emby 控制台 → 高级 → API 密钥中创建" />
                 <button type="button" :disabled="secretLoading.emby_api_key" :aria-label="secretVisible.emby_api_key ? '隐藏 Emby API Key' : '显示 Emby API Key'" @click="toggleSecret('emby_api_key')">
@@ -498,10 +498,10 @@ watch(() => props.host.route?.path, () => { if (props.workspace) switchTab(route
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
                 </button></div>
               </label>
-              <div class="as-ios-hint as-ios-flow-hint">这些配置仅用于 NextFind 助手，不读取其他插件。仅检查 Emby 已有且带 TMDB ID 的剧集；电影、特别篇和季集号不明的条目不参与。</div>
+              <div class="as-ios-hint as-ios-flow-hint">仅检查带 TMDB ID 和明确季集号的剧集，不含特别篇。</div>
               <label class="as-ios-row"><span>播出缓冲天数</span><input v-model.number="cfg.missing_air_delay_days" class="as-ios-inp as-ios-sm" type="number" min="0" max="30" /></label>
-              <div class="as-ios-hint as-ios-flow-hint">默认 1 天：按北京时间只核对截至昨天已播出的集，避免当天未放送就判缺集。填 0 包含今天；未来集或没有明确播出日期的集不计入。</div>
-              <div class="as-ios-hint as-ios-flow-hint">先保存，再测试连接。测试只读取 Emby 和 TMDB，不新增订阅、不补缺，也不修改 Emby。</div>
+              <div class="as-ios-hint as-ios-flow-hint">按北京时间延后核对已播集；0 包含今天，无明确播出日期的不计入。</div>
+              <div class="as-ios-hint as-ios-flow-hint">先保存再测试；测试不会新增订阅或修改媒体库。</div>
               <div class="as-ios-row"><button type="button" class="as-ios-btn" :disabled="libraryTesting" @click="testLibrary">{{ libraryTesting ? '检查中…' : '测试 Emby / TMDB 连接' }}</button></div>
               <pre v-if="libraryTestOutput" class="as-ios-output" role="status" aria-live="polite">{{ libraryTestOutput }}</pre>
             </section>
@@ -511,10 +511,10 @@ watch(() => props.host.route?.path, () => { if (props.workspace) switchTab(route
             <h3 class="as-ios-det-title">MoviePilot 订阅接口</h3>
             <section class="as-ios-card">
               <label class="as-ios-row as-ios-switch"><span class="as-ios-toggle"><input v-model="cfg.mp_api_enabled" type="checkbox" role="switch" /><span class="as-ios-toggle-track" aria-hidden="true"></span></span><span>接收第三方订阅，转交 NextFind（默认关闭）</span></label>
-              <div class="as-ios-hint as-ios-flow-hint">提供 MoviePilot v2 风格的登录、查询、新增和取消订阅接口。使用上方「全局设置」中已保存的 NextFind 连接；不需要安装 MoviePilot。取消订阅不会删除已入库文件。</div>
-              <div class="as-ios-hint as-ios-flow-hint">NextFind 按整部作品订阅，不按季限制。默认拒绝指定季的请求；如果接受追整部剧，请开启下方选项。画质、站点、下载目录等 MoviePilot 专属筛选不支持，不能把它当作完整 MoviePilot 服务。</div>
+              <div class="as-ios-hint as-ios-flow-hint">供 Forward 连接 NextFind，无需安装 MoviePilot；不支持画质、站点和下载目录筛选。</div>
+              <div class="as-ios-hint as-ios-flow-hint">NextFind 只支持整部作品订阅；单季请求须开启下方选项。</div>
               <label class="as-ios-row as-ios-switch"><span class="as-ios-toggle"><input v-model="cfg.mp_whole_series" type="checkbox" role="switch" /><span class="as-ios-toggle-track" aria-hidden="true"></span></span><span>允许指定季的请求按整部剧订阅或取消（默认关闭）</span></label>
-              <div class="as-ios-hint as-ios-flow-hint">开启后，Forward 订阅或移除某一季，会对应订阅或取消 NextFind 的整部剧追更。关闭时拒绝单季操作，不会悄悄扩大范围；媒体文件不会删除。</div>
+              <div class="as-ios-hint as-ios-flow-hint">开启后，订阅或移除一季会作用于整部剧；取消不删除媒体文件。</div>
               <label class="as-ios-fld"><span class="as-ios-lbl">接口专用密码 / API Key</span><div class="as-ios-secret-field">
                 <input v-model="cfg.mp_api_key" class="as-ios-inp" :type="secretVisible.mp_api_key ? 'text' : 'password'" autocomplete="new-password" placeholder="点击下方按钮生成；不是平台登录密码或 NextFind 密钥" />
                 <button type="button" :disabled="secretLoading.mp_api_key" :aria-label="secretVisible.mp_api_key ? '隐藏接口专用密码' : '显示接口专用密码'" @click="toggleSecret('mp_api_key')">
@@ -522,31 +522,30 @@ watch(() => props.host.route?.path, () => { if (props.workspace) switchTab(route
                 </button></div>
               </label>
               <div class="as-ios-row"><button type="button" class="as-ios-btn" :disabled="mpGenerating || !configReady" @click="generateMpKey">{{ mpGenerating ? '生成中…' : (cfg.mp_api_key ? '生成新的专用密码' : '生成专用密码') }}</button></div>
-              <div class="as-ios-hint as-ios-flow-hint">先生成密码，再启用并保存。密码默认隐藏，点眼睛查看和复制。更换后旧登录凭据立即失效，Forward 需要更新密码并重新登录。</div>
+              <div class="as-ios-hint as-ios-flow-hint">先生成密码再启用。更换密码后，Forward 须更新密码并重新登录。</div>
             </section>
             <section class="as-ios-card">
               <div class="as-ios-card-h">Forward 怎么填写</div>
               <label class="as-ios-fld"><span class="as-ios-lbl">MoviePilot 服务器地址</span><input class="as-ios-inp" :value="mpAddress" readonly aria-label="Forward MoviePilot 服务器地址" /></label>
-              <div class="as-ios-hint as-ios-flow-hint">在 Forward「设置 → 服务 → 服务器订阅」填写这个完整地址，不再追加 /api/v1。请从你服务器的域名打开平台，再复制地址；手机须能访问该地址，外网请使用 HTTPS。</div>
+              <div class="as-ios-hint as-ios-flow-hint">填入 Forward「设置 → 服务 → 服务器订阅」，不追加 /api/v1。请用手机可访问的平台域名，外网使用 HTTPS。</div>
               <label class="as-ios-row"><span>用户名</span><input class="as-ios-inp" :value="mpUsername" readonly aria-label="Forward 用户名" /></label>
-              <div class="as-ios-hint as-ios-flow-hint">开启「是否需要登录」，用户名填上面的值，密码填本页的接口专用密码。需要同步取消追更时，可开启 Forward 的「同步移除订阅」；只取消 NextFind 订阅，不删除媒体文件。</div>
-              <div class="as-ios-hint as-ios-flow-hint">Forward 带季号的订阅和移除请求，需要上方允许按整部剧处理。取消后会核对 NextFind 列表，确认已移除才返回成功。同一 TMDB 编号同时对应电影和剧集时会拒绝操作，避免误取消。</div>
+              <div class="as-ios-hint as-ios-flow-hint">Forward 开启「是否需要登录」，使用上方用户名和接口密码；需同步退订时开启「同步移除订阅」。</div>
             </section>
           </template>
 
           <!-- 所有榜单使用一个入口；豆瓣直采与 RSS 补充归为同一来源。 -->
           <template v-else-if="group === 'ranks'">
             <h3 class="as-ios-det-title">影视榜单</h3>
-            <div class="as-ios-hint as-ios-flow-hint">在这里选择来源和分类。同一作品按 TMDB 编号与媒体类型跨榜合并，电影和剧集不会混在一起；原有选择、过滤和开关保持不变。</div>
+            <div class="as-ios-hint as-ios-flow-hint">同一作品跨榜去重；电影与剧集分别处理。</div>
             <div v-if="Object.keys(chartsErrors).length" ref="chartsErrorSummary" class="as-ios-charts-error" role="alert" tabindex="-1">未保存：请检查下方榜单选择与通用设置。</div>
             <label class="as-ios-row as-ios-rank-picker"><span>榜单来源</span>
               <select v-model="rankSource" class="as-ios-inp" aria-describedby="rank-source-hint">
                 <option v-for="source in rankSources" :key="source.id" :value="source.id">{{ source.name }}{{ sourceEnabled(source.id) ? ' · 已启用' : '' }}</option>
               </select>
             </label>
-            <div id="rank-source-hint" class="as-ios-hint as-ios-flow-hint">每个来源只显示一个入口。豆瓣直采与 RSS 放在一起；选其他来源可查看各自的榜单。</div>
+            <div id="rank-source-hint" class="as-ios-hint as-ios-flow-hint">选择来源后勾选榜单；豆瓣 RSS 位于豆瓣来源内。</div>
             <label class="as-ios-row as-ios-switch"><span class="as-ios-toggle"><input v-model="cfg.charts_enabled" type="checkbox" role="switch" /><span class="as-ios-toggle-track" aria-hidden="true"></span></span><span>启用直采榜单（原「内置影视榜单」）</span></label>
-            <div class="as-ios-hint as-ios-flow-hint">默认关闭。开启后只处理勾选的直采分类；RSS、蜜柑、奈飞和猫眼仍使用各自开关。</div>
+            <div class="as-ios-hint as-ios-flow-hint">此开关仅控制直采分类，其他来源使用各自开关。</div>
             <div v-if="chartsLoading" class="as-ios-hint as-ios-flow-hint" role="status">正在读取可选榜单…</div>
             <div v-else-if="chartsLoadError" class="as-ios-charts-load-error" role="alert">
               <div class="as-ios-charts-error">{{ chartsLoadError }}</div>
@@ -676,16 +675,15 @@ watch(() => props.host.route?.path, () => { if (props.workspace) switchTab(route
               <summary>直采榜单通用设置<span class="as-ios-muted">数量、缓存、密钥与过滤</span></summary>
               <div class="as-ios-rank-settings-body">
             <section class="as-ios-card as-ios-charts-card">
-              <div class="as-ios-hint as-ios-flow-hint">这些设置用于直采榜单；RSS、蜜柑、奈飞和猫眼的专用设置保留在对应来源内。</div>
               <div class="as-ios-grid as-ios-charts-grid">
                 <div class="as-ios-fld">
                   <label class="as-ios-row" for="charts-limit"><span>每榜前几名</span><input id="charts-limit" v-model.number="cfg.charts_limit" class="as-ios-inp" type="number" min="1" max="100" :aria-invalid="!!chartsErrors.limit" aria-describedby="charts-limit-hint" /></label>
-                  <div id="charts-limit-hint" class="as-ios-hint as-ios-flow-hint">每个选中分类取前 1～100 名，默认 20 名。</div>
+                  <div id="charts-limit-hint" class="as-ios-hint as-ios-flow-hint">分别限制每个分类的前几名，不是来源总数。</div>
                   <div v-if="chartsErrors.limit" class="as-ios-charts-error" role="alert">{{ chartsErrors.limit }}</div>
                 </div>
                 <div class="as-ios-fld">
                   <label class="as-ios-row" for="charts-cache"><span>缓存小时</span><input id="charts-cache" v-model.number="cfg.charts_cache_hours" class="as-ios-inp" type="number" min="1" max="24" :aria-invalid="!!chartsErrors.cache" aria-describedby="charts-cache-hint" /></label>
-                  <div id="charts-cache-hint" class="as-ios-hint as-ios-flow-hint">1～24 小时，默认 6 小时；期间运行复用缓存。</div>
+                  <div id="charts-cache-hint" class="as-ios-hint as-ios-flow-hint">有效期内复用缓存。</div>
                   <div v-if="chartsErrors.cache" class="as-ios-charts-error" role="alert">{{ chartsErrors.cache }}</div>
                 </div>
               </div>
@@ -699,7 +697,7 @@ watch(() => props.host.route?.path, () => { if (props.workspace) switchTab(route
                 </button></div>
               </label>
               <div v-if="chartsErrors.tmdb" class="as-ios-charts-error" role="alert">{{ chartsErrors.tmdb }}</div>
-              <div class="as-ios-hint as-ios-flow-hint">TMDB 榜单及动画类榜单需要此密钥；动画类用它核对作品类型，避免误订阅。其他榜单可不填。修改这里也会同步到「本地缺集」。</div>
+              <div class="as-ios-hint as-ios-flow-hint">TMDB 与动画榜单必填；与「本地缺集」共用此密钥。</div>
               <template v-if="usesTraktCharts">
                 <label class="as-ios-fld"><span class="as-ios-lbl">Trakt Client ID（所选榜单需要）</span><div class="as-ios-secret-field">
                   <input v-model="cfg.charts_trakt_client_id" class="as-ios-inp" :type="secretVisible.charts_trakt_client_id ? 'text' : 'password'" autocomplete="off" placeholder="Trakt 应用的 Client ID，不是 Client Secret" :aria-invalid="!!chartsErrors.trakt" />
@@ -712,7 +710,7 @@ watch(() => props.host.route?.path, () => { if (props.workspace) switchTab(route
             </section>
             <section class="as-ios-card as-ios-charts-card">
               <label class="as-ios-row as-ios-switch"><span class="as-ios-toggle"><input v-model="cfg.charts_filter_custom" type="checkbox" role="switch" /><span class="as-ios-toggle-track" aria-hidden="true"></span></span><span>使用独立过滤（默认关闭，沿用全局过滤）</span></label>
-              <div v-if="!cfg.charts_filter_custom" class="as-ios-hint as-ios-flow-hint">年份、评分和类型沿用「全局设置」。开启后可单独设置下方三项；各来源热度单位不同，不使用全局热度阈值。</div>
+              <div v-if="!cfg.charts_filter_custom" class="as-ios-hint as-ios-flow-hint">沿用全局年份、评分和类型，不使用全局热度阈值。</div>
               <div v-else class="as-ios-grid as-ios-subfilter as-ios-charts-grid">
                 <div class="as-ios-fld"><label class="as-ios-row"><span>最低年份</span><input v-model.number="cfg.charts_min_year" class="as-ios-inp" type="number" min="0" max="9999" :aria-invalid="!!chartsErrors.year" /></label><span class="as-ios-hint as-ios-flow-hint">0 表示不限年份</span><span v-if="chartsErrors.year" class="as-ios-charts-error" role="alert">{{ chartsErrors.year }}</span></div>
                 <div class="as-ios-fld"><label class="as-ios-row"><span>最低评分</span><input v-model.number="cfg.charts_min_vote" class="as-ios-inp" type="number" min="0" max="10" step="0.5" :aria-invalid="!!chartsErrors.vote" /></label><span class="as-ios-hint as-ios-flow-hint">0 表示不限评分</span><span v-if="chartsErrors.vote" class="as-ios-charts-error" role="alert">{{ chartsErrors.vote }}</span></div>

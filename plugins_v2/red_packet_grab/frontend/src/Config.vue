@@ -155,7 +155,7 @@ function nameOf(id) {
 <template>
   <IosSettings>
   <div class="rpg" @input="saveMessage = ''" @change="saveMessage = ''">
-    <header class="rpg-heading"><div><h2>自动抢红包</h2><p>设置参与范围、口令识别与抢包方式。</p></div><span class="rpg-state">{{ cfg.enabled ? '配置已开启' : '配置已关闭' }}</span></header>
+    <header class="rpg-heading"><div><h2>自动抢红包</h2></div><span class="rpg-state">{{ cfg.enabled ? '配置已开启' : '配置已关闭' }}</span></header>
     <LoadingState v-if="loading" label="正在读取配置…" />
     <template v-else>
       <ErrorState v-if="!configReady" title="配置读取失败" :message="loadError + '。已禁止保存以保护已有配置。'" retry-label="重新读取配置" @retry="loadConfig" />
@@ -174,13 +174,13 @@ function nameOf(id) {
           <template v-if="group === 'main'">
             <h3>总开关</h3><section class="rpg-card">
               <label class="rpg-switch"><input v-model="cfg.enabled" type="checkbox" role="switch"><span>启用自动抢红包</span></label>
-              <p class="tip">处理群内正文口令、图片财富密码和验证码口令红包，不会响应自己发出的红包。</p>
+              <p class="tip">不参与自己发出的红包。</p>
             </section>
           </template>
           <template v-else-if="group === 'scope'">
             <h3>识别范围</h3><section class="rpg-card">
               <label class="rpg-row top"><span>触发关键词</span><textarea v-model="cfg.trigger_keywords" class="inp" rows="3" /></label>
-              <p class="tip indent">验证码图片说明含任一关键词才尝试参与；正文拼手气红包按固定格式自动识别。</p>
+              <p class="tip indent">图片说明须含任一关键词；正文红包不受此限制。</p>
               <label class="rpg-row top"><span>发包人白名单</span><textarea v-model="cfg.target_senders" class="inp" rows="4" placeholder="一行一个：用户ID 备注；留空不限" /></label>
               <label class="rpg-row top"><span>群组白名单</span><textarea v-model="groupsText" class="inp" rows="4" placeholder="一行一个群ID；留空不限" /></label>
               <div v-if="configuredChatNames.length" class="chat-names"><span class="chat-label">已识别：</span><span v-for="item in configuredChatNames" :key="item.id" class="chat-name">{{ item.title }} ({{ item.id }})</span></div>
@@ -189,13 +189,13 @@ function nameOf(id) {
           <template v-else-if="group === 'recognize'">
             <h3>口令识别</h3><section class="rpg-card">
               <div class="rpg-badge ok">支持正文直接口令</div>
-              <p class="tip">识别“发送下方口令领取：”后的文字；新消息和后续编辑都会检查。</p>
+              <p class="tip">识别“发送下方口令领取：”后的文字。</p>
               <div class="rpg-badge ok">支持动态财富密码</div>
-              <p class="tip">自动 OCR“财富密码见图片”的红包；图片更新后可重新识别，红包领完后停止。</p>
+              <p class="tip">识别图片中的财富密码，图片更新后重试。</p>
               <label class="rpg-switch"><input v-model="cfg.ocr_enabled" type="checkbox" role="switch"><span>启用 OCR 识别验证码</span></label>
               <div :class="['rpg-badge', status.ocr_available ? 'ok' : 'warn']">{{ status.ocr_available ? 'ddddocr 可用' : 'ddddocr 不可用，将使用复制兜底' }}</div>
               <label class="rpg-switch"><input v-model="cfg.copy_fallback" type="checkbox" role="switch"><span>启用复制兜底</span></label>
-              <p class="tip">监听他人的中奖确认，支持独立发送或回复红包的口令；缓存漏记时会现场回查原消息。</p>
+              <p class="tip">使用已被他人中奖回执确认的口令。</p>
               <div class="grid"><label class="rpg-row"><span>最短位数</span><input v-model.number="cfg.code_min_len" class="inp sm" type="number" min="1" max="12"></label>
               <label class="rpg-row"><span>最长位数</span><input v-model.number="cfg.code_max_len" class="inp sm" type="number" min="1" max="30"></label></div>
             </section>
@@ -204,9 +204,9 @@ function nameOf(id) {
             <h3>参与行为</h3><section class="rpg-card">
               <HostField :host="host" name="join_delay" :spec="{ type: 'number', label: '参与延迟（秒）', min: 0, max: 60, step: 0.5 }" :value="cfg.join_delay" @update="cfg.join_delay = $event"><label class="rpg-row"><span>参与延迟</span><input v-model.number="cfg.join_delay" class="inp sm" type="number" min="0" max="60" step="0.5"><span class="hint">秒</span></label></HostField>
               <label class="rpg-switch"><input v-model="cfg.slash_command_protection" type="checkbox" role="switch" aria-describedby="slash-protection-tip"><span>斜杠口令防误触保护</span></label>
-              <p id="slash-protection-tip" class="tip">仅保护 / 开头的口令：在 / 后插入零宽空格，显示不变，但实际发送文本会变化。严格匹配原口令的红包可能拒收；会移除零宽字符的机器人仍可能识别为命令。</p>
+              <p id="slash-protection-tip" class="tip">在 / 后插入零宽空格，可能导致口令拒收，也不保证阻止命令触发。</p>
               <label class="rpg-row"><span>斜杠红包最低总额</span><input v-model.number="cfg.slash_min_total" class="inp sm" type="number" min="0" step="any" inputmode="decimal" aria-describedby="slash-min-total-tip"></label>
-              <p id="slash-min-total-tip" class="tip">只筛选 / 开头的口令，红包总额低于此值就跳过；0 表示不限制。设置大于 0 时，总额无法识别的红包也会跳过，普通口令不受影响。</p>
+              <p id="slash-min-total-tip" class="tip">仅限 / 开头的口令，0 不限制；设限后也跳过总额未知的红包。</p>
               <label class="rpg-row"><span>中奖关键词</span><input v-model="cfg.success_markers" class="inp"></label>
               <label class="rpg-row"><span>金额前缀</span><input v-model="cfg.transfer_prefix" class="inp sm"></label>
             </section>
@@ -217,7 +217,7 @@ function nameOf(id) {
               <label class="rpg-switch"><input v-model="cfg.notify_owner" type="checkbox" role="switch"><span>发送口令和中奖时通知我</span></label>
             </section>
           </template>
-          <div class="savebar"><span :class="['rpg-save-result', { error: saveError }]" role="status">{{ saveMessage || '修改后请保存，已有设置不会重置。' }}</span><button class="rpg-button rpg-primary" :disabled="saving || !configReady" @click="save">{{ saving ? '保存中…' : '保存配置' }}</button></div>
+          <div class="savebar"><span :class="['rpg-save-result', { error: saveError }]" role="status">{{ saveMessage }}</span><button class="rpg-button rpg-primary" :disabled="saving || !configReady" @click="save">{{ saving ? '保存中…' : '保存配置' }}</button></div>
         </main>
       </div>
 

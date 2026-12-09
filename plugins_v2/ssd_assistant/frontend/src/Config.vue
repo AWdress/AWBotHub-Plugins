@@ -137,21 +137,18 @@ onMounted(loadConfig)
         <fieldset :disabled="!ready || saving">
           <section class="ssd-section" aria-labelledby="ssd-lottery-title">
             <div class="ssd-section-head"><div><h3 id="ssd-lottery-title">自动参与抽奖</h3><p id="ssd-lottery-help" class="ssd-tip">发送一次参与口令，发完即结束。</p></div><label class="ssd-lottery-toggle"><input v-model="cfg.lottery_enabled" class="ssd-lottery-toggle-input" type="checkbox" role="switch" aria-label="开启自动参与抽奖" /><span class="ssd-lottery-toggle-track" aria-hidden="true"></span><span class="ssd-lottery-toggle-state">{{ cfg.lottery_enabled ? '开启' : '关闭' }}</span></label></div>
-            <div class="ssd-field ssd-range-field" role="group" aria-labelledby="ssd-lottery-delay-label"><div class="ssd-field-label"><span id="ssd-lottery-delay-label">参与前随机等待</span><span class="ssd-field-note">默认 2～5 秒，最多 60 秒</span></div><span class="ssd-number-field"><input v-model.number="cfg.lottery_delay_min_seconds" type="number" min="0" max="60" step="0.1" aria-label="最短等待" aria-describedby="ssd-lottery-help" /><span>～</span><input v-model.number="cfg.lottery_delay_max_seconds" type="number" min="0" max="60" step="0.1" aria-label="最长等待" aria-describedby="ssd-lottery-help" /><span>秒</span></span></div>
+            <div class="ssd-field ssd-range-field" role="group" aria-labelledby="ssd-lottery-delay-label"><div class="ssd-field-label"><span id="ssd-lottery-delay-label">参与前随机等待</span></div><span class="ssd-number-field"><input v-model.number="cfg.lottery_delay_min_seconds" type="number" min="0" max="60" step="0.1" aria-label="最短等待" aria-describedby="ssd-lottery-help" /><span>～</span><input v-model.number="cfg.lottery_delay_max_seconds" type="number" min="0" max="60" step="0.1" aria-label="最长等待" aria-describedby="ssd-lottery-help" /><span>秒</span></span></div>
           </section>
           <section class="ssd-section" aria-labelledby="ssd-transfer-title">
             <div class="ssd-section-head"><div><h3 id="ssd-transfer-title">自动确认转账</h3><p id="ssd-transfer-help" class="ssd-tip">只确认本人转账，不发起转账。</p></div><span class="ssd-mode-state" :class="{ on: cfg.ssd_click_mode !== 'off' }">{{ cfg.ssd_click_mode === 'off' ? '已关闭' : '已开启' }}</span></div>
             <HostField :host="host" name="ssd_click_mode" :spec="{ type: 'select', label: '确认方式', options: MODES }" :value="cfg.ssd_click_mode" @update="cfg.ssd_click_mode = $event"><label class="ssd-field" for="ssd-transfer-mode"><span class="ssd-field-label">确认方式</span><select id="ssd-transfer-mode" v-model="cfg.ssd_click_mode" aria-describedby="ssd-transfer-help"><option v-for="mode in MODES" :key="mode.value" :value="mode.value">{{ mode.label }}</option></select></label></HostField>
-            <label class="ssd-field" for="ssd-confirm-delay"><span class="ssd-field-label">点击前等待<span class="ssd-field-note">默认 0.5 秒，最多 10 秒</span></span><span class="ssd-number-field"><input id="ssd-confirm-delay" v-model.number="cfg.confirm_delay_seconds" type="number" min="0" max="10" step="0.1" aria-describedby="ssd-transfer-help" /><span>秒</span></span></label>
+            <label class="ssd-field" for="ssd-confirm-delay"><span class="ssd-field-label">点击前等待</span><span class="ssd-number-field"><input id="ssd-confirm-delay" v-model.number="cfg.confirm_delay_seconds" type="number" min="0" max="10" step="0.1" aria-describedby="ssd-transfer-help" /><span>秒</span></span></label>
             <p v-if="cfg.ssd_click_mode === '5min'" class="ssd-warning" role="note">后续 5 分钟转账可能不再提示确认。</p>
           </section>
         </fieldset>
         <details class="ssd-help"><summary><span>使用说明</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></summary><div class="ssd-help-content">
-          <p>使用平台已登录的 Telegram 用户账号，不是 Bot。仅监听 SSD 两个内置群（-1002014253433、-1001173590111）的官方机器人（752250569），无需填写凭据。</p>
-          <p>两个功能默认关闭，不自动迁移旧开关。多站点转账保留成功回执记账和排行榜，不再自动确认。</p>
-          <p>抽奖原文口令不加零宽字符。为避免误触发命令或转账，跳过 / 开头、+固定金额、+随机金额范围的口令。</p>
-          <p>不跟踪开奖或中奖，不自动领奖；保留防重记录。同一抽奖及转账确认不会重复执行；发送或点击结果不明确时不自动重试。转账结果以官方机器人回执为准。</p>
-          <p>参与前默认随机等待 2～5 秒（范围 0～60 秒）；确认等待默认 0.5 秒（0～10 秒）。</p>
+          <p>使用已登录的 Telegram 用户账号，仅处理 SSD 内置群的官方机器人消息。</p>
+          <p>跳过 / 开头或转账格式的口令，不自动领奖；发送或点击结果不明时不重试。转账以官方回执为准。</p>
         </div></details>
         <div class="ssd-savebar"><p v-if="formError" class="ssd-error" role="alert">{{ formError }}</p><p v-else class="ssd-save-result" role="status">{{ saveResult }}</p><button type="submit" class="ssd-button ssd-primary" :disabled="saving || !ready || !!formError">{{ saving ? '正在保存…' : '保存配置' }}</button></div>
       </form>

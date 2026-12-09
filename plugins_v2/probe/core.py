@@ -32,7 +32,7 @@ from ._command_runtime import CommandTasks
 __plugin__ = {
     "name": "插件开发探针",
     "id": "probe",
-    "version": "2.0.2",
+    "version": '2.0.3',
     "author": "AWdress",
     "description": "开发插件时采集消息/会话/按钮/回调的完整信息：回复消息发 .probe 导出带访问路径的字段速查 + 原始结构；.cbprobe 抓 Bot 收到的回调。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/family_utility.png",
@@ -75,6 +75,8 @@ __plugin__.update(
 
 __plugin__["min_platform_version"] = "2.0.4.3"
 __plugin__["changelog"] = "v2.0.2 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
+
+__plugin__["changelog"] = 'v2.0.3 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
 _CB_FLAG_KEY = "capture_cb"
 

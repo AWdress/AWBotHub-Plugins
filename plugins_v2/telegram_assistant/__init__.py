@@ -9,7 +9,7 @@ from ._command_runtime import require_priority
 __plugin__ = {
     "id": "telegram_assistant",
     "name": "Telegram 助手",
-    "version": '0.1.3',
+    "version": '0.1.4',
     "min_platform_version": "2.0.4.3",
     "author": "AWdress",
     "scope": "user",
@@ -35,12 +35,12 @@ __plugin__ = {
             "source": {"type": "string", "label": "来源会话"}, "targets": {"type": "string", "label": "转发到"},
             "types": {"type": "multiselect", "label": "消息类型", "default": [], "options": [{"value": "text", "label": "文本"}, {"value": "link", "label": "链接"}, {"value": "photo", "label": "图片"}, {"value": "video", "label": "视频"}, {"value": "document", "label": "文件"}, {"value": "audio", "label": "音频"}]},
             "kw": {"type": "string", "label": "关键词"}, "nkw": {"type": "string", "label": "排除词"}, "sender": {"type": "string", "label": "只转谁发的"}, "copy": {"type": "boolean", "label": "复制搬运", "default": False},
-            "pin": {"type": "boolean", "label": "自动置顶", "default": False, "help": "群组/频道需当前账号为管理员或创建者且拥有置顶权限；用户和 Bot 私聊仅置顶自己这一侧。"},
-            "history_enabled": {"type": "boolean", "label": "全量转发历史消息", "default": False, "help": "开启并保存后，从旧到新转发当前历史，遵守本规则筛选并保存进度；关闭并保存可暂停。"},
-            "history_interval_sec": {"type": "number", "label": "全量发送间隔（秒）", "default": 3, "min": 1, "max": 3600, "step": 1, "help": "每条消息或整组相册的最小间隔；Telegram 限速时按服务端要求等待。"},
+            "pin": {"type": "boolean", "label": "自动置顶", "default": False, "help": "群组/频道需管理员置顶权限；私聊仅置顶自己这一侧。"},
+            "history_enabled": {"type": "boolean", "label": "全量转发历史消息", "default": False, "help": "按规则从旧到新转发并保存进度；关闭后保存可暂停。"},
+            "history_interval_sec": {"type": "number", "label": "全量发送间隔（秒）", "default": 3, "min": 1, "max": 3600, "step": 1, "help": "相册按一组计；限速时会延长等待。"},
         }},
         "forward_resolved_chat_names": {"type": "info", "default": "", "label": "已识别会话名称", "section": "消息转发", "order": 22},
-        "forward_backfill": {"type": "action", "label": "立即检查遗漏", "action": "backfill", "help": "按当前规则回查来源历史消息并补发遗漏内容。", "section": "消息转发", "order": 21},
+        "forward_backfill": {"type": "action", "label": "立即检查遗漏", "action": "backfill", "section": "消息转发", "order": 21},
         "forward_history": {"type": "action", "label": "继续全量转发", "action": "history", "section": "消息转发", "order": 23},
         "delete_enabled": {"type": "boolean", "default": False, "label": "启用删除消息", "section": "消息管理", "order": 29},
         "delete_command": {"type": "string", "default": ".dme", "label": "删除消息命令", "section": "消息管理", "order": 30},
@@ -53,7 +53,7 @@ __plugin__ = {
         "getmsg_delete_command": {"type": "boolean", "default": False, "label": "导出后删除命令", "section": "消息结构", "order": 50},
         "getmsg_command": {"type": "string", "default": ".getmsg", "label": "消息结构命令", "section": "消息结构", "order": 51},
         "sticker_enabled": {"type": "boolean", "default": False, "label": "启用消息贴图", "section": "消息贴图", "order": 54},
-        "sticker_command": {"type": "string", "default": ".贴图", "label": "贴图命令", "section": "消息贴图", "order": 55, "help": "回复消息发送该命令，生成带原发送者头像、昵称和正文的 Telegram 贴纸。"},
+        "sticker_command": {"type": "string", "default": ".贴图", "label": "贴图命令", "section": "消息贴图", "order": 55, "help": "回复消息后使用。"},
         "sticker_delete_command": {"type": "boolean", "default": False, "label": "成功后删除命令", "section": "消息贴图", "order": 56},
         "avatar_enabled": {"type": "boolean", "default": False, "label": "启用自动换头像", "section": "自动换头像", "order": 59},
         "avatar_delete_old": {"type": "boolean", "default": False, "label": "删除旧头像", "section": "自动换头像", "order": 60},
@@ -64,8 +64,8 @@ __plugin__ = {
         "nickname_enabled": {"type": "boolean", "default": False, "label": "启用报时昵称", "section": "报时昵称", "order": 69},
         "nickname_interval_min": {"type": "number", "default": 5, "min": 1, "max": 60, "step": 1, "label": "昵称更新时间（分钟）", "section": "报时昵称", "order": 70},
         "nickname_name_format": {"type": "string", "default": "{boldH}:{boldM} {weather_icon} {temp}°C", "label": "昵称模板", "section": "报时昵称", "order": 71, "help": "占位符：{boldH}:{boldM}特殊字体时分，{H}:{M}普通时分，{weather_icon}天气图标，{temp}温度，{emoji}随机表情，{date}日期，{week}星期。"},
-        "nickname_name_field": {"type": "select", "default": "last_name", "label": "修改哪个名字（姓 / 名 / 姓和名）", "section": "报时昵称", "order": 72, "help": "可选：姓、名或姓和名。", "options": [{"value": "last_name", "label": "姓"}, {"value": "first_name", "label": "名"}, {"value": "both", "label": "姓和名"}]},
-        "nickname_location": {"type": "string", "default": "Guangzhou", "label": "天气城市（英文）", "section": "报时昵称", "order": 73, "help": "例如 Guangzhou、Beijing；用于获取昵称中的天气和温度。"},
+        "nickname_name_field": {"type": "select", "default": "last_name", "label": "修改字段", "section": "报时昵称", "order": 72, "options": [{"value": "last_name", "label": "姓"}, {"value": "first_name", "label": "名"}, {"value": "both", "label": "姓和名"}]},
+        "nickname_location": {"type": "string", "default": "Guangzhou", "label": "天气城市（英文）", "section": "报时昵称", "order": 73, "help": "如 Guangzhou、Beijing。"},
         "nickname_weather_interval": {"type": "number", "default": 30, "min": 10, "max": 120, "step": 5, "label": "天气刷新间隔（分钟）", "section": "报时昵称", "order": 74},
     },
     "changelog": "v0.0.21 减少回复复读的原消息查询\n- 最近消息仅缓存短期编号与话题元数据，命中后直接请求服务端复制或转发\n- 缓存按账号与会话隔离、有容量和有效期限制，停用清理；旧消息和特殊回复保留原查询\n- 保留话题、发送顺序、防洪间隔与取消行为，不对超时或不明确回执自动补发\n\n"
@@ -78,6 +78,8 @@ __plugin__["changelog"] = 'v0.1.0 接入平台 UI 工具箱\n- 配置与功能�
 __plugin__["changelog"] = 'v0.1.1 修正消息贴图气泡布局\n- 气泡增加连贯的弧形小尾巴，头像改为左下底对齐\n- 保留透明 WebP、原生贴纸及昵称／正文 Emoji\n\n' + __plugin__["changelog"]
 __plugin__["changelog"] = "v0.1.2 修复转发会话名称缓存\n- 转发来源或目标修改、清空后不再展示旧会话名称\n- 保存规则后刷新识别结果，无有效名称时清除残留，不改变转发行为\n\n" + __plugin__["changelog"]
 __plugin__["changelog"] = "v0.1.3 命令优先响应与受控后台执行\n- 人形工具命令采用精确优先短入口，耗时查询与处理转入平台受控后台；复读不增加额外状态请求\n- 保留复读顺序、防洪间隔、话题、引用缓存及头像等原有权限，补齐满额和失败提示\n- 增加同消息去重与停用取消清理；需要支持 priority 的 AWBotHub 2.0.4.3 或更新平台\n\n" + __plugin__["changelog"]
+
+__plugin__["changelog"] = 'v0.1.4 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
 
 class _ConfigView(dict):

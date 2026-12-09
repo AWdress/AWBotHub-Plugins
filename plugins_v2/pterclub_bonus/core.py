@@ -18,7 +18,7 @@ from ._poster import send_poster
 __plugin__ = {
     "name": "猫站赠粮",
     "id": "pterclub_bonus",
-    "version": "2.0.7",
+    "version": '2.0.8',
     "author": "AWdress",
     "description": "使用平台同步的 PTerClub Cookie，通过用户账号命令单人或批量赠送猫粮。",
     "icon": "https://pterclub.net/favicon.ico",
@@ -42,7 +42,7 @@ __plugin__ = {
             "enum": ["poster", "receipt"],
             "options": [{"value": "poster", "label": "典藏海报"}, {"value": "receipt", "label": "简洁票据"}],
             "section": "限频与清理", "order": 19,
-            "help": "图片仅显示顶部摘要，正文保留在同条消息图注；长名单仅展示前几名与总数。",
+            "help": "长名单仅显示前几名和总数。",
         },
         "enabled": {
             "type": "boolean", "default": True, "label": "启用赠粮命令",
@@ -65,7 +65,7 @@ __plugin__ = {
         "cooldown_seconds": {
             "type": "slider", "default": 10, "label": "赠送冷却（秒）",
             "min": 0, "max": 600, "step": 5,
-            "help": "每次向猫站提交赠送之间的最小间隔，批量任务同样生效。",
+            "help": "批量赠送也按此间隔执行。",
             "section": "限频与清理", "cols": 6, "order": 20,
         },
         "result_delete": {
@@ -579,3 +579,5 @@ async def self_check(ctx):
     }
 
 __plugin__["changelog"] = "v2.0.7 单条海报图文\n- 单人和批量赠粮的最终结果使用琥珀海报，保留预计到账和逐人结果。\n- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n\n" + __plugin__.get("changelog", "")
+
+__plugin__["changelog"] = 'v2.0.8 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]

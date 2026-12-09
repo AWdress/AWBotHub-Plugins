@@ -256,7 +256,7 @@ function switchTab(value) {
             <h3 class="ai-ios-title">AI 生图</h3>
             <section class="ai-ios-group">
               <label class="ai-ios-row ai-ios-switch"><span class="ai-ios-toggle"><input v-model="cfg.enable_image_generation" type="checkbox" role="switch" /><span class="ai-ios-toggle-track" aria-hidden="true"></span></span><span>启用 AI 生图命令</span></label>
-              <p class="ai-ios-tip">发送 /生图 画面描述。需要参考图时，回复图片发送 /生图 修改要求，或把命令写在图片说明中。</p>
+              <p class="ai-ios-tip">发送 /生图 描述；参考图可通过回复图片或图片说明附上。</p>
               <template v-if="cfg.enable_image_generation">
                 <div class="ai-ios-grid">
                   <label class="ai-ios-row"><span>图片尺寸</span><select v-model="cfg.image_size" class="ai-ios-input">
@@ -266,26 +266,26 @@ function switchTab(value) {
                     <option value="auto">自动</option><option value="low">低</option><option value="medium">中</option><option value="high">高</option><option value="standard">标准（DALL·E）</option><option value="hd">高清（DALL·E）</option>
                   </select></label>
                 </div>
-                <p class="ai-ios-tip">复用平台 AI 设置；参考图需模型支持图片编辑。图片不超过 12MB，GIF 使用第一帧。不确定时质量选“自动”、尺寸选 1024 × 1024。</p>
+                <p class="ai-ios-tip">使用平台 AI。参考图需模型支持图片编辑，最大 12MB；GIF 仅取第一帧。</p>
               </template>
             </section>
           </template>
           <template v-else-if="group === 'human'">
             <h3 class="ai-ios-title">人形回复</h3>
             <section class="ai-ios-group">
-              <label class="ai-ios-row ai-ios-switch"><span class="ai-ios-toggle"><input v-model="cfg.enable_private_chat" type="checkbox" role="switch" /><span class="ai-ios-toggle-track" aria-hidden="true"></span></span><span>私聊回复（私聊里直接对话）</span></label>
-              <label class="ai-ios-row ai-ios-switch"><span class="ai-ios-toggle"><input v-model="cfg.enable_group_chat" type="checkbox" role="switch" /><span class="ai-ios-toggle-track" aria-hidden="true"></span></span><span>群聊回复（群里 @你 或回复你的消息时对话）</span></label>
+              <label class="ai-ios-row ai-ios-switch"><span class="ai-ios-toggle"><input v-model="cfg.enable_private_chat" type="checkbox" role="switch" /><span class="ai-ios-toggle-track" aria-hidden="true"></span></span><span>私聊回复</span></label>
+              <label class="ai-ios-row ai-ios-switch"><span class="ai-ios-toggle"><input v-model="cfg.enable_group_chat" type="checkbox" role="switch" /><span class="ai-ios-toggle-track" aria-hidden="true"></span></span><span>群聊回复（@你或回复你的消息）</span></label>
               <label v-if="cfg.enable_group_chat" class="ai-ios-row ai-ios-stacked"><span>生效群组</span><textarea v-model="cfg.group_chat_ids" class="ai-ios-input" rows="2" placeholder="群ID逗号分隔，留空=所有群"></textarea></label>
               <div v-if="cfg.enable_group_chat && groupChatNames.length" class="ai-ios-chat-names" aria-live="polite">已识别：<span v-for="item in groupChatNames" :key="item.id">{{ item.title }} ({{ item.id }})</span></div>
               <label class="ai-ios-row ai-ios-stacked"><span>人设</span><textarea v-model="cfg.system_prompt" class="ai-ios-input" rows="8" placeholder="系统提示词"></textarea></label>
-              <div class="ai-ios-host-field"><HostField :host="host" name="max_history" :spec="{ type: 'number', label: '记忆条数', min: 0, max: 40, help: '每会话保留多少条历史，0 表示不记忆。' }" :value="cfg.max_history" @update="cfg.max_history = $event"><label class="ai-ios-row"><span>记忆条数</span><input v-model.number="cfg.max_history" class="ai-ios-input ai-ios-small" type="number" min="0" max="40" /><span class="ai-ios-hint">每会话保留多少条历史，0=不记忆</span></label></HostField></div>
+              <div class="ai-ios-host-field"><HostField :host="host" name="max_history" :spec="{ type: 'number', label: '记忆条数', min: 0, max: 40, help: '按会话计，0 不保留。' }" :value="cfg.max_history" @update="cfg.max_history = $event"><label class="ai-ios-row"><span>记忆条数</span><input v-model.number="cfg.max_history" class="ai-ios-input ai-ios-small" type="number" min="0" max="40" /><span class="ai-ios-hint">按会话计，0 不保留</span></label></HostField></div>
             </section>
           </template>
           <template v-else-if="group === 'proactive'">
             <h3 class="ai-ios-title">随机主动搭话</h3>
             <section class="ai-ios-group">
               <label class="ai-ios-row ai-ios-switch"><span class="ai-ios-toggle"><input v-model="cfg.enable_proactive" type="checkbox" role="switch" /><span class="ai-ios-toggle-track" aria-hidden="true"></span></span><span>开启随机主动搭话</span></label>
-              <p class="ai-ios-tip">在下方群组里每隔随机时间挑一条群友近期消息主动接话开启话题；群友回复你后走人形对话续聊（需“群聊回复”开着）。开启后请重载或重新启用插件。</p>
+              <p class="ai-ios-tip">随机回应指定群组的近期消息；续聊需开启“群聊回复”。启用后请重载插件。</p>
               <template v-if="cfg.enable_proactive">
                 <label class="ai-ios-row ai-ios-stacked"><span>搭话群组</span><textarea v-model="cfg.proactive_chat_ids" class="ai-ios-input" rows="2" placeholder="群ID逗号分隔，必填"></textarea></label>
                 <div v-if="proactiveChatNames.length" class="ai-ios-chat-names" aria-live="polite">已识别：<span v-for="item in proactiveChatNames" :key="item.id">{{ item.title }} ({{ item.id }})</span></div>
@@ -300,7 +300,7 @@ function switchTab(value) {
             <h3 class="ai-ios-title">/ai 解释命令</h3>
             <section class="ai-ios-group">
               <label class="ai-ios-row ai-ios-switch"><span class="ai-ios-toggle"><input v-model="cfg.enable_explain_command" type="checkbox" role="switch" /><span class="ai-ios-toggle-track" aria-hidden="true"></span></span><span>启用 /ai 解释命令</span></label>
-              <p class="ai-ios-tip">回复一条消息（或图片）再发 /ai，让 AI 解释/解答（单次，无记忆）。</p>
+              <p class="ai-ios-tip">回复文字或图片发送 /ai；本次解答不保留记忆。</p>
               <template v-if="cfg.enable_explain_command">
                 <label class="ai-ios-row ai-ios-switch"><span class="ai-ios-toggle"><input v-model="cfg.enable_explain_prompt" type="checkbox" role="switch" /><span class="ai-ios-toggle-track" aria-hidden="true"></span></span><span>用解释模板（否则直接把内容交给 AI）</span></label>
                 <label v-if="cfg.enable_explain_prompt" class="ai-ios-row ai-ios-stacked"><span>解释模板</span><textarea v-model="cfg.explain_prompt" class="ai-ios-input" rows="6" placeholder="用 {content} 占位被解释的内容"></textarea></label>
@@ -311,15 +311,15 @@ function switchTab(value) {
             <h3 class="ai-ios-title">回复格式</h3>
             <section class="ai-ios-group">
               <label class="ai-ios-row ai-ios-switch"><span class="ai-ios-toggle"><input v-model="cfg.enable_rich_reply" type="checkbox" role="switch" /><span class="ai-ios-toggle-track" aria-hidden="true"></span></span><span>优先使用 Telegram 原生富文本</span></label>
-              <p class="ai-ios-tip">默认开启。非会员或原生能力不可用时，自动降级为可读的普通格式，保留正文和完整链接；网络发送结果不明确时不自动重发，避免重复消息。</p>
-              <p class="ai-ios-tip">模板支持 Markdown 粗体、引用、代码块和表格；关闭原生富文本后仍会使用可读格式。这里控制回答的显示样式，不改变模型人设。</p>
+              <p class="ai-ios-tip">非会员或原生能力不可用时改用普通格式；发送结果不明时不重发。</p>
+              <p class="ai-ios-tip">模板支持 Markdown 粗体、引用、代码块和表格，不改变人设。</p>
               <label class="ai-ios-template-field" for="ai-reply-template"><span>普通回复模板</span><textarea id="ai-reply-template" ref="replyInput" v-model="cfg.reply_template" class="ai-ios-input ai-ios-code-input" rows="5" :placeholder="DEFAULTS.reply_template" :aria-invalid="!!replyError" aria-describedby="ai-reply-template-hint ai-reply-template-error"></textarea></label>
-              <p id="ai-reply-template-hint" class="ai-ios-tip">用 {answer} 放入完整回答，{question} 放入本次问题；留空使用默认模板。</p>
+              <p id="ai-reply-template-hint" class="ai-ios-tip">{answer} 为回答，{question} 为问题；留空恢复默认。</p>
               <p v-if="replyError" id="ai-reply-template-error" class="ai-ios-field-error" role="alert">{{ replyError }}</p>
               <label class="ai-ios-template-field" for="ai-explain-reply-template"><span>/ai 解释回复模板</span><textarea id="ai-explain-reply-template" ref="explainReplyInput" v-model="cfg.explain_reply_template" class="ai-ios-input ai-ios-code-input" rows="8" :placeholder="DEFAULTS.explain_reply_template" :aria-invalid="!!explainReplyError" aria-describedby="ai-explain-reply-template-hint ai-explain-reply-template-error"></textarea></label>
-              <p id="ai-explain-reply-template-hint" class="ai-ios-tip">用 {question} 引用原消息，{answer} 放入完整回答；留空恢复默认的“问题／回答”排版。</p>
+              <p id="ai-explain-reply-template-hint" class="ai-ios-tip">{question} 为原消息，{answer} 为回答；留空恢复默认。</p>
               <p v-if="explainReplyError" id="ai-explain-reply-template-error" class="ai-ios-field-error" role="alert">{{ explainReplyError }}</p>
-              <p class="ai-ios-tip">模型回答中的完整网址会保留。链接来自模型文本，不代表插件已联网搜索或核验来源。</p>
+              <p class="ai-ios-tip">模型提供的链接未经联网核验。</p>
             </section>
           </template>
           <template v-else-if="group === 'scope'">

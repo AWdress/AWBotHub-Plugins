@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 
 __plugin__ = {'name': '平台迁移助手',
  'id': 'config_migration',
- 'version': '1.1.7',
+ 'version': '1.1.8',
  'author': 'AWdress',
  'description': '导入旧版配置包，将系统设置和插件配置安全迁移到 AWBotHub。',
  'changelog': 'v1.1.6 iOS 风格配置页\n- 更新分组、控件与交互反馈，兼容平台透明主题与减少动态效果\n- 保留已有配置、默认值与业务接口\n\nv1.1.5 适配最新平台插件规范\n- 补齐 plugin_api_version 与依赖声明\n- 配置落盘改走平台公开持久化入口，不再导入平台内部模块\n\nv1.1.4 补齐敏感字段显示按钮\n'
@@ -52,6 +52,8 @@ __plugin__ = {'name': '平台迁移助手',
                    'migration_code': {'type': 'password', 'secret': True, 'default': '', 'label': '一次性迁移码'}}}
 
 __plugin__["changelog"] = 'v1.1.7 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
+
+__plugin__["changelog"] = 'v1.1.8 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
 _ctx = None
 _bundle: dict | None = None

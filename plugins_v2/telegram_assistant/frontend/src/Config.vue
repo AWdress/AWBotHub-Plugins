@@ -320,13 +320,13 @@ onMounted(load)
       <section class="tga-panel" :id="'tga-panel-' + activeTab" role="tabpanel" :aria-labelledby="'tga-tab-' + activeTab">
         <template v-if="activeTab === 'forward'">
           <div class="tga-panel-head">
-            <div><h3>消息转发</h3><p>规则转发和回复复读分别控制。</p></div>
+            <div><h3>消息转发</h3></div>
           </div>
 
           <div class="tga-switch-grid">
-            <label class="tga-switch"><span><b>规则转发</b><small>按来源、类型和关键词匹配消息</small></span><input v-model="form.forward_enable" type="checkbox" role="switch"><i aria-hidden="true"></i></label>
-            <label class="tga-switch"><span><b>整组转发相册</b><small>相册消息保持为同一组</small></span><input v-model="form.forward_album" type="checkbox" role="switch"><i aria-hidden="true"></i></label>
-            <label class="tga-switch"><span><b>自动检查遗漏</b><small>按设定间隔回查来源消息</small></span><input v-model="form.forward_auto_backfill" type="checkbox" role="switch"><i aria-hidden="true"></i></label>
+            <label class="tga-switch"><span><b>规则转发</b></span><input v-model="form.forward_enable" type="checkbox" role="switch"><i aria-hidden="true"></i></label>
+            <label class="tga-switch"><span><b>整组转发相册</b></span><input v-model="form.forward_album" type="checkbox" role="switch"><i aria-hidden="true"></i></label>
+            <label class="tga-switch"><span><b>自动检查遗漏</b></span><input v-model="form.forward_auto_backfill" type="checkbox" role="switch"><i aria-hidden="true"></i></label>
             <label class="tga-switch"><span><b>回复复读</b><small>回复消息后按命令重复发送</small></span><input v-model="form.forward_repeat_enabled" type="checkbox" role="switch"><i aria-hidden="true"></i></label>
           </div>
 
@@ -349,8 +349,8 @@ onMounted(load)
                   <label class="tga-inline-check"><input v-model="rule.pin" type="checkbox" role="switch"><span>自动置顶</span></label>
                   <label class="tga-inline-check"><input v-model="rule.history_enabled" type="checkbox" role="switch"><span>全量转发历史消息</span></label>
                   <label><span>全量发送间隔（秒）</span><input v-model.number="rule.history_interval_sec" type="number" min="1" max="3600" step="1" :disabled="!rule.history_enabled"></label>
-                  <p class="tga-rule-help tga-wide">自动置顶默认关闭。群组/频道需当前账号为管理员或创建者且有置顶权限；用户或 Bot 私聊仅置顶自己这一侧。相册只置顶第一条。</p>
-                  <p class="tga-rule-help tga-wide">全量转发默认关闭，间隔默认 3 秒（1～3600 秒）。开启并保存后，从旧到新转发当时的历史，遵守本规则筛选；已转发内容跳过，重启后续传，完成后不重跑。关闭并保存可暂停；失败后点“继续全量转发”。Telegram 限速时会延长等待。</p>
+                  <p class="tga-rule-help tga-wide">群组/频道需管理员置顶权限；私聊仅置顶自己这一侧，相册仅置顶首条。</p>
+                  <p class="tga-rule-help tga-wide">全量转发按规则从旧到新发送，跳过已发内容并断点续传。关闭后保存可暂停，失败后点“继续全量转发”；限速会延长等待。</p>
                 </div>
                 <fieldset class="tga-type-field"><legend>消息类型</legend><label v-for="type in MESSAGE_TYPES" :key="type.value"><input v-model="rule.types" type="checkbox" :value="type.value"><span>{{ type.label }}</span></label></fieldset>
               </article>
@@ -378,7 +378,7 @@ onMounted(load)
         </template>
 
         <template v-else-if="activeTab === 'tools'">
-          <div class="tga-panel-head"><div><h3>消息工具</h3><p>每项工具独立启用和配置。</p></div></div>
+          <div class="tga-panel-head"><div><h3>消息工具</h3></div></div>
 
           <div class="tga-feature-group">
             <label class="tga-feature-switch"><span><b>删除消息</b><small>删除当前会话中自己最近发送的消息</small></span><input v-model="form.delete_enabled" type="checkbox" role="switch"><i aria-hidden="true"></i></label>
@@ -398,7 +398,7 @@ onMounted(load)
           </div>
 
           <div class="tga-feature-group">
-            <label class="tga-feature-switch"><span><b>消息结构</b><small>将回复消息的 Telethon 结构导出到收藏夹</small></span><input v-model="form.getmsg_enabled" type="checkbox" role="switch"><i aria-hidden="true"></i></label>
+            <label class="tga-feature-switch"><span><b>消息结构</b><small>回复消息后导出原始结构到收藏夹</small></span><input v-model="form.getmsg_enabled" type="checkbox" role="switch"><i aria-hidden="true"></i></label>
             <div class="tga-form-grid">
               <label><span>导出命令</span><input v-model.trim="form.getmsg_command"></label>
               <label class="tga-inline-check"><input v-model="form.getmsg_delete_command" type="checkbox" role="switch"><span>导出后删除命令消息</span></label>
@@ -406,7 +406,7 @@ onMounted(load)
           </div>
 
           <div class="tga-feature-group">
-            <label class="tga-feature-switch"><span><b>消息贴图</b><small>把回复消息渲染为 Telegram 原生贴纸</small></span><input v-model="form.sticker_enabled" type="checkbox" role="switch"><i aria-hidden="true"></i></label>
+            <label class="tga-feature-switch"><span><b>消息贴图</b><small>将回复消息转为贴纸</small></span><input v-model="form.sticker_enabled" type="checkbox" role="switch"><i aria-hidden="true"></i></label>
             <div class="tga-form-grid">
               <label><span>贴图命令</span><input v-model.trim="form.sticker_command"></label>
               <label class="tga-inline-check"><input v-model="form.sticker_delete_command" type="checkbox" role="switch"><span>发送成功后删除命令</span></label>
@@ -415,7 +415,7 @@ onMounted(load)
         </template>
 
         <template v-else-if="activeTab === 'avatar'">
-          <div class="tga-panel-head"><div><h3>自动头像</h3><p>管理头像图片池与轮换计划。</p></div></div>
+          <div class="tga-panel-head"><div><h3>自动头像</h3></div></div>
           <label class="tga-feature-switch tga-primary-switch"><span><b>启用自动换头像</b><small>定时从当前账号的图片池随机更换头像</small></span><input v-model="form.avatar_enabled" type="checkbox" role="switch"><i aria-hidden="true"></i></label>
           <div class="tga-form-grid tga-avatar-grid">
             <label><span>换头像间隔（分钟）</span><input v-model.number="form.avatar_interval_min" type="number" min="10" max="1440" step="10"></label>
@@ -427,8 +427,8 @@ onMounted(load)
         </template>
 
         <template v-else>
-          <div class="tga-panel-head"><div><h3>报时昵称</h3><p>按时间和天气更新 Telegram 姓名。</p></div></div>
-          <label class="tga-feature-switch tga-primary-switch"><span><b>启用报时昵称</b><small>按设定间隔更新选定的姓名字段</small></span><input v-model="form.nickname_enabled" type="checkbox" role="switch"><i aria-hidden="true"></i></label>
+          <div class="tga-panel-head"><div><h3>报时昵称</h3></div></div>
+          <label class="tga-feature-switch tga-primary-switch"><span><b>启用报时昵称</b></span><input v-model="form.nickname_enabled" type="checkbox" role="switch"><i aria-hidden="true"></i></label>
           <div class="tga-form-grid tga-nickname-grid">
             <label class="tga-wide"><span>昵称模板</span><input v-model="form.nickname_name_format"></label>
             <label><span>修改字段</span><select v-model="form.nickname_name_field"><option value="last_name">姓</option><option value="first_name">名</option><option value="both">姓和名</option></select></label>

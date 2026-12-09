@@ -8,7 +8,7 @@
 __plugin__ = {
     "name": "定时自动回复",
     "id": "custom_auto_reply",
-    "version": "2.0.3",
+    "version": '2.0.4',
     "author": "AWdress",
     "description": "到点自动用你的账号往指定群/会话发消息。支持多个会话，每个会话可单独设时间和内容。时间支持每天定点、每隔几小时/几分钟、或 cron 表达式。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/family_reply.png",
@@ -20,7 +20,6 @@ __plugin__ = {
         "notify_owner": {
             "type": "boolean", "default": False, "label": "把结果通知给我",
             "section": "功能开关", "cols": 3, "order": 1,
-            "help": "每次发送成功/失败后，平台用机器人私聊你（或发到你账号的收藏夹）报一条。无需填ID。",
         },
 
         # —— 必填：发给谁、发什么（逐条添加）——
@@ -32,18 +31,18 @@ __plugin__ = {
             "section": "发送内容", "order": 10,
             "fields": {
                 "chat": {"type": "string", "label": "会话",
-                         "help": "群/频道ID(形如 -1001234567890)或 @用户名，不知道可用「查ID」插件"},
+                         "help": "填写会话 ID 或 @用户名。"},
                 "time": {"type": "string", "label": "时间（可选）",
-                         "help": "`09:30`每天定点 / `3h`每3小时 / `30m`每30分钟 / `0 9 * * 1-5`cron；留空=用下方默认时间"},
+                         "help": "如 09:30、3h、30m 或 5 段 Cron；留空用默认时间。"},
                 "content": {"type": "string", "label": "内容（可选）",
                             "help": "换行用 \\n；留空=用下方默认消息"},
             },
-            "help": "逐条添加：发给谁、什么时间、发什么。时间/内容留空则用「默认时间」「默认消息」。",
+            "help": "按规则重复发送。",
         },
         "message": {
             "type": "text", "default": "", "label": "默认消息（可选）",
             "section": "发送内容", "order": 11,
-            "help": "对没单独写内容的会话使用这条。所有会话都各自写了内容时可留空。",
+            "help": "用于未单独填写内容的规则。",
         },
 
         # —— 默认时间（对没单独写时间的行生效）——
@@ -56,11 +55,11 @@ __plugin__ = {
                 {"value": "minutes", "label": "每隔几分钟循环发"},
                 {"value": "cron", "label": "自定义 cron 表达式（高级）"},
             ],
-            "help": "仅对没在行内单独写时间的会话生效。注册后按规则反复发送。",
+            "help": "用于未单独填写时间的规则。",
         },
         "daily_hour": {
             "type": "slider", "default": 9, "label": "每天几点", "min": 0, "max": 23, "step": 1,
-            "section": "默认时间", "order": 21, "help": "24 小时制，0~23 点。", "show_if": {"frequency": "daily"},
+            "section": "默认时间", "order": 21, "show_if": {"frequency": "daily"},
         },
         "daily_minute": {
             "type": "slider", "default": 0, "label": "几分", "min": 0, "max": 59, "step": 1,
@@ -77,17 +76,15 @@ __plugin__ = {
         "cron_expr": {
             "type": "string", "default": "0 9 * * 1-5", "label": "cron 表达式",
             "section": "默认时间", "order": 25, "show_if": {"frequency": "cron"},
-            "help": (
-                "标准 5 段格式：分 时 日 月 周。星期 0/7=周日，1=周一。\n"
-                "例：`0 9 * * 1-5` 工作日每天 9:00；`*/15 9-18 * * *` 9~18 点每 15 分钟一次；"
-                "`30 8 1 * *` 每月 1 号 8:30。"
-            ),
+            "help": "分 时 日 月 周；0 9 * * 1-5 表示工作日 9:00。",
         },
     },
 }
 
 
 __plugin__["changelog"] = "v2.0.3 修复定时会话名称残留\n- 清空会话配置或没有可用客户端时清除旧的已识别名称\n- 仅修正辅助名称显示，不改变定时、监听或转发的生效范围与权限\n\n" + __plugin__["changelog"]
+
+__plugin__["changelog"] = 'v2.0.4 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
 def _normalize_chat_id(raw):
     """目标会话：@用户名 原样返回，纯数字转 int，非法返回 None。"""

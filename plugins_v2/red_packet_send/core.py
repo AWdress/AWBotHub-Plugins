@@ -29,7 +29,7 @@ from ._activity import (
 __plugin__ = {
     "name": "发红包",
     "id": "red_packet_send",
-    "version": "2.0.9",
+    "version": '2.1.0',
     "requirements": ["Pillow>=10.0"],
     "author": "AWdress",
     "scope": "user",
@@ -205,3 +205,5 @@ async def teardown(ctx):
     _manager = None
 
 __plugin__["changelog"] = "v2.0.9 单条海报图文\n- 文字口令和验证码均使用海报，验证码不可用时停止发布，不公开完整口令。\n- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n\n" + __plugin__.get("changelog", "")
+
+__plugin__["changelog"] = 'v2.1.0 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]

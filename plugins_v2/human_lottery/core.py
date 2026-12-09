@@ -17,7 +17,7 @@ from ._poster import send_poster
 __plugin__ = {
     "name": "幸运抽奖",
     "id": "human_lottery",
-    "version": "2.0.9",
+    "version": '2.1.0',
     "requirements": ["Pillow>=10.0"],
     "author": "AWdress",
     "scope": "user",
@@ -812,3 +812,5 @@ async def teardown(ctx):
     ctx.log.info("幸运抽奖插件已停用")
 
 __plugin__["changelog"] = "v2.0.9 单条海报图文\n- 公告、状态、开奖结果和取消通知统一海报；保留模板、引用参与与中奖名单。\n- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n\n" + __plugin__.get("changelog", "")
+
+__plugin__["changelog"] = 'v2.1.0 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]

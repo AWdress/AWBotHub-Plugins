@@ -34,10 +34,6 @@ const _hoisted_9 = {
 const _hoisted_10 = { class: "row" };
 const _hoisted_11 = { class: "section" };
 const _hoisted_12 = { class: "row switch" };
-const _hoisted_13 = {
-  key: 0,
-  class: "muted"
-};
 const _hoisted_14 = { class: "section" };
 const _hoisted_15 = { class: "row switch" };
 const _hoisted_16 = {
@@ -251,10 +247,7 @@ return (_ctx, _cache) => {
                   [_vModelCheckbox, cfg.value.captcha_enabled]
                 ]),
                 _cache[18] || (_cache[18] = _createElementVNode("span", null, "启用人机验证", -1))
-              ]),
-              (cfg.value.captcha_enabled)
-                ? (_openBlock(), _createElementBlock("p", _hoisted_13, "插件会为每位待验证用户随机生成一道简单算术题。"))
-                : _createCommentVNode("", true)
+              ])
             ]),
             _createElementVNode("div", _hoisted_14, [
               _cache[22] || (_cache[22] = _createElementVNode("h3", null, "广告过滤", -1)),

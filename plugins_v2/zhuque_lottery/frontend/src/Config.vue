@@ -255,7 +255,6 @@ function fmtNum(n) { return Number(n || 0).toLocaleString() }
               <label class="row"><span>Cookie</span><div class="secret-field"><input v-model="cfg.cookie" class="inp" :type="secretVisible.cookie ? 'text' : 'password'" placeholder="F12 里 zhuque.in 请求的整条 Cookie" /><button type="button" aria-label="显示或隐藏 Cookie" @click="secretVisible.cookie = !secretVisible.cookie"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div></label>
               <label class="row"><span>X-Csrf-Token</span><div class="secret-field"><input v-model="cfg.xcsrf" class="inp" :type="secretVisible.xcsrf ? 'text' : 'password'" placeholder="F12 请求头 x-csrf-token" /><button type="button" aria-label="显示或隐藏 X-Csrf-Token" @click="secretVisible.xcsrf = !secretVisible.xcsrf"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div></label>
               <HostField :host="host" name="my_name" :spec="{ type: 'string', label: '主人昵称' }" :value="cfg.my_name" @update="cfg.my_name = $event"><label class="row"><span>主人昵称</span><input v-model="cfg.my_name" class="inp" placeholder="用于生成打劫反击文案" /></label></HostField>
-              <p class="tip">配好后可到「战绩 → 个人信息」点查询验证凭据是否有效。</p>
             </section>
           </template>
 
@@ -289,7 +288,7 @@ function fmtNum(n) { return Number(n || 0).toLocaleString() }
           <template v-else-if="group === 'fire'">
             <h3 class="det-title">魔法卡定时释放</h3>
             <section class="card">
-              <label class="row switch"><input v-model="cfg.enable_firegenshin" type="checkbox" role="switch" /><span>启用魔法卡定时释放（每天一次，失败按间隔重试）</span></label>
+              <label class="row switch"><input v-model="cfg.enable_firegenshin" type="checkbox" role="switch" /><span>每天释放魔法卡，失败后按间隔重试</span></label>
               <label v-if="cfg.enable_firegenshin" class="row"><span>检查间隔</span><input v-model.number="cfg.firegenshin_interval" class="inp sm" type="number" min="5" max="240" /><span class="hint">分钟</span></label>
             </section>
           </template>
@@ -313,7 +312,7 @@ function fmtNum(n) { return Number(n || 0).toLocaleString() }
           <template v-else-if="group === 'redpocket'">
             <h3 class="det-title">红包雨</h3>
             <section class="card">
-              <label class="row switch"><input v-model="cfg.enable_redpocket" type="checkbox" role="switch" /><span>启用自动抢红包（监听群内朱雀红包，自动点回调抢灵石）</span></label>
+              <label class="row switch"><input v-model="cfg.enable_redpocket" type="checkbox" role="switch" /><span>自动抢朱雀红包</span></label>
               <label v-if="cfg.enable_redpocket" class="row"><span>最大重试</span><input v-model.number="cfg.redpocket_max_retry" class="inp sm" type="number" min="1" max="50" /></label>
             </section>
           </template>
@@ -321,12 +320,11 @@ function fmtNum(n) { return Number(n || 0).toLocaleString() }
           <template v-else-if="group === 'transform'">
             <h3 class="det-title">灵石转账记录</h3>
             <section class="card">
-              <label class="row switch"><input v-model="cfg.enable_transform" type="checkbox" role="switch" /><span>启用灵石转账记录（监听群内转入/转出并记录）</span></label>
+              <label class="row switch"><input v-model="cfg.enable_transform" type="checkbox" role="switch" /><span>记录灵石转入与转出</span></label>
               <template v-if="cfg.enable_transform">
-                <label class="row switch"><input v-model="cfg.transform_notification" type="checkbox" role="switch" /><span>转账通知（记录后在群里回一条，含累计/排名；关闭则只记录）</span></label>
+                <label class="row switch"><input v-model="cfg.transform_notification" type="checkbox" role="switch" /><span>在群内发送转账通知</span></label>
                 <label class="row switch"><input v-model="cfg.transform_leaderboard" type="checkbox" role="switch" /><span>转入榜（打赏总榜，需开转账通知）</span></label>
                 <label class="row switch"><input v-model="cfg.transform_payleaderboard" type="checkbox" role="switch" /><span>转出榜（赏赐总榜，需开转账通知）</span></label>
-                <p class="tip">榜单数据随时可在「战绩 → 转账」查看，与通知开关无关。</p>
               </template>
             </section>
           </template>
@@ -334,11 +332,11 @@ function fmtNum(n) { return Number(n || 0).toLocaleString() }
           <template v-else-if="group === 'ydx'">
             <h3 class="det-title">鳄鱼丼 YDX（骰子大小投注）</h3>
             <section class="card">
-              <label class="row switch"><input v-model="cfg.enable_ydx" type="checkbox" role="switch" /><span>启用鳄鱼丼YDX（依赖bot文案/回调，需实盘校验，谨慎开启）</span></label>
+              <label class="row switch"><input v-model="cfg.enable_ydx" type="checkbox" role="switch" /><span>启用鳄鱼丼 YDX（未经实盘验证，谨慎开启）</span></label>
               <template v-if="cfg.enable_ydx">
                 <label class="row switch"><input v-model="cfg.ydx_dice_reveal" type="checkbox" role="switch" /><span>记录开奖结果</span></label>
                 <label class="row switch"><input v-model="cfg.ydx_dice_bet" type="checkbox" role="switch" /><span>自动下注</span></label>
-                <label class="row switch"><input v-model="cfg.ydx_wwd_switch" type="checkbox" role="switch" /><span>下注二级开关(wwd)：关闭时只计算不实际下注</span></label>
+                <label class="row switch"><input v-model="cfg.ydx_wwd_switch" type="checkbox" role="switch" /><span>允许实际下注（关闭时仅计算）</span></label>
                 <div class="grid">
                   <label class="row"><span>几连开始下注</span><input v-model.number="cfg.ydx_start_count" class="inp sm" type="number" min="0" max="9" /></label>
                   <label class="row"><span>最大追投次数</span><input v-model.number="cfg.ydx_stop_count" class="inp sm" type="number" min="1" max="10" /></label>
@@ -352,7 +350,7 @@ function fmtNum(n) { return Number(n || 0).toLocaleString() }
           <template v-else-if="group === 'card'">
             <h3 class="det-title">道具卡回收</h3>
             <section class="card">
-              <label class="row switch"><input v-model="cfg.enable_card" type="checkbox" role="switch" /><span>启用道具卡回收（.card 换灵石，需实盘校验，默认关）</span></label>
+              <label class="row switch"><input v-model="cfg.enable_card" type="checkbox" role="switch" /><span>道具卡换灵石（未经实盘验证，谨慎开启）</span></label>
               <template v-if="cfg.enable_card">
                 <label class="row"><span>回收命令词</span><input v-model="cfg.card_command" class="inp" /><span class="hint">/命令词 [卡号] [数量]</span></label>
                 <div class="grid">
@@ -369,7 +367,7 @@ function fmtNum(n) { return Number(n || 0).toLocaleString() }
             <h3 class="det-title">通知</h3>
             <section class="card">
               <label class="row"><span>消息样式</span><select v-model="cfg.message_style" class="inp"><option value="poster">典藏海报</option><option value="receipt">简洁票据</option></select></label>
-              <p class="tip">结果图片仅保留顶部摘要，正文放在同条消息图注；长名单仅展示前几名与总数。</p>
+              <p class="tip">长名单仅显示前几名和总数。</p>
               <label class="row switch"><input v-model="cfg.owner_notify" type="checkbox" role="switch" /><span>推送给平台主人（抢红包/魔法卡释放/转账等事件）</span></label>
             </section>
           </template>

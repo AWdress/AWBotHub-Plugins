@@ -162,7 +162,7 @@ function switchTab(t) {
           <template v-if="group === 'main'">
             <h3 class="rp-send-title">总开关</h3>
             <section class="rp-send-group">
-              <label class="rp-send-switch-row"><span class="rp-send-label">启用发红包<span class="rp-send-note">关闭后不响应发红包命令</span></span><span class="rp-send-switch"><input v-model="cfg.enabled" type="checkbox" role="switch" /><span class="rp-send-switch-track" aria-hidden="true"></span></span></label>
+              <label class="rp-send-switch-row"><span class="rp-send-label">启用发红包</span><span class="rp-send-switch"><input v-model="cfg.enabled" type="checkbox" role="switch" /><span class="rp-send-switch-track" aria-hidden="true"></span></span></label>
             </section>
           </template>
 
@@ -173,18 +173,18 @@ function switchTab(t) {
               <label class="rp-send-row"><span class="rp-send-label">查看状态词</span><input v-model="cfg.status_word" class="rp-send-input" placeholder="默认：红包状态" /></label>
               <label class="rp-send-row"><span class="rp-send-label">结束命令词</span><input v-model="cfg.end_word" class="rp-send-input" placeholder="默认：结束红包" /></label>
             </section>
-            <p class="rp-send-tip">格式：<code>{{ cfg.create_word }} 总额 个数 [自定义口令]</code>。自定义口令后会加上随机验证码，按“口令与验证码”设置显示图片或可复制文字。创建命令发送后会自动删除。</p>
+            <p class="rp-send-tip">格式：<code>{{ cfg.create_word }} 总额 个数 [自定义口令]</code>。口令会附加随机验证码；创建命令自动删除。</p>
           </template>
 
           <template v-else-if="group === 'captcha'">
             <h3 class="rp-send-title">口令与验证码</h3>
             <section class="rp-send-group">
-              <label class="rp-send-switch-row"><span class="rp-send-label">文字口令（可复制）<span id="text-mode-help" class="rp-send-note">默认关闭，验证码嵌入海报。开启后在海报说明中公布完整口令，点击或长按复制，再发到群里参与；文字模式不防复制脚本。</span></span><span class="rp-send-switch"><input v-model="cfg.text_mode" type="checkbox" role="switch" aria-describedby="text-mode-help" /><span class="rp-send-switch-track" aria-hidden="true"></span></span></label>
-              <label class="rp-send-switch-row"><span class="rp-send-label">口令一次性有效<span id="rotate-code-help" class="rp-send-note">默认关闭，同一口令可供多人领取。开启后，每领取一份就换新口令，旧口令立即失效；图片、文字模式都适用。无论是否开启，每人都只能领一次。</span></span><span class="rp-send-switch"><input v-model="cfg.rotate_code" type="checkbox" role="switch" aria-describedby="rotate-code-help" /><span class="rp-send-switch-track" aria-hidden="true"></span></span></label>
-              <label class="rp-send-row"><span class="rp-send-label">验证码位数<span class="rp-send-note">4–8 位，默认 4 位，不区分大小写</span></span>
+              <label class="rp-send-switch-row"><span class="rp-send-label">文字口令（可复制）<span id="text-mode-help" class="rp-send-note">在图注公布完整口令，不防复制脚本；关闭则显示图片验证码。</span></span><span class="rp-send-switch"><input v-model="cfg.text_mode" type="checkbox" role="switch" aria-describedby="text-mode-help" /><span class="rp-send-switch-track" aria-hidden="true"></span></span></label>
+              <label class="rp-send-switch-row"><span class="rp-send-label">口令一次性有效<span id="rotate-code-help" class="rp-send-note">每领一份即换新口令，旧口令失效。无论开关状态，每人仅领一次。</span></span><span class="rp-send-switch"><input v-model="cfg.rotate_code" type="checkbox" role="switch" aria-describedby="rotate-code-help" /><span class="rp-send-switch-track" aria-hidden="true"></span></span></label>
+              <label class="rp-send-row"><span class="rp-send-label">验证码位数<span class="rp-send-note">不区分大小写</span></span>
                 <input v-model.number="cfg.code_length" class="rp-send-input rp-send-small" type="number" min="4" max="8" /></label>
             </section>
-            <p class="rp-send-tip rp-send-warning">请在当前红包结束后保存。保存会重载插件，新设置用于之后创建的红包。</p>
+            <p class="rp-send-tip rp-send-warning">请在红包结束后保存；保存会重载插件，新设置用于之后的红包。</p>
           </template>
 
           <template v-else-if="group === 'limit'">
@@ -200,8 +200,8 @@ function switchTab(t) {
           <template v-else-if="group === 'send'">
             <h3 class="rp-send-title">发放与文案</h3>
             <section class="rp-send-group">
-              <label class="rp-send-row"><span class="rp-send-label">消息样式<span class="rp-send-note">图片仅保留顶部摘要，正文放在同条消息图注；长名单仅展示前几名与总数。</span></span><select v-model="cfg.message_style" class="rp-send-input"><option value="poster">典藏海报</option><option value="receipt">简洁票据</option></select></label>
-              <label class="rp-send-row"><span class="rp-send-label">转账金额前缀<span class="rp-send-note">群转账 Bot 据此打款，默认 +</span></span><input v-model="cfg.transfer_prefix" class="rp-send-input rp-send-small" /></label>
+              <label class="rp-send-row"><span class="rp-send-label">消息样式<span class="rp-send-note">长名单仅展示前几名和总数。</span></span><select v-model="cfg.message_style" class="rp-send-input"><option value="poster">典藏海报</option><option value="receipt">简洁票据</option></select></label>
+              <label class="rp-send-row"><span class="rp-send-label">转账金额前缀<span class="rp-send-note">须与群转账 Bot 的命令一致。</span></span><input v-model="cfg.transfer_prefix" class="rp-send-input rp-send-small" /></label>
               <label class="rp-send-row rp-send-stacked"><span class="rp-send-label">祝贺文案<span class="rp-send-note">可用 {name}、{amount}、{id} 占位</span></span>
                 <textarea v-model="cfg.congrats_text" class="rp-send-input" rows="3" placeholder="可用 {name} {amount} {id} 占位"></textarea></label>
             </section>
@@ -210,8 +210,8 @@ function switchTab(t) {
           <template v-else-if="group === 'block'">
             <h3 class="rp-send-title">屏蔽</h3>
             <section class="rp-send-group">
-              <label class="rp-send-row rp-send-stacked"><span class="rp-send-label">屏蔽用户 ID<span class="rp-send-note">一行一个或用逗号分隔；这些用户不计入参与，也不发放红包。</span></span>
-                <textarea v-model="cfg.blacklist_ids" class="rp-send-input" rows="4" placeholder="一行一个或逗号分隔的用户ID，这些用户参与不计入、不发放"></textarea></label>
+              <label class="rp-send-row rp-send-stacked"><span class="rp-send-label">屏蔽用户 ID<span class="rp-send-note">被屏蔽用户不参与、不发奖。</span></span>
+                <textarea v-model="cfg.blacklist_ids" class="rp-send-input" rows="4" placeholder="一行一个用户 ID，或用逗号分隔"></textarea></label>
             </section>
           </template>
 

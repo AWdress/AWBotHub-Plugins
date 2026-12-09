@@ -67,7 +67,7 @@ class DeveloperAIReleaseTests(unittest.TestCase):
         entry = dict(manifest["plugins"]["platform_release"])
         self.assertEqual(entry.pop("path"), "plugins_v2/platform_release/")
         self.assertEqual(entry, __plugin__)
-        self.assertEqual(__plugin__["version"], "0.1.8")
+        self.assertEqual(__plugin__["version"], "0.1.9")
         self.assertRegex(__plugin__["version"], r"^[0-9]\.[0-9]\.[0-9]$")
         self.assertTrue(__plugin__["changelog"].startswith("v" + __plugin__["version"] + " "))
         self.assertIn("当前版本：" + __plugin__["version"], (PLUGIN / "README.md").read_text(encoding="utf-8"))

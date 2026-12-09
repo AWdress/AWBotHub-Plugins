@@ -337,10 +337,10 @@ onBeforeUnmount(() => { alive = false; clearTimeout(pollTimer); cookieReveal.val
       <section :id="`mst-panel-${activeTab}`" class="mst-panel" role="tabpanel" :aria-labelledby="`mst-tab-${activeTab}`">
         <fieldset class="mst-fields" :disabled="locked">
           <template v-if="activeTab === 'account'">
-            <div class="mst-panel-head"><h3>115 账号</h3><p>使用 Cookie 或扫码连接账号，服务可独立运行。</p></div>
+            <div class="mst-panel-head"><h3>115 账号</h3></div>
             <div class="mst-subsection">
               <div class="mst-form-grid">
-                <label class="mst-wide"><span>115 Cookie</span><div class="mst-secret-field"><input :value="cookieDisplay" :type="cookieVisible ? 'text' : 'password'" autocomplete="off" spellcheck="false" placeholder="留空使用平台 115 Cookie，或在下方扫码登录" @input="form.cookie = $event.target.value"><button type="button" :aria-label="cookieVisible ? '隐藏 Cookie' : '显示 Cookie'" :aria-pressed="cookieVisible" :disabled="revealing || !hasCookie" @click="revealCookie"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12C4.5 7.5 8 5 12 5s7.5 2.5 10 7c-2.5 4.5-6 7-10 7S4.5 16.5 2 12Z"/><circle cx="12" cy="12" r="3"/><path v-if="!cookieVisible" d="m4 3 16 18"/></svg></button></div><small>留空读取平台保存的 115 Cookie；填写后优先使用本插件配置。默认隐藏，点击眼睛可查看。</small></label>
+                <label class="mst-wide"><span>115 Cookie</span><div class="mst-secret-field"><input :value="cookieDisplay" :type="cookieVisible ? 'text' : 'password'" autocomplete="off" spellcheck="false" placeholder="留空使用平台 Cookie，或扫码登录" @input="form.cookie = $event.target.value"><button type="button" :aria-label="cookieVisible ? '隐藏 Cookie' : '显示 Cookie'" :aria-pressed="cookieVisible" :disabled="revealing || !hasCookie" @click="revealCookie"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12C4.5 7.5 8 5 12 5s7.5 2.5 10 7c-2.5 4.5-6 7-10 7S4.5 16.5 2 12Z"/><circle cx="12" cy="12" r="3"/><path v-if="!cookieVisible" d="m4 3 16 18"/></svg></button></div><small>填写后优先使用此 Cookie。</small></label>
                 <label><span>115 目标目录 ID</span><input v-model.trim="form.target_pid" inputmode="numeric"><small>根目录填 0；子目录可从 115 目录链接中查看 ID。</small></label>
                 <HostField :host="host" name="request_timeout" :spec="{ type: 'number', label: '请求超时（秒）', min: 5, max: 300, step: 1 }" :value="form.request_timeout" @update="form.request_timeout = $event"><label><span>请求超时（秒）</span><input v-model.number="form.request_timeout" type="number" min="5" max="300" step="1"></label></HostField>
               </div>
@@ -349,19 +349,19 @@ onBeforeUnmount(() => { alive = false; clearTimeout(pollTimer); cookieReveal.val
             <div class="mst-subsection">
               <div class="mst-section-head"><div><h4>扫码登录</h4><p>使用 115 客户端扫描，并在手机上确认登录。</p></div></div>
               <div class="mst-form-grid mst-qr-controls"><label><span>登录客户端</span><select v-model="form.qr_app"><option value="qandroid">115 管理 Android</option><option value="ios">115 生活 iOS</option><option value="web">115 网页端</option></select></label><button class="mst-secondary" type="button" :disabled="!!busy" @click="startQr">{{ busy === 'qr' ? '正在生成…' : qr.session ? '重新生成二维码' : '生成登录二维码' }}</button></div>
-              <div v-if="qr.image" class="mst-qr-area"><img :src="qr.image" alt="115 登录二维码" width="192" height="192"><div><b>{{ qr.state === 'confirmed' ? '登录成功' : qr.state === 'scanned' ? '等待手机确认' : qr.state === 'expired' ? '二维码已过期' : '等待扫码' }}</b><p role="status">{{ qr.message }}</p><small>停留在账号页时每 5 秒检查一次扫码状态。</small></div></div>
+              <div v-if="qr.image" class="mst-qr-area"><img :src="qr.image" alt="115 登录二维码" width="192" height="192"><div><b>{{ qr.state === 'confirmed' ? '登录成功' : qr.state === 'scanned' ? '等待手机确认' : qr.state === 'expired' ? '二维码已过期' : '等待扫码' }}</b><p role="status">{{ qr.message }}</p></div></div>
             </div>
           </template>
 
           <template v-else-if="activeTab === 'files'">
             <div class="mst-panel-head"><h3>文件规则</h3><p>目录指向服务运行环境；三个目录需独立设置。</p></div>
             <div class="mst-subsection"><div class="mst-form-grid"><label class="mst-wide"><span>待检测目录</span><input v-model.trim="form.input_dir"></label><label><span>可秒传目录</span><input v-model.trim="form.rapid_dir"></label><label><span>待秒传目录</span><input v-model.trim="form.non_rapid_dir"></label></div><p v-if="status?.roots" class="mst-hint mst-root-note">实际目录：{{ typeof status.roots === 'string' ? status.roots : Object.values(status.roots).join(' · ') }}</p></div>
-            <div class="mst-subsection mst-switch-list"><SwitchField v-model="form.use_copy" title="复制整理" hint="启用时保留待检测原件；关闭后按移动方式整理。"/><SwitchField v-model="form.keep_structure" title="保留子目录结构" hint="本地整理和 115 目标目录保留相对目录层级。"/><SwitchField v-model="form.check_only" title="仅检测，不整理本地文件" hint="秒传命中会入 115 网盘；仅检测只不改本地文件。"/></div>
+            <div class="mst-subsection mst-switch-list"><SwitchField v-model="form.use_copy" title="复制整理" hint="关闭后移动源文件。"/><SwitchField v-model="form.keep_structure" title="保留子目录结构"/><SwitchField v-model="form.check_only" title="仅检测，不整理本地文件" hint="秒传命中仍会加入 115 网盘。"/></div>
             <div class="mst-subsection">
               <div class="mst-section-head"><h4>筛选与文件稳定</h4></div>
               <div class="mst-form-grid">
                 <label class="mst-wide"><span>仅包含扩展名</span><input v-model.trim="form.include_extensions" placeholder="留空表示不限；多个扩展名用逗号分隔"><small>例如 .mkv,.mp4；匹配不区分大小写。</small></label>
-                <label class="mst-wide"><span>排除扩展名</span><input v-model.trim="form.exclude_extensions"><small>避免处理日志、临时文件和未完成的下载。</small></label>
+                <label class="mst-wide"><span>排除扩展名</span><input v-model.trim="form.exclude_extensions"></label>
                 <label><span>最小文件大小（MB）</span><input v-model.number="form.min_size_mb" type="number" min="0" max="102400" step="1"></label>
                 <label><span>最大文件大小（GB）</span><input v-model.number="form.max_size_gb" type="number" min="0" max="102400" step="1"><small>0 表示不限大小。</small></label>
                 <label><span>哈希读取分块（MB）</span><input v-model.number="form.hash_chunk_mb" type="number" min="1" max="16" step="1"></label>
@@ -372,16 +372,16 @@ onBeforeUnmount(() => { alive = false; clearTimeout(pollTimer); cookieReveal.val
           </template>
 
           <template v-else-if="activeTab === 'tasks'">
-            <div class="mst-panel-head"><h3>自动任务</h3><p>每项任务独立控制，修改后保存即可应用。</p></div>
-            <div class="mst-subsection"><SwitchField v-model="form.watch_enabled" title="目录监控（定期检查新文件）" hint="按间隔扫描新文件，并等待文件稳定后处理。"/><div class="mst-form-grid mst-following"><label><span>目录检查间隔（秒）</span><input v-model.number="form.watch_interval_seconds" type="number" min="5" max="3600" step="1"></label></div></div>
-            <div class="mst-subsection"><SwitchField v-model="form.schedule_enabled" title="定时处理" hint="按设定间隔检测待检测目录，可同时处理待秒传重检。"/><div class="mst-form-grid mst-following"><label><span>处理间隔（分钟）</span><input v-model.number="form.interval_minutes" type="number" min="1" max="10080" step="1"></label></div></div>
-            <div class="mst-subsection"><SwitchField v-model="form.recheck_enabled" title="重检待秒传文件" hint="自动任务中检查已暂存的文件，确认是否能够秒传。"/><div class="mst-form-grid mst-following"><label><span>最大重检次数</span><input v-model.number="form.max_recheck_times" type="number" min="0" max="10000" step="1"><small>0 表示不限次数，不触发达上限真实上传。</small></label></div></div>
-            <div class="mst-subsection mst-switch-list"><SwitchField v-model="form.notify" title="Telegram 结果通知" hint="通过平台已有账号发送，不需要新增 Bot Token。"/><SwitchField v-model="form.telegram_control" title="Telegram 命令控制" hint="只接受下方明确允许的用户发送控制命令。"/><div class="mst-form-grid mst-following"><label class="mst-wide"><span>允许控制的 Telegram 用户 ID</span><textarea v-model.trim="form.telegram_admin_ids" rows="3" placeholder="多个用户 ID 用逗号或换行分隔"></textarea><small>开启命令控制时必填；只允许配置中的用户执行。</small></label></div></div>
+            <div class="mst-panel-head"><h3>自动任务</h3></div>
+            <div class="mst-subsection"><SwitchField v-model="form.watch_enabled" title="目录监控（定期检查新文件）"/><div class="mst-form-grid mst-following"><label><span>目录检查间隔（秒）</span><input v-model.number="form.watch_interval_seconds" type="number" min="5" max="3600" step="1"></label></div></div>
+            <div class="mst-subsection"><SwitchField v-model="form.schedule_enabled" title="定时处理"/><div class="mst-form-grid mst-following"><label><span>处理间隔（分钟）</span><input v-model.number="form.interval_minutes" type="number" min="1" max="10080" step="1"></label></div></div>
+            <div class="mst-subsection"><SwitchField v-model="form.recheck_enabled" title="重检待秒传文件"/><div class="mst-form-grid mst-following"><label><span>最大重检次数</span><input v-model.number="form.max_recheck_times" type="number" min="0" max="10000" step="1"><small>0 表示不限次数，不触发达上限真实上传。</small></label></div></div>
+            <div class="mst-subsection mst-switch-list"><SwitchField v-model="form.notify" title="Telegram 结果通知"/><SwitchField v-model="form.telegram_control" title="Telegram 命令控制"/><div class="mst-form-grid mst-following"><label class="mst-wide"><span>允许控制的 Telegram 用户 ID</span><textarea v-model.trim="form.telegram_admin_ids" rows="3" placeholder="多个用户 ID 用逗号或换行分隔"></textarea><small>启用命令控制时必填。</small></label></div></div>
           </template>
 
           <template v-else>
-            <div class="mst-panel-head mst-records-heading"><div><h3>运行记录</h3><p>查看当前进度与文件处理结果。</p></div><button class="mst-secondary" type="button" :disabled="refreshing" @click="refreshStatus">{{ refreshing ? '正在刷新…' : '刷新状态' }}</button></div>
-            <div class="mst-subsection"><p class="mst-hint">秒传命中会入 115 网盘；仅检测只不改本地文件。启动前会保存当前修改，停止任务不会保存。</p><div class="mst-action-row mst-run-actions"><button class="mst-primary" type="button" :disabled="status?.running || !!busy" @click="run('scan')">{{ busy === 'run-scan' ? '正在启动…' : '检测待检测目录' }}</button><button class="mst-secondary" type="button" :disabled="status?.running || !!busy" @click="run('recheck')">重检待秒传文件</button><button class="mst-secondary" type="button" :disabled="status?.running || !!busy" @click="run('all')">检测并重检</button><button v-if="status?.running" class="mst-secondary mst-danger-text" type="button" :disabled="!!busy" @click="postAction('stop', '/stop')">{{ busy === 'stop' ? '正在停止…' : '停止任务' }}</button></div><p class="mst-hint">Cookie 留空时读取平台已保存的 115 Cookie；无法连接时可到账号页检测登录。</p></div>
+            <div class="mst-panel-head mst-records-heading"><div><h3>运行记录</h3></div><button class="mst-secondary" type="button" :disabled="refreshing" @click="refreshStatus">{{ refreshing ? '正在刷新…' : '刷新状态' }}</button></div>
+            <div class="mst-subsection"><p class="mst-hint">运行前会保存当前修改；秒传命中会加入 115 网盘。</p><div class="mst-action-row mst-run-actions"><button class="mst-primary" type="button" :disabled="status?.running || !!busy" @click="run('scan')">{{ busy === 'run-scan' ? '正在启动…' : '检测待检测目录' }}</button><button class="mst-secondary" type="button" :disabled="status?.running || !!busy" @click="run('recheck')">重检待秒传文件</button><button class="mst-secondary" type="button" :disabled="status?.running || !!busy" @click="run('all')">检测并重检</button><button v-if="status?.running" class="mst-secondary mst-danger-text" type="button" :disabled="!!busy" @click="postAction('stop', '/stop')">{{ busy === 'stop' ? '正在停止…' : '停止任务' }}</button></div></div>
             <ErrorState v-if="statusError" title="运行状态读取失败" :message="statusError" :busy="refreshing" @retry="refreshStatus" />
             <div v-if="status" class="mst-subsection mst-runtime-status">
               <div class="mst-status-line"><b>{{ status.running ? '任务运行中' : '当前没有任务运行' }}</b><span v-if="status.running">每 5 秒刷新</span></div>

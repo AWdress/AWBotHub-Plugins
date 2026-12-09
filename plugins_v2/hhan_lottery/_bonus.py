@@ -61,13 +61,12 @@ __plugin__ = {
         "cooldown_seconds": {
             "type": "slider", "default": 10, "label": "赠送冷却（秒）",
             "min": 0, "max": 600, "step": 5,
-            "help": "每次向站点提交赠送之间的最小间隔，批量任务同样生效。",
+            "help": "批量赠送也按此间隔执行。",
             "section": "限频与清理", "cols": 6, "order": 20,
         },
         "result_delete": {
             "type": "slider", "default": 90, "label": "结果自动删除（秒）",
             "min": 10, "max": 600, "step": 10,
-            "help": "命令执行提示和最终结果会自动清理，最短保留 10 秒。",
             "section": "限频与清理", "cols": 6, "order": 21,
         },
         "test_cookie": {

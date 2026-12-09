@@ -121,7 +121,7 @@ onMounted(load); onBeforeUnmount(() => timer && clearInterval(timer))
   <IosSettings>
   <main class="pt-ios" v-if="!loading && !loadingError">
     <header class="pt-ios-mast">
-      <div class="pt-ios-title-block"><span class="pt-ios-brand-mark" aria-hidden="true">PT</span><div><h2>多站签到</h2><p>平台 Cookie 自动同步 · 猪猪支持账号登录 · 已选择 <b>{{ config.selected_sites.length }}</b> / {{ sites.length }} 个站点</p></div></div>
+      <div class="pt-ios-title-block"><span class="pt-ios-brand-mark" aria-hidden="true">PT</span><div><h2>多站签到</h2><p>已选择 <b>{{ config.selected_sites.length }}</b> / {{ sites.length }} 个站点</p></div></div>
       <div class="pt-ios-mast-actions"><button type="button" class="pt-ios-button pt-ios-quiet" :disabled="checking || !config.selected_sites.length" @click="checkCookies"><span class="pt-ios-button-icon" aria-hidden="true"></span>{{ checking ? '正在检查' : '检查凭证' }}</button><button type="button" class="pt-ios-button pt-ios-primary" :disabled="status.running || !config.selected_sites.length" @click="run"><span class="pt-ios-play" aria-hidden="true"></span>{{ status.running ? '签到进行中' : '立即签到' }}</button></div>
     </header>
 
@@ -137,7 +137,7 @@ onMounted(load); onBeforeUnmount(() => timer && clearInterval(timer))
         <HostField :host="host" name="retry_count" :spec="{ type: 'number', label: '单站即时重试', min: 0, max: 5, step: 1 }" :value="config.retry_count" @update="config.retry_count = $event"><label><span>单站即时重试</span><input v-model.number="config.retry_count" type="number" min="0" max="5"></label></HostField>
         <label><span>即时重试间隔</span><span class="pt-ios-unit-field"><input v-model.number="config.retry_interval" type="number" min="5" max="300"><i>秒</i></span></label>
         <label><span>失败后补签次数</span><input ref="failedRetryInput" v-model.number="config.failed_retry_count" type="number" min="0" max="10" step="1" :aria-describedby="failedRetryError ? 'failed-retry-help failed-retry-error' : 'failed-retry-help'" :aria-invalid="!!failedRetryError" @input="failedRetryError = ''"></label>
-        <p id="failed-retry-help" class="pt-ios-retry-note">首次签到失败后，每隔 30 分钟只补签仍失败的站点；默认最多 3 次，0 为关闭。成功后不再补签。</p>
+        <p id="failed-retry-help" class="pt-ios-retry-note">每隔 30 分钟补签仍失败的站点；0 为关闭。</p>
         <p v-if="failedRetryError" id="failed-retry-error" class="pt-ios-retry-note pt-ios-retry-error" role="alert">{{ failedRetryError }}</p>
       </div>
     </section>
@@ -147,7 +147,7 @@ onMounted(load); onBeforeUnmount(() => timer && clearInterval(timer))
     </section>
 
     <section class="pt-ios-sites-panel">
-      <div class="pt-ios-section-head"><div><h3>选择签到站点</h3><p>点击标签即可勾选。Cookie 由平台读取，猪猪需在下方填写登录凭证。</p></div><div class="pt-ios-section-actions"><button type="button" class="pt-ios-link-button" @click="toggleGroup(sites, true)">全选</button><span></span><button type="button" class="pt-ios-link-button" @click="toggleGroup(sites, false)">清空</button></div></div>
+      <div class="pt-ios-section-head"><div><h3>选择签到站点</h3><p>使用平台 Cookie；猪猪需填写下方账号密码。</p></div><div class="pt-ios-section-actions"><button type="button" class="pt-ios-link-button" @click="toggleGroup(sites, true)">全选</button><span></span><button type="button" class="pt-ios-link-button" @click="toggleGroup(sites, false)">清空</button></div></div>
       <div v-for="[group, items] in groups" :key="group" class="pt-ios-site-group">
         <div class="pt-ios-group-title"><span>{{ group }}</span><small>{{ items.filter(site => config.selected_sites.includes(site.key)).length }}/{{ items.length }}</small><button type="button" @click="toggleGroup(items, !items.every(site => config.selected_sites.includes(site.key)))">{{ items.every(site => config.selected_sites.includes(site.key)) ? '取消本组' : '选择本组' }}</button></div>
         <div class="pt-ios-site-chips">
@@ -162,12 +162,12 @@ onMounted(load); onBeforeUnmount(() => timer && clearInterval(timer))
       </div>
       <section v-if="piggoSelected" class="pt-ios-piggo-login" aria-labelledby="piggo-login-title">
         <h3 id="piggo-login-title">猪猪登录</h3>
-        <p id="piggo-login-help">仅填写猪猪网站的用户名和密码。每轮签到使用新的浏览器会话，通过官网登录页面登录，不复用历史登录凭证。</p>
+        <p id="piggo-login-help">使用猪猪网站账号密码登录，不复用历史登录凭证。</p>
         <div class="pt-ios-piggo-fields">
           <label for="piggo-username">猪猪用户名<input id="piggo-username" v-model="config.piggo_username" :disabled="saving" autocomplete="off" spellcheck="false" aria-describedby="piggo-login-help" placeholder="填写猪猪网站的用户名"></label>
           <label for="piggo-password">猪猪密码<input id="piggo-password" v-model="config.piggo_password" :disabled="saving" type="password" autocomplete="new-password" aria-describedby="piggo-password-help" :placeholder="config.piggo_password === '********' ? '已保存，直接输入可替换' : '填写网站登录密码'"></label>
         </div>
-        <p id="piggo-password-help" class="pt-ios-piggo-note">密码保存后仅显示掩码。遇到验证码或二次验证时按日志提示处理，插件不会反复提交账号密码。登录与签到结果以官网确认为准。</p>
+        <p id="piggo-password-help" class="pt-ios-piggo-note">遇到验证码或二次验证，请查看日志提示。</p>
       </section>
       <div class="pt-ios-custom-sites">
         <div class="pt-ios-custom-head"><div><h3>任意站点通用签到</h3><p>填写站点名称和地址，插件会优先访问 /attendance.php；Cookie 仍由平台按域名同步。</p></div><button type="button" class="pt-ios-link-button" @click="addCustomSite">添加站点</button></div>

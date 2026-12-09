@@ -9,7 +9,7 @@ except ImportError:
 
 __plugin__ = {'name': '憨憨小助手',
  'id': 'hhan_lottery',
- 'version': "2.1.1",
+ 'version': '2.1.2',
  'author': 'AWdress',
  'description': 'HHanClub 综合助手：赠豆、官方红包与抽奖自动参与、幸运转盘及消息管理。',
  'icon': 'https://hhanclub.net/favicon.ico',
@@ -91,3 +91,5 @@ __plugin__["changelog"] = "v2.0.9 人形命令优先响应\n- 精确筛选本人
 __plugin__["changelog"] = "v2.1.0 赠豆富文本结果\n- 单人及批量赠豆结果使用原生富文本表格，普通账号自动降级\n- 保留执行提示、冷却与赠送次数；分段结果可清理，展示异常不重复赠豆\n\n" + __plugin__.get("changelog", "")
 
 __plugin__["changelog"] = "v2.1.1 单条海报图文\n- 单人和批量赠豆的最终结果使用绿色海报，保留预计到账和逐人结果。\n- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n\n" + __plugin__.get("changelog", "")
+
+__plugin__["changelog"] = 'v2.1.2 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]

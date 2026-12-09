@@ -18,7 +18,7 @@ from ._http402_runtime import Http402Lottery
 __plugin__ = {
     "name": "通用抽奖",
     "id": "common_lottery",
-    "version": "2.0.4",
+    "version": '2.0.6',
     "author": "AWdress",
     "description": "自动参与 @Lottery8Bot 及色花堂关键词抽奖：识别可信公告、解析完整口令、随机等待并按需加群。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/common_lottery.jpg",
@@ -29,7 +29,7 @@ __plugin__ = {
         "auto_join": {
             "type": "boolean", "default": False, "label": "自动加入要求的群/频道",
             "cols": 3, "order": 1, "section": "功能开关",
-            "help": "抽奖要求先加群时，是否自动加入。关闭则遇到加群要求就跳过。",
+            "help": "关闭后跳过要求加群的抽奖。",
         },
         "notify_owner": {
             "type": "boolean", "default": True, "label": "参与结果通知我",
@@ -38,7 +38,7 @@ __plugin__ = {
         "groups": {
             "type": "chat", "default": [], "label": "监听群组", "multi": True,
             "chat_types": ["group", "channel"], "order": 10, "section": "参与范围",
-            "help": "选择抽奖来源群/频道，留空监听全部。色花堂也可只选择参与群，收到官方频道公告后会向参与群发口令。",
+            "help": "留空监听全部。色花堂可仅选参与群，官方公告仍会触发口令参与。",
         },
         "wait_min": {
             "type": "slider", "default": 25, "label": "参与前最短等待(秒)",
@@ -50,6 +50,8 @@ __plugin__ = {
         },
     },
 }
+
+__plugin__["changelog"] = 'v2.0.6 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
 # 进行中的抽奖：key = "chat_id:message_id"（进程内）
 _lottery_list: dict = {}

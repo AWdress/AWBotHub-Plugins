@@ -60,17 +60,17 @@ onMounted(load)
     <LoadingState v-if="loading" label="正在读取登录设置…" />
     <ErrorState v-else-if="loadError" title="登录设置读取失败" :message="loadError" @retry="load" />
     <template v-else>
-      <header><div><p class="hh-cookie-eyebrow">ACCOUNT ACCESS</p><h2>登录设置</h2><p>选择憨憨小助手访问 HHanClub 时使用的 Cookie 来源。</p></div><span class="hh-cookie-source-badge">{{ cfg.cookie_source === 'manual' ? '手动 Cookie' : '平台同步' }}</span></header>
+      <header><div><h2>登录设置</h2></div><span class="hh-cookie-source-badge">{{ cfg.cookie_source === 'manual' ? '手动 Cookie' : '平台同步' }}</span></header>
 
       <div class="hh-cookie-source-grid" role="radiogroup" aria-label="Cookie 来源">
         <label :class="{ selected: cfg.cookie_source === 'platform' }"><input v-model="cfg.cookie_source" type="radio" value="platform"><span class="hh-cookie-radio-dot" /><span><b>从平台读取</b><small>使用 AWBotHub 已同步的 hhanclub.net Cookie</small></span></label>
-        <label :class="{ selected: cfg.cookie_source === 'manual' }"><input v-model="cfg.cookie_source" type="radio" value="manual"><span class="hh-cookie-radio-dot" /><span><b>手动填写</b><small>使用下方保存的 Cookie，适合平台同步不可用时</small></span></label>
+        <label :class="{ selected: cfg.cookie_source === 'manual' }"><input v-model="cfg.cookie_source" type="radio" value="manual"><span class="hh-cookie-radio-dot" /><span><b>手动填写</b></span></label>
       </div>
 
       <section class="hh-cookie-card" :class="{ inactive: cfg.cookie_source !== 'manual' }">
-        <div class="hh-cookie-card-head"><div><h3>手动 Cookie</h3><p>从浏览器开发者工具复制完整 Cookie 值，不需要填写“Cookie:”前缀。</p></div><button class="hh-cookie-text-danger" :disabled="!hasManual" @click="clearManual">清空</button></div>
+        <div class="hh-cookie-card-head"><div><h3>手动 Cookie</h3><p>复制完整值，不含“Cookie:”前缀。</p></div><button class="hh-cookie-text-danger" :disabled="!hasManual" @click="clearManual">清空</button></div>
         <div class="hh-cookie-secret-field"><input v-model="cfg.manual_cookie" :type="cookieVisible ? 'text' : 'password'" autocomplete="off" spellcheck="false" placeholder="name=value; name2=value2" :disabled="cfg.cookie_source !== 'manual'"><button type="button" :disabled="!hasManual" :aria-label="cookieVisible ? '隐藏 Cookie' : '显示 Cookie'" @click="cookieVisible = !cookieVisible"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
-        <p class="hh-cookie-security">Cookie 相当于账号登录凭证。请勿发送给他人，建议定期更新。</p>
+        <p class="hh-cookie-security">Cookie 是登录凭证，请勿分享。</p>
       </section>
 
       <div v-if="checked" class="hh-cookie-result" :class="checked.ok ? 'hh-cookie-success' : 'hh-cookie-danger'"><b>{{ checked.ok ? '连接正常' : '连接失败' }}</b><span>{{ checked.message }}</span></div>

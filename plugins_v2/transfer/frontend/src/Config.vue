@@ -15,10 +15,10 @@ const SITES = [
   { key: 'site_springsunday', label: 'SpringSunday', bonus: '茉莉', note: '含两个群' },
   { key: 'site_hdsky', label: 'HDSky', bonus: '银元' },
   { key: 'site_hhanclub', label: 'HHanClub', bonus: '憨豆', note: '仅记录官方机器人确认成功的赠送' },
-  { key: 'site_mocktest', label: 'MockTest', bonus: '测试', note: '默认关' },
+  { key: 'site_mocktest', label: 'MockTest', bonus: '测试' },
 ]
 const TOGGLES = [{ v: 'on', l: '启用' }, { v: 'notify', l: '群内致谢' }, { v: 'lb_in', l: '打赏榜' }, { v: 'lb_out', l: '赏赐榜' }]
-const RANK_OUTPUTS = [{ v: 'image', l: '图片（默认）' }, { v: 'rich_table', l: '富文本表格（Premium）' }, { v: 'text', l: '文本' }]
+const RANK_OUTPUTS = [{ v: 'image', l: '图片' }, { v: 'rich_table', l: '富文本表格（Premium）' }, { v: 'text', l: '文本' }]
 const DEFAULTS = {
   site_audiences: ['on', 'notify', 'lb_in', 'lb_out'], site_hddolby: ['on', 'notify', 'lb_in', 'lb_out'],
   site_azusa: ['on', 'notify', 'lb_in', 'lb_out'], site_zm: ['on', 'notify', 'lb_in', 'lb_out'],
@@ -145,7 +145,7 @@ function switchTab(value) { tab.value = value; if (value === 'rank' && !sites.va
   <IosSettings>
     <div class="tf">
       <header v-if="!operate" class="tf-heading">
-        <div><h2>多站点转账</h2><p>按站点管理致谢与排行榜，查看官方成功回执记录。</p></div>
+        <div><h2>多站点转账</h2></div>
       </header>
       <LoadingState v-if="loading" label="正在读取配置…" />
       <template v-else>
@@ -163,7 +163,7 @@ function switchTab(value) { tab.value = value; if (value === 'rank' && !sites.va
           </aside>
           <main class="tf-detail">
             <template v-if="group === 'sites'">
-              <div class="tf-section-heading"><h3>站点开关</h3><p class="tf-tip">群组/转账 bot 已内置，这里按站点开关功能：启用=监听记录；群内致谢=收/发后群里回一句；打赏榜/赏赐榜=致谢里附转入/转出排行榜。</p></div>
+              <div class="tf-section-heading"><h3>站点开关</h3><p class="tf-tip">打赏榜为转入排行，赏赐榜为转出排行，随群内致谢发送。</p></div>
               <div class="tf-site-list">
                 <section v-for="site in SITES" :key="site.key" class="tf-site">
                   <div class="tf-site-head"><h4>{{ site.label }}</h4><span class="tf-site-bonus">{{ site.bonus }}</span><span v-if="site.note" class="tf-site-note">{{ site.note }}</span></div>
@@ -179,18 +179,17 @@ function switchTab(value) { tab.value = value; if (value === 'rank' && !sites.va
               <div class="tf-section-heading"><h3>排行榜</h3></div>
               <section class="tf-group">
                 <label class="tf-row"><span>输出形式</span><select v-model="cfg.rank_output" class="tf-input"><option v-for="option in RANK_OUTPUTS" :key="option.v" :value="option.v">{{ option.l }}</option></select></label>
-                <p v-if="cfg.rank_output === 'rich_table'" class="tf-tip tf-row-note">仅 Telegram Premium 会员账号可使用原生富文本表格；普通账号或发送失败时，会自动回退为正常文本排行榜。</p>
-                <p v-else-if="cfg.rank_output === 'image'" class="tf-tip tf-row-note">图片生成或发送失败时会自动回退为文本排行榜。</p>
-                <p v-else class="tf-tip tf-row-note">文本模式兼容所有账号。</p>
+                <p v-if="cfg.rank_output === 'rich_table'" class="tf-tip tf-row-note">需 Premium；不可用时改发文本。</p>
+                <p v-else-if="cfg.rank_output === 'image'" class="tf-tip tf-row-note">图片不可用时改发文本。</p>
                 <label class="tf-row tf-row-separated"><span>排行榜人数</span><input v-model.number="cfg.rank_size" class="tf-input tf-small" type="number" min="3" max="30" /></label>
                 <HostField :host="host" name="rank_command" :spec="{ type: 'string', label: '命令词' }" :value="cfg.rank_command" @update="cfg.rank_command = $event"><label class="tf-row tf-row-separated"><span>命令词</span><input v-model="cfg.rank_command" class="tf-input" /></label></HostField>
-                <p class="tf-tip tf-row-note">在任意聊天发「.命令词 [站点] [in/out]」拉排行榜，如 .转账排行 hdsky in。</p>
+                <p class="tf-tip tf-row-note">格式：.命令词 [站点] [in/out]，如 .转账排行 hdsky in。</p>
               </section>
             </template>
             <template v-else-if="group === 'delay'">
               <div class="tf-section-heading"><h3>致谢延迟</h3></div>
               <section class="tf-group">
-                <p class="tf-tip tf-group-note">记录到转账后等待若干秒再发致谢，模拟人工（0=不等）。</p>
+                <p class="tf-tip tf-group-note">在此范围内随机等待，均为 0 时立即发送。</p>
                 <div class="tf-range">
                   <label class="tf-row"><span>最小</span><div class="tf-unit"><input v-model.number="cfg.notify_delay_min" class="tf-input tf-small" type="number" min="0" max="300" /><span>秒</span></div></label>
                   <label class="tf-row"><span>最大</span><div class="tf-unit"><input v-model.number="cfg.notify_delay_max" class="tf-input tf-small" type="number" min="0" max="300" /><span>秒</span></div></label>
@@ -200,12 +199,11 @@ function switchTab(value) { tab.value = value; if (value === 'rank' && !sites.va
             <template v-else-if="group === 'adv'">
               <div class="tf-section-heading"><h3>进阶</h3></div>
               <section class="tf-group">
-                <p class="tf-tip tf-group-note">SSD 自动确认转账已移到「SSD 助手」，请在新插件中单独开启。本插件不再点击确认，继续依据成功回执记账和发送排行榜。</p>
+                <p class="tf-tip tf-group-note">SSD 自动确认请在「SSD 助手」开启；此处仅记录成功转账。</p>
                 <label class="tf-switch-row tf-row-separated"><span>每笔转账推送给平台主人</span><input v-model="cfg.owner_notify" type="checkbox" role="switch" /></label>
               </section>
             </template>
             <footer class="tf-savebar">
-              <p>修改后请保存，配置仅在保存后生效。</p>
               <button type="button" class="tf-button tf-primary" :disabled="saving || !configReady" @click="save">{{ saving ? '保存中…' : '保存配置' }}</button>
             </footer>
           </main>

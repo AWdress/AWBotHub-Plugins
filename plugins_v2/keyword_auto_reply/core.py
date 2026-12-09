@@ -16,7 +16,7 @@ from ._poster import send_poster
 __plugin__ = {
     "name": "聊天互动助手",
     "id": "keyword_auto_reply",
-    "version": "2.0.6",
+    "version": '2.0.7',
     "requirements": ["Pillow>=10.0"],
     "author": "AWdress",
     "description": "按可配置概率自动回复群消息，关键词可选，并支持追加回复、冷却、限群、自动删除及排行榜。",
@@ -56,7 +56,7 @@ __plugin__ = {
                     "type": "boolean", "label": "冷却时提示", "default": True,
                 },
             },
-            "help": "关键词留空时任意消息均可参与概率判断。回复里可用 {uname}（对方昵称）、{uid}（对方ID）、a-b（a到b的随机数）。",
+            "help": "关键词留空匹配任意消息；回复可用 {uname} 昵称、{uid} ID、a-b 随机数。",
         },
         "match_type": {
             "type": "select", "default": "contains", "label": "匹配方式",
@@ -71,27 +71,27 @@ __plugin__ = {
         "chat_ids": {
             "type": "chat", "default": [], "label": "只在这些群生效（可选）", "multi": True,
             "chat_types": ["group"], "order": 20, "section": "范围与冷却",
-            "help": "勾选生效的群；留空 = 所有群都生效。",
+            "help": "留空对所有群生效。",
         },
         "cooldown_hours": {
             "type": "slider", "default": 24, "label": "同一个人冷却(小时)",
             "min": 0, "max": 72, "step": 1, "order": 21, "section": "范围与冷却",
-            "help": "同一个人触发后多久内不再回复他。0 = 不限制。",
+            "help": "0 不限制。",
         },
         "delete_after": {
             "type": "slider", "default": 0, "label": "回复自动删除(秒)",
             "min": 0, "max": 600, "step": 10, "order": 22, "section": "范围与冷却",
-            "help": "关键词回复和羊毛榜发出后多少秒自动撤回；0 = 不删除。",
+            "help": "同时用于回复和排行榜；0 不删除。",
         },
         "blacklist_ids": {
             "type": "text", "default": "", "label": "屏蔽用户ID",
             "order": 23, "section": "范围与冷却",
-            "help": "这些用户的消息不触发回复。一行一个或逗号分隔的用户ID。",
+            "help": "用户 ID 用换行或逗号分隔。",
         },
         "leaderboard_command": {
             "type": "string", "default": ".羊毛榜", "label": "排行榜命令",
             "order": 30, "section": "薅羊毛排行榜",
-            "help": "群内发送该命令，查看当前群累计领取福利次数。",
+            "help": "查询当前群的累计领取次数。",
         },
         "leaderboard_size": {
             "type": "slider", "default": 10, "label": "显示人数",
@@ -689,3 +689,5 @@ async def teardown(ctx):
     _storage_tasks.clear()
 
 __plugin__["changelog"] = "v2.0.6 单条海报图文\n- 羊毛排行榜使用单条海报，普通规则回复和机器指令保持原样。\n- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n\n" + __plugin__.get("changelog", "")
+
+__plugin__["changelog"] = 'v2.0.7 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]

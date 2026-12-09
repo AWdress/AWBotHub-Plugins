@@ -51,7 +51,7 @@ from ._command_runtime import CommandTasks
 __plugin__ = {
     "name": "多站点转账",
     "id": "transfer",
-    "version": "2.1.4",
+    "version": '2.1.5',
     "requirements": ["Pillow>=10.0", "imgkit>=1.2"],
     "author": "AWdress",
     "scope": "user",
@@ -72,6 +72,8 @@ __plugin__["changelog"] = "v2.1.2 修复 SSD 成功回执关联\n- 兼容新版�
 __plugin__["changelog"] = "v2.1.3 单条海报图文\n- 致谢、自动榜单和榜单查询统一单条海报，保留独立开关、回复对象与自动清理。\n- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n\n" + __plugin__["changelog"]
 
 __plugin__["changelog"] = "v2.1.4 恢复原排行榜样式\n- 恢复原有排行榜图片、Premium 富文本表格和文本输出，沿用已保存的输出形式\n- 移除误加入的典藏海报／简洁票据样式，不改变其他插件的展示\n- 保留 SSD 成功回执关联、记账防重、原有致谢及自动清理行为\n\n" + __plugin__["changelog"]
+
+__plugin__["changelog"] = 'v2.1.5 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
 # vue 模式无 config_schema：配置默认值集中此处备查（后端各处 ctx.config.get(k, 默认) 已带默认，
 # 前端 Config.vue 用同一套默认初始化表单）。站点默认标签见 _sites._BUILTIN_SITES 的 default_on。

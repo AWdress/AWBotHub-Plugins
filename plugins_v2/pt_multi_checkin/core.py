@@ -164,7 +164,7 @@ _CHANGELOG_V2_0_12 = (
 __plugin__ = {
     "name": "PT站自动签到",
     "id": "pt_multi_checkin",
-    "version": '2.8.3',
+    "version": '2.8.4',
     "author": "AWdress",
     "description": "多 PT 站自动签到中心，统一使用平台 Cookie 与 CloakBrowser，提供 Vue 管理界面。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/pt_checkin_v2.svg",
@@ -195,7 +195,7 @@ __plugin__ = {
         "piggo_username": {"type": "string", "default": "", "label": "猪猪用户名"},
         "piggo_password": {
             "type": "password", "secret": True, "default": "", "label": "猪猪密码",
-            "help": "每轮使用全新浏览器会话，通过官网原生表单以用户名和密码登录；不复用旧 Token 或锁定会话。遇到验证码或二次验证会提示。",
+            "help": "使用账号密码登录；遇到验证码或二次验证，请查看日志提示。",
         },
         # 仅保留旧字段的敏感标记，避免旧配置通过平台 API 回显；运行时不再读取。
         "piggo_token": {
@@ -4257,6 +4257,8 @@ __plugin__["changelog"] = (
 )
 
 __plugin__["changelog"] = 'v2.8.3 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
+
+__plugin__["changelog"] = 'v2.8.4 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
 async def setup(ctx):
     global _run_lock, _active_run_task

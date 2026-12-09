@@ -14,7 +14,7 @@ import requests
 __plugin__ = {
     "name": "B站每日综合签到",
     "id": "bilibili_signin",
-    "version": "0.1.6",
+    "version": '0.1.7',
     "author": "AWdress",
     "description": "使用 B 站 Cookie 完成分享、观看心跳、直播、漫画等每日签到，逐项显示结果和失败原因并推送账号状态。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/bilibili_signin/logo.png",
@@ -61,7 +61,7 @@ __plugin__ = {
         "accounts": {
             "type": "list", "default": [],
             "label": "B站账号", "item_label": "账号",
-            "help": "逐个添加账号；默认优先使用平台已同步的同账号 Cookie，未匹配时使用这里的 Cookie。建议从浏览器无痕窗口获取完整 Cookie，包含 DedeUserID、SESSDATA、bili_jct。Cookie 默认隐藏，可按行点击眼睛查看。",
+            "help": "填写完整 Cookie，需包含 DedeUserID、SESSDATA、bili_jct。",
             "section": "账号", "cols": 12, "order": 10,
             "fields": {
                 "name": {"type": "string", "label": "账号名称"},
@@ -70,13 +70,13 @@ __plugin__ = {
         },
         # 旧版本/误填配置可能残留顶层 cookie；隐藏声明仅用于一次性清理，界面不展示。
         "cookie": {"type": "password", "default": "", "secret": True, "show_if": {"_legacy_cookie_visible": True}, "label": ""},
-        "prefer_synced_cookie": {"type": "boolean", "default": True, "label": "自动使用同步的登录信息", "help": "默认开启。每轮读取平台已同步的 CookieCloud 数据，仅在 DedeUserID 与所填账号相同且登录字段完整时使用；未匹配或读取失败则使用手填 Cookie。不切换账号、不覆盖手填内容。", "section": "账号", "order": 11},
-        "share": {"type": "boolean", "default": True, "label": "每日分享签到", "help": "先检查今日是否完成，再提交一次分享。若 B站返回 -403，请先在官网检查账号提示与分享功能；登录有效不代表分享可用，插件不会反复提交或将拒绝记为成功。", "section": "签到项目", "order": 20},
+        "prefer_synced_cookie": {"type": "boolean", "default": True, "label": "自动使用同步的登录信息", "help": "优先使用同账号的同步 Cookie；未匹配时使用手填 Cookie，不覆盖原内容。", "section": "账号", "order": 11},
+        "share": {"type": "boolean", "default": True, "label": "每日分享签到", "help": "返回 -403 时，请到官网检查账号与分享功能；本轮不重复提交。", "section": "签到项目", "order": 20},
         "heartbeat": {"type": "boolean", "default": True, "label": "每日观看签到", "section": "签到项目", "order": 21},
         "live": {"type": "boolean", "default": True, "label": "直播签到", "section": "签到项目", "order": 22},
         "manga": {"type": "boolean", "default": True, "label": "漫画签到", "section": "签到项目", "order": 23},
-        "delay": {"type": "number", "default": 10, "min": 0, "max": 60, "step": 1, "label": "项目间隔（秒）", "help": "项目请求之间的间隔，避免触发接口频率限制。", "section": "签到设置", "order": 30},
-        "cron": {"type": "string", "format": "cron", "default": "10 8 * * *", "label": "签到 Cron", "help": "标准五段 Cron，默认每天 08:10。", "section": "签到设置", "order": 31},
+        "delay": {"type": "number", "default": 10, "min": 0, "max": 60, "step": 1, "label": "项目间隔（秒）", "section": "签到设置", "order": 30},
+        "cron": {"type": "string", "format": "cron", "default": "10 8 * * *", "label": "签到 Cron", "help": "五段格式：分 时 日 月 星期。", "section": "签到设置", "order": 31},
         "timeout": {"type": "number", "default": 30, "min": 5, "max": 120, "step": 1, "label": "请求超时（秒）", "section": "签到设置", "order": 32},
         "run_now": {"type": "action", "label": "立即签到", "action": "run_now", "section": "操作", "order": 40},
         "last_result": {"type": "info", "default": "尚未运行", "label": "最近结果", "section": "运行状态", "cols": 12, "order": 50},
@@ -537,6 +537,8 @@ __plugin__["changelog"] = (
     "- 按 DedeUserID 匹配并校验官网实际登录账号，不串号、不混用新旧认证字段\n"
     "- 同步不可用或未匹配时保留手填 Cookie，不覆盖配置、不重复提交分享\n\n"
 ) + __plugin__["changelog"]
+
+__plugin__["changelog"] = 'v0.1.7 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
 async def setup(ctx):
     global _run_lock

@@ -48,18 +48,18 @@ onMounted(load)
     <ErrorState v-else-if="loadError" title="配置读取失败" :message="loadError" @retry="load" />
     <template v-else>
       <header>
-        <div><p class="hh-bonus-eyebrow">HHANCLUB</p><h2>赠豆助手</h2><p>通过自己的用户账号发送命令，支持单人和批量赠送。</p></div>
+        <div><h2>赠豆助手</h2></div>
         <span class="hh-bonus-badge" :class="{ on: cfg.bonus_enabled }"><i />{{ cfg.bonus_enabled ? '命令已启用' : '命令已停用' }}</span>
       </header>
 
       <div class="hh-bonus-layout">
         <section class="hh-bonus-card">
-          <div class="hh-bonus-section-head"><div><h3>命令设置</h3><p>修改后立即保存，下一条消息开始生效。</p></div><button class="hh-bonus-primary" :disabled="saving" @click="save">{{ saving ? '保存中…' : '保存设置' }}</button></div>
-          <label class="hh-bonus-switch-row"><span><b>启用赠豆命令</b><small>监听用户账号发出的匹配命令</small></span><input v-model="cfg.bonus_enabled" type="checkbox" role="switch"><span class="hh-bonus-track" aria-hidden="true"><span></span></span></label>
-          <label class="hh-bonus-switch-row"><span><b>自动确认憨豆转赠</b><small>仅确认官方机器人 8780479105 对本账号赠豆命令发出的二次确认</small></span><input v-model="cfg.auto_confirm_bonus_transfer" type="checkbox" role="switch"><span class="hh-bonus-track" aria-hidden="true"><span></span></span></label>
-          <label class="hh-bonus-switch-row"><span><b>Cookie 异常时通知</b><small>登录态失效时通过平台通知提醒</small></span><input v-model="cfg.notify_cookie_error" type="checkbox" role="switch"><span class="hh-bonus-track" aria-hidden="true"><span></span></span></label>
+          <div class="hh-bonus-section-head"><div><h3>命令设置</h3></div><button class="hh-bonus-primary" :disabled="saving" @click="save">{{ saving ? '保存中…' : '保存设置' }}</button></div>
+          <label class="hh-bonus-switch-row"><span><b>启用赠豆命令</b></span><input v-model="cfg.bonus_enabled" type="checkbox" role="switch"><span class="hh-bonus-track" aria-hidden="true"><span></span></span></label>
+          <label class="hh-bonus-switch-row"><span><b>自动确认憨豆转赠</b><small>仅确认官方机器人对本人命令发出的确认请求。</small></span><input v-model="cfg.auto_confirm_bonus_transfer" type="checkbox" role="switch"><span class="hh-bonus-track" aria-hidden="true"><span></span></span></label>
+          <label class="hh-bonus-switch-row"><span><b>Cookie 异常时通知</b></span><input v-model="cfg.notify_cookie_error" type="checkbox" role="switch"><span class="hh-bonus-track" aria-hidden="true"><span></span></span></label>
           <div class="hh-bonus-fields">
-            <label><span>消息样式</span><select v-model="cfg.message_style"><option value="poster">典藏海报</option><option value="receipt">简洁票据</option></select><small>图片仅保留顶部摘要，正文在同条图注；长名单仅展示前几名与总数。</small></label>
+            <label><span>消息样式</span><select v-model="cfg.message_style"><option value="poster">典藏海报</option><option value="receipt">简洁票据</option></select><small>长名单仅显示前几名和总数。</small></label>
             <HostField :host="host" name="single_command" :spec="{ type: 'string', label: '单人命令', placeholder: '.hh' }" :value="cfg.single_command" @update="cfg.single_command = $event"><label><span>单人命令</span><input v-model="cfg.single_command" type="text" placeholder=".hh"></label></HostField>
             <label><span>批量命令</span><input v-model="cfg.batch_command" type="text" placeholder=".hhs"></label>
             <label><span>赠送冷却</span><div><input v-model.number="cfg.cooldown_seconds" type="number" min="0" max="600"><em>秒</em></div></label>
@@ -71,7 +71,7 @@ onMounted(load)
           <h3>命令格式</h3>
           <div class="hh-bonus-example"><span>单人赠送</span><code>{{ cfg.single_command || '.hh' }} Alice 100 感谢分享</code></div>
           <div class="hh-bonus-example"><span>批量赠送</span><code>{{ cfg.batch_command || '.hhs' }} Alice Bob 100 感谢</code></div>
-          <ul><li>站点最低赠送 100 憨豆</li><li>批量任务最多 50 位用户</li><li>自动确认只识别官方机器人和“确认赠送”按钮</li></ul>
+          <ul><li>站点最低赠送 100 憨豆</li><li>批量任务最多 50 位用户</li></ul>
           <button class="hh-bonus-secondary" :disabled="checking" @click="checkCookie">{{ checking ? '检查中…' : '检查平台 Cookie' }}</button>
         </aside>
       </div>

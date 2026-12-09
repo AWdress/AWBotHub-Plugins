@@ -3,7 +3,7 @@ const currentImports = {};
       let moduleMap = {
 "./Config":()=>{
       dynamicLoadingCss(["__federation_expose_Config-C_h4LHVV.css", "ios-settings-2.0.10.css"], false, './Config');
-      return __federation_import('/api/plugins/auto_lottery/fe/assets/__federation_expose_Config-DuRPw6Mx.js').then(module =>Object.keys(module).every(item => exportSet.has(item)) ? () => module.default : () => module)},};
+      return __federation_import('/api/plugins/auto_lottery/fe/assets/__federation_expose_Config-3c7a64c5.js').then(module =>Object.keys(module).every(item => exportSet.has(item)) ? () => module.default : () => module)},};
       const seen = {};
       const dynamicLoadingCss = (cssFilePaths, dontAppendStylesToHead, exposeItemName) => {
         const metaUrl = import.meta.url;

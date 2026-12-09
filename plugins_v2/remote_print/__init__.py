@@ -3,7 +3,7 @@
 __plugin__ = {
     "id": "remote_print",
     "name": "远程打印",
-    "version": '1.0.7',
+    "version": '1.0.8',
     "author": "AWdress",
     "repository": "AWdress/AWBotHub-Plugins",
     "scope": "standalone",
@@ -20,54 +20,54 @@ __plugin__ = {
     "config_schema": {
         "usage": {
             "type": "info", "label": "第一次设置与日常使用", "section": "使用说明", "order": 1,
-            "text": "家人打印：Telegram 直接发送照片或 PDF；企微／微信照片直接发送，PDF 先回复“打印文件”，点击临时链接上传。上传完成可直接在网页选择单面／双面打印、份数与翻页方向，或返回聊天操作。收到“文件1”等提示后，回复“打印文件1”打一份、“取消文件1”取消、“查看文件1”查状态；要两份请回复“打印文件1两份”。Telegram 也可点“打印一份”。\n“打印颜色”可选打印机默认、黑白或彩色，保存后用于新收到的文件，已收取任务不变。设备不支持时停止，不改成其他颜色；Windows 电脑端需更新至1.0.2。\n企微确认方式默认保留文字；使用企业微信 App 可改选按钮卡片，提供打印一份、两份、双面、本批双面、取消与进度。微信插件／微工作台请保持文字，不能自动区分客户端；文字命令始终可用。\nTelegram 新收件提供“双面打印／双面两份”和“本批双面打印”按钮；本批按钮只确认原批次的待打印文件，两张图片可一次正反面打印，不会选中其他批次。\n5分钟没收到新文件，下次收件从文件1开始；短口令只选本人当前入口的最新一批。旧批回复“任务”查看批次口令，或点原文件的按钮；批次会保存，重载不串号。升级前的文件保留原编号，归入旧批。\n所有文件都收齐后，回复“全部打印”或“全部双面打印”，一次处理本人当前入口的所有待确认文件（含旧批）；不想打印时回复“全部取消”，仅取消尚未开始提交的任务。已开始提交或结果待核查，需到打印机确认，不会自动重打。\n普通“双面打印／全部双面打印”自动识别方向，按左右翻阅：竖向长边、横向短边，不调用 AI。图片按 EXIF 校正方向，合并图片按首张方向统一排版；横竖混合 PDF 请明确选择长边或短边。也可手动使用“长边双面打印文件1／短边双面打印文件1”或“全部长边双面打印／全部短边双面打印”。全部双面打印会把同一批的多张图片按发送顺序合并：第1张正面、第2张背面；奇数张每份末尾背面留白，多份按整份重复。不同批次、单张图片及 PDF 独立提交。合并图片支持 A4 或 Letter，实际总页数和合并大小仍受安全上限限制。设备不支持时明确拒绝，不改成单面。自动方向需要打印机明确支持指定横竖方向；Windows 电脑端请同步更新为1.0.0。不支持时提示并停止，不猜方向、不改单面。旧文件未记录方向时请重新发送，旧已提交任务不会重打。\n普通微信使用企业微信的“微信插件／微工作台”，先绑定企业成员；企微后台不要开启“在微工作台中始终进入主页”，否则微信会截断提示。\n第一次设置：连接打印机 → 填允许打印的家人 → 保存并测试连接 → 开启接收打印文件。企微与微工作台在平台关联自建应用，沿用平台回调。\n支持 PDF、JPG、PNG、WebP、BMP。Word、Excel 请先另存为 PDF；图片完整等比缩放，不裁切，比例不同会留白。所有开关默认关闭，管理工具结果显示在按钮下方。",
+            "text": "Telegram 直接发送照片或 PDF；企微／微信文档先回复“打印文件”，通过临时链接上传。Word、Excel 先转 PDF。\n回复“打印文件1”“打印文件1两份”“取消文件1”或“查看文件1”；Telegram 也可点按钮。短口令只选最新批次，旧批回复“任务”查看。\n“全部打印／全部双面打印”包含旧批待确认文件；“全部取消”仅取消未开始提交的任务。双面默认左右翻阅，横竖混合 PDF 请指定长边或短边。\n微信微工作台须绑定企业成员并关闭“始终进入主页”，使用文字确认；企微 App 可选按钮。",
         },
         "print_mode": {
             "type": "select", "default": "ipp", "label": "打印机如何连接", "section": "连接打印机", "order": 1, "cols": 12,
             "options": [{"value": "ipp", "label": "直接连接网络打印机（推荐）"}, {"value": "agent", "label": "通过 Windows 电脑打印"}],
-            "help": "默认直接连接网络打印机。打印机接入家里网络且支持 IPP 时选第一项；只有电脑能使用打印机时选第二项，需要运行配套电脑端程序。",
+            "help": "网络打印机需支持 IPP；电脑打印需运行配套 Windows 程序。",
         },
         "ipp_url": {
             "type": "string", "default": "", "label": "打印机访问地址（直连时必填）", "section": "连接打印机", "order": 2, "cols": 12,
             "show_if": {"print_mode": "ipp"},
-            "help": "填写平台所在机器能访问的打印地址，不是打印机管理网页。例如 http://192.168.1.50:631/ipp/print，请换成自己的打印机 IP。同一局域网不用 FRP；远程穿透填写实际映射地址和端口。地址因人而异，默认留空。",
+            "help": "填写平台能访问的 IPP 地址，如 http://192.168.1.50:631/ipp/print，不是管理网页。",
         },
         "test_ipp": {
             "type": "action", "label": "检查能否连接打印机（不打印）", "action": "test_ipp", "section": "连接打印机", "order": 3,
-            "show_if": {"print_mode": "ipp"}, "help": "先保存上面的地址，再点击检查。只读取打印机状态和支持格式，不会消耗纸张。",
+            "show_if": {"print_mode": "ipp"},
         },
         "device_id": {
             "type": "string", "default": "home-printer", "label": "电脑端设备名称", "section": "连接打印机", "order": 4, "cols": 12,
-            "show_if": {"print_mode": "agent"}, "help": "默认 home-printer，通常不用改。将相同名称填入电脑端的 device_id，让平台认出这台电脑。",
+            "show_if": {"print_mode": "agent"}, "help": "与电脑端 device_id 一致。",
         },
         "device_token": {
             "type": "password", "secret": True, "default": "", "label": "电脑端连接密钥", "section": "连接打印机", "order": 5, "cols": 12,
-            "show_if": {"print_mode": "agent"}, "help": "首次使用默认留空，请点击下方生成密钥，重新打开配置后点眼睛查看，再复制到电脑端的 device_token。不要填写平台登录密码，也不要把密钥发给别人。",
+            "show_if": {"print_mode": "agent"}, "help": "生成后复制到电脑端 device_token；不要填写平台密码或公开密钥。",
         },
         "generate_device_token": {
             "type": "action", "label": "生成电脑端连接密钥", "action": "generate_device_token", "danger": True, "section": "连接打印机", "order": 6,
-            "show_if": {"print_mode": "agent"}, "help": "已有密钥时点击会更换密钥，旧电脑端将无法连接，必须同步更新电脑端配置。",
+            "show_if": {"print_mode": "agent"}, "help": "旧密钥立即失效，须同步更新电脑端。",
         },
         "printer_name": {
             "type": "string", "default": "", "label": "电脑上使用哪台打印机（可留空）", "section": "连接打印机", "order": 7, "cols": 12,
-            "show_if": {"print_mode": "agent"}, "help": "默认留空，使用电脑端选定的系统默认打印机。需要指定时，填写 Windows 显示的完整打印机名称，并在电脑端允许列表中添加同名打印机。",
+            "show_if": {"print_mode": "agent"}, "help": "留空使用电脑端默认打印机；指定名称须同时加入电脑端允许列表。",
         },
         "print_color_mode": {
             "type": "select", "default": "auto", "label": "打印颜色", "section": "连接打印机", "order": 8, "cols": 12,
             "options": [{"value": "auto", "label": "打印机默认（保持原设置）"}, {"value": "monochrome", "label": "黑白打印（不用彩色）"}, {"value": "color", "label": "彩色打印"}],
-            "help": "默认跟随打印机。选“黑白打印”后，新收到的图片和 PDF 都按黑白打印；不改变单双面和份数。保存后只用于新文件，已收取任务保留原颜色设置。IPP 设备或 Windows 驱动须明确支持所选颜色，不支持时停止并提示，不会改成其他颜色。Windows 电脑端须更新至 1.0.2。",
+            "help": "仅影响新文件；设备不支持所选颜色时停止。Windows 电脑端需 1.0.2 或更新版。",
         },
         "channels_usage": {
             "type": "info", "label": "机器人与家人名单", "section": "允许谁打印", "order": 1,
-            "text": "Telegram 机器人、企业微信应用和回调密钥都从平台读取，不用在这里重复填写。\n只填你准备使用的名单：只用 Telegram 可以不填企微名单，只用企微可以不填 Telegram 名单。名单留空表示该渠道不允许任何人打印，不是允许所有人。",
+            "text": "Bot 与企微应用沿用平台配置。只填写使用渠道的允许名单；留空拒绝该渠道所有人。",
         },
         "telegram_users": {
             "type": "text", "default": "", "label": "允许打印的 Telegram 用户 ID", "section": "允许谁打印", "order": 2,
-            "help": "填写家人的数字用户 ID，例如 123456789；每行一个，也可用逗号分隔。不是用户名、手机号或群 ID。默认留空，拒绝所有人。只接收与平台机器人的私聊文件；可用“Telegram 助手”查询用户 ID。",
+            "help": "填写数字用户 ID，每行一个或逗号分隔；留空拒绝所有人，仅接收 Bot 私聊。",
         },
         "wecom_users": {
             "type": "text", "default": "", "label": "允许打印的企业微信成员账号", "section": "允许谁打印", "order": 3,
-            "help": "填写企业微信通讯录中的成员账号（UserID），例如 zhangsan；每行一个或用逗号分隔，不区分大小写。同一成员也必须在平台回调名单中授权。微信插件用户先关注微工作台并绑定该企业成员，仍填写成员 UserID，不是微信号、昵称或手机号。默认留空，拒绝所有人。",
+            "help": "填写通讯录 UserID，每行一个或逗号分隔；成员也须获平台回调授权。微信用户先绑定企业成员；留空拒绝所有人。",
         },
         "wecom_callback_usage": {
             "type": "info", "label": "企微打印使用平台统一回调", "section": "企业微信接收设置", "order": 1,
@@ -75,28 +75,25 @@ __plugin__ = {
         },
         "public_base_url": {
             "type": "string", "default": "", "label": "平台访问地址（企微／微信上传文档必填）", "section": "企业微信接收设置", "order": 2, "cols": 12,
-            "help": "填写手机可以访问的平台 HTTPS 地址，例如 https://bot.example.com；有部署子路径也要带上。企微／微信上传文档时必填，用来生成10分钟临时上传链接；也用于显示回调 URL 或连接电脑端，不修改企微后台。留空仍可收照片与文字，但无法生成文档上传链接。只用 Telegram 时无需填写。不要填写打印机地址、/api 路径或密码。",
+            "help": "企微／微信文档上传必填。填写手机可访问的平台 HTTPS 地址，保留部署子路径，不含 /api。",
         },
         "show_wecom_setup": {
             "type": "action", "label": "查看平台企微回调地址", "action": "show_wecom_setup", "section": "企业微信接收设置", "order": 3,
-            "help": "先在平台关联企微自建应用、保存上面的平台访问地址，再点击。完整回调地址与步骤会显示在按钮下方，可复制；群机器人不能接收打印文件。",
+            "help": "先关联企微自建应用并保存平台地址；群机器人不能接收文件。",
         },
         "wecom_reply_mode": {
             "type": "select", "default": "text", "label": "企微／微信如何确认打印", "section": "企业微信接收设置", "order": 4, "cols": 12,
             "options": [{"value": "text", "label": "文字指令（微信微工作台推荐）"}, {"value": "card", "label": "按钮卡片（企业微信 App）"}],
-            "help": "默认文字指令，保留原来的微信用法。用企业微信 App 时可选“按钮卡片”，收到文件后点击打印一份、打印两份、双面打印、本批双面打印、取消或查看进度；颜色沿用“打印颜色”设置。微信插件／微工作台不能正常显示这类卡片，请选文字。平台不能自动区分客户端；同一应用只能使用一种模式，文字命令始终可用。保存后用于新文件，旧任务按钮仍可使用。",
+            "help": "企微 App 可选按钮；微信插件／微工作台须选文字。同一应用不能区分客户端，文字命令始终可用。",
         },
         "enabled": {
             "type": "boolean", "default": False, "label": "接收打印文件", "section": "开始接收", "order": 1, "cols": 12,
-            "help": "默认关闭。完成打印机和家人名单配置后再开启；关闭后不接受新的文件和打印操作。保存后生效。",
         },
         "auto_print": {
             "type": "boolean", "default": False, "label": "收到文件直接打印（不需要确认）", "section": "开始接收", "order": 2, "cols": 12,
-            "help": "默认关闭，推荐保持关闭：家人发文件后回复“打印”才打印，Telegram 也可点“打印一份”，避免误发文件浪费纸。开启后，名单内用户的文件会直接进入打印队列。",
         },
         "show_advanced": {
             "type": "boolean", "default": False, "label": "显示高级设置", "section": "高级设置", "order": 1, "cols": 12,
-            "help": "默认关闭。通常不用改；打开后可以调整份数、文件限制、保留时间和特殊连接参数。收起不会删除已保存的高级设置。",
         },
         "advanced_usage": {
             "type": "info", "label": "推荐默认值与后台检查", "section": "高级设置", "order": 2, "show_if": {"show_advanced": True},
@@ -104,55 +101,54 @@ __plugin__ = {
         },
         "ipp_printer_uri": {
             "type": "string", "default": "", "label": "打印机内部地址（通常留空）", "section": "高级设置", "order": 3, "cols": 12,
-            "show_if": {"show_advanced": True, "print_mode": "ipp"}, "help": "默认留空，自动读取打印机报告的地址。只有穿透连接需要指定时才填，例如 ipp://192.168.1.50:631/ipp/print；这不是上面的 HTTP 访问地址。",
+            "show_if": {"show_advanced": True, "print_mode": "ipp"}, "help": "通常留空。穿透需要时填写打印机报告的 ipp:// 地址，不是 HTTP 访问地址。",
         },
         "ipp_timeout_seconds": {
             "type": "number", "default": 30, "min": 5, "max": 120, "label": "连接打印机最多等待多少秒", "section": "高级设置", "order": 4, "cols": 12,
-            "show_if": {"show_advanced": True, "print_mode": "ipp"}, "help": "默认 30 秒，可填 5～120 秒。网络较慢时可适当增加；超时且结果不确定时不会自动重打。",
+            "show_if": {"show_advanced": True, "print_mode": "ipp"}, "help": "超时且结果不明时不自动重打。",
         },
         "default_copies": {
             "type": "number", "default": 1, "min": 1, "max": 5, "label": "默认打印几份", "section": "高级设置", "order": 5, "cols": 12,
-            "show_if": {"show_advanced": True}, "help": "默认 1 份。用于自动打印或未指定份数的高级命令；点“打印一份”或回复“打印”仍然只打印 1 份，实际份数不会超过下面的上限。",
+            "show_if": {"show_advanced": True}, "help": "用于自动打印和未指定份数的高级命令；“打印一份”和“打印”仍只打 1 份。",
         },
         "max_copies": {
             "type": "number", "default": 3, "min": 1, "max": 5, "label": "一份文件最多允许打印几份", "section": "高级设置", "order": 6, "cols": 12,
-            "show_if": {"show_advanced": True}, "help": "默认最多 3 份，可填 1～5。设为 1 时不显示“打印两份”按钮；打印机不支持所选份数时会拒绝提交。",
+            "show_if": {"show_advanced": True}, "help": "设为 1 时隐藏两份按钮；打印机不支持所选份数时拒绝提交。",
         },
         "max_pages": {
             "type": "number", "default": 50, "min": 1, "max": 50, "label": "一份文件最多允许多少页", "section": "高级设置", "order": 7, "cols": 12,
-            "show_if": {"show_advanced": True}, "help": "默认最多 50 页，可填 1～50。超过上限会拒绝整份文件，不会只打印前面几页；单张图片按 1 页计算。",
+            "show_if": {"show_advanced": True}, "help": "超限拒绝整份文件；单张图片计 1 页。",
         },
         "max_file_mb": {
             "type": "number", "default": 20, "min": 1, "max": 25, "label": "一份文件最大多大（MB）", "section": "高级设置", "order": 8, "cols": 12,
-            "show_if": {"show_advanced": True}, "help": "默认 20 MB，可填 1～25。企微平台下载最高 20 MB，超过 20 或你设置的更低上限会拒收；Telegram 使用这里的上限。大文档请先压缩或分成多个 PDF。",
+            "show_if": {"show_advanced": True}, "help": "企微下载最高 20 MB；超限请压缩或拆分 PDF。",
         },
         "max_queue": {
             "type": "number", "default": 30, "min": 1, "max": 100, "label": "最多保留多少个未结束任务", "section": "高级设置", "order": 9, "cols": 12,
-            "show_if": {"show_advanced": True}, "help": "默认 30 个，可填 1～100。包括待确认、排队、正在打印和结果待核查的任务；满额后拒绝新文件，不删除现有任务。",
+            "show_if": {"show_advanced": True}, "help": "包含待确认、排队、打印中和待核查任务；满额拒绝新文件。",
         },
         "max_storage_mb": {
             "type": "number", "default": 200, "min": 25, "max": 1000, "label": "打印缓存最多占用多少空间（MB）", "section": "高级设置", "order": 10, "cols": 12,
-            "show_if": {"show_advanced": True}, "help": "默认 200 MB，可填 25～1000。包括待打印和暂存的已结束文件；达到上限拒绝新文件，不删除正在打印的文件。",
+            "show_if": {"show_advanced": True}, "help": "包含待打印及暂存文件；满额拒绝新文件，不删除打印中的文件。",
         },
         "retention_hours": {
             "type": "number", "default": 24, "min": 1, "max": 168, "label": "打印文件保留多久（小时）", "section": "高级设置", "order": 11, "cols": 12,
-            "show_if": {"show_advanced": True}, "help": "默认 24 小时，可填 1～168。超时未打印的任务取消，已结束任务的文件到期删除；正在提交或结果待核查的任务不自动重打。",
+            "show_if": {"show_advanced": True}, "help": "到期取消未打印任务并删除已结束文件；不自动重打待核查任务。",
         },
         "cleanup_files": {
             "type": "action", "label": "清理已结束任务的缓存文件", "action": "cleanup_files", "danger": True, "section": "高级设置", "order": 12,
-            "show_if": {"show_advanced": True}, "help": "立即清理已提交、失败、取消等已结束任务的缓存，保留最近的任务记录。结果待核查的文件仅到保留期限后清理；正在提交的文件不立即删除。此操作不取消打印机队列，也不会重新打印。",
+            "show_if": {"show_advanced": True}, "help": "清理已结束任务文件，保留记录；待核查文件到期才清理，不取消队列或重打。",
         },
         "archive_unknown": {
             "type": "action", "label": "已人工核查的任务归档（不重打）", "action": "archive_unknown", "danger": True, "section": "高级设置", "order": 13,
-            "show_if": {"show_advanced": True}, "help": "只有确认过打印机队列和实际出纸后才点击。将全部“结果待核查”任务归档、解除队列占用，不会重新打印，也不会取消打印机中的任务。",
+            "show_if": {"show_advanced": True}, "help": "先核对打印机队列与出纸情况；归档全部待核查任务，不取消队列或重打。",
         },
         "show_connection": {
             "type": "action", "label": "查看打印机与接收地址", "action": "show_connection", "section": "查看打印状态", "order": 1,
-            "help": "查看当前连接方式、打印机状态和企微接收地址，不会发送打印任务。",
         },
         "show_jobs": {
             "type": "action", "label": "查看最近的打印任务", "action": "show_jobs", "section": "查看打印状态", "order": 2,
-            "help": "查看文件是否待确认、正在排队或已提交。“已提交”只表示打印机接收了任务，是否出纸请到打印机旁确认。",
+            "help": "“已提交”仅表示队列已接收，实际出纸需核对打印机。",
         },
     },
 }
@@ -170,3 +166,5 @@ async def teardown(ctx):
 __plugin__['changelog'] = 'v1.0.6 平台打印工作台\n- 新增独立任务列表、维护页面及只读队列统计卡片\n- 分身使用独立上传与电脑端接口；电脑端新增可选 plugin_id\n- 保持原聊天和单文件上传确认，不增加自动重打\n\n' + __plugin__.get('changelog', '')
 
 __plugin__["changelog"] = 'v1.0.7 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
+
+__plugin__["changelog"] = 'v1.0.8 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]

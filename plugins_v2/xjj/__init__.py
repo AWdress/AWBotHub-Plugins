@@ -8,7 +8,7 @@ from ._video import API_URL, VideoError, api_url, download_video, video_url
 from ._command_runtime import CommandTasks
 
 __plugin__ = {
-    "id": "xjj", "name": "小姐姐视频", "version": "2.0.2",
+    "id": "xjj", "name": "小姐姐视频", "version": '2.0.3',
     "author": "AWdress", "scope": "user", "plugin_api_version": 2,
     "requirements": [], "render_mode": "schema",
     "description": "发送 /xjj 或 .xjj 获取一条随机短视频。",
@@ -21,17 +21,17 @@ __plugin__ = {
         },
         "api_url": {
             "type": "string", "default": "http://api.yujn.cn/api/zzxjj.php", "label": "视频接口地址",
-            "description": "默认使用 api.yujn.cn；自动跟随视频跳转，也支持直接视频和 JSON 链接。旧默认接口会自动切换，不再作为备用。",
+            "description": "支持视频直链、跳转地址或返回视频链接的 JSON 接口。",
             "section": "接口", "order": 20,
         },
         "video_key": {
             "type": "string", "default": "url", "label": "直链字段名",
-            "description": "仅 JSON 接口需要；默认 url，也会自动识别 data、video、mp4。直接视频无需修改。",
+            "description": "仅用于 JSON 接口，视频直链无需修改。",
             "section": "接口", "order": 21,
         },
         "timeout": {
             "type": "number", "default": 60, "label": "获取视频超时（秒）",
-            "description": "默认 60 秒，包含接口跳转及视频下载；视频最大 100 MB。",
+            "description": "包含跳转和下载；视频最大 100 MB。",
             "min": 5, "max": 60, "step": 5, "section": "接口", "order": 22,
         },
     },
@@ -50,6 +50,8 @@ __plugin__ = {
 
 __plugin__["min_platform_version"] = "2.0.4.3"
 __plugin__["changelog"] = "v2.0.2 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
+
+__plugin__["changelog"] = 'v2.0.3 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
 
 def _matches(text, command):

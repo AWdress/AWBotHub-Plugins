@@ -6,7 +6,7 @@ import { useHostUi } from '../../../_frontend/hostUi.js'
 import HostField from '../../../_frontend/HostField.vue'
 const props = defineProps({ host: { type: Object, required: true }, workspace: { type: Boolean, default: false } })
 const { LoadingState, ErrorState, EmptyState } = useHostUi(props.host)
-const VERSION = '0.0.5'
+const VERSION = '0.0.6'
 const workspacePaths = {admin: '/', settings: '/settings', status: '/tasks'}
 const routeTab = () => Object.keys(workspacePaths).find(key => workspacePaths[key] === props.host.route?.path) || 'admin'
 const tab = ref(props.workspace ? routeTab() : 'admin')
@@ -112,7 +112,7 @@ onBeforeUnmount(() => { mounted = false; bridge?.close(); clearTimeout(connectTi
     <ErrorState v-if="loadError" title="配置读取失败" :message="loadError" @retry="load" />
 
     <div v-show="tab === 'admin'" id="immortal-panel-admin" role="tabpanel" aria-labelledby="immortal-tab-admin">
-      <header class="im-section-head"><div><h3>Immortal</h3><p>源码内置管理台，无需另开服务。保留原有采集、订阅和下载管理界面。</p></div><button class="im-button" :disabled="!loaded || saving" @click="resetFrame">重新打开管理页</button></header>
+      <header class="im-section-head"><div><h3>Immortal</h3></div><button class="im-button" :disabled="!loaded || saving" @click="resetFrame">重新打开管理页</button></header>
       <ErrorState v-if="statusError" title="管理状态暂不可用" :message="`${statusError} 请先启用插件。`" :busy="refreshing" @retry="refresh" />
       <LoadingState v-if="session && !frameReady && !frameError" label="正在连接管理页面…" />
       <ErrorState v-if="frameError" title="管理页面连接失败" :message="frameError" @retry="resetFrame" />
@@ -120,19 +120,19 @@ onBeforeUnmount(() => { mounted = false; bridge?.close(); clearTimeout(connectTi
     </div>
 
     <div v-show="tab === 'settings'" id="immortal-panel-settings" role="tabpanel" aria-labelledby="immortal-tab-settings">
-      <header class="im-section-head"><div><h3>插件设置</h3><p>三个功能默认关闭。修改后保存，设置才会生效。</p></div></header>
+      <header class="im-section-head"><div><h3>插件设置</h3></div></header>
       <fieldset :disabled="!loaded || saving" class="im-settings-fields">
-        <div class="im-toggles"><HostField :host="host" name="auto_tasks" :spec="{ type: 'boolean', label: '运行自动任务', help: '允许运行 Immortal 内启用的定时采集和订阅任务；关闭时不自动执行。' }" :value="values.auto_tasks" @update="values.auto_tasks = $event"><label class="immortal-toggle-row"><input v-model="values.auto_tasks" type="checkbox" role="switch"><i aria-hidden="true"></i><span><b>运行自动任务</b><small>允许运行 Immortal 内启用的定时采集和订阅任务；关闭时不自动执行。</small></span></label></HostField>
-        <HostField :host="host" name="allow_downloads" :spec="{ type: 'boolean', label: '允许提交下载', help: '开启后才允许向已配置的下载器提交任务，可能产生下载流量。' }" :value="values.allow_downloads" @update="values.allow_downloads = $event"><label class="immortal-toggle-row"><input v-model="values.allow_downloads" type="checkbox" role="switch"><i aria-hidden="true"></i><span><b>允许提交下载</b><small>开启后才允许向已配置的下载器提交任务，可能产生下载流量。</small></span></label></HostField>
-        <HostField :host="host" name="notify_results" :spec="{ type: 'boolean', label: '任务结果通知', help: '通过平台已有通知渠道发送，不需要重复填写 Telegram 或企业微信凭证。' }" :value="values.notify_results" @update="values.notify_results = $event"><label class="immortal-toggle-row"><input v-model="values.notify_results" type="checkbox" role="switch"><i aria-hidden="true"></i><span><b>任务结果通知</b><small>通过平台已有通知渠道发送，不需要重复填写 Telegram 或企业微信凭证。</small></span></label></HostField>
-        </div><label class="im-field"><span>数据库地址（可选）</span><input v-model="values.database_url" type="password" autocomplete="new-password" placeholder="留空：使用插件独立 SQLite 数据库"><small>默认空值，使用插件独立 SQLite 文件。外部 PostgreSQL 连接使用 postgresql:// 或 postgresql+psycopg2://；不接受外部 SQLite 文件路径。切换地址不会自动迁移旧数据。</small><small v-if="values.database_url === '********'">已保存的连接信息由平台保护。保持原样不会更改；需要更换时输入新地址。</small></label>
+        <div class="im-toggles"><HostField :host="host" name="auto_tasks" :spec="{ type: 'boolean', label: '运行自动任务', help: '仅运行管理界面中已启用的任务。' }" :value="values.auto_tasks" @update="values.auto_tasks = $event"><label class="immortal-toggle-row"><input v-model="values.auto_tasks" type="checkbox" role="switch"><i aria-hidden="true"></i><span><b>运行自动任务</b><small>仅运行管理界面中已启用的任务。</small></span></label></HostField>
+        <HostField :host="host" name="allow_downloads" :spec="{ type: 'boolean', label: '允许提交下载', help: '可能产生下载流量。' }" :value="values.allow_downloads" @update="values.allow_downloads = $event"><label class="immortal-toggle-row"><input v-model="values.allow_downloads" type="checkbox" role="switch"><i aria-hidden="true"></i><span><b>允许提交下载</b><small>可能产生下载流量。</small></span></label></HostField>
+        <HostField :host="host" name="notify_results" :spec="{ type: 'boolean', label: '任务结果通知' }" :value="values.notify_results" @update="values.notify_results = $event"><label class="immortal-toggle-row"><input v-model="values.notify_results" type="checkbox" role="switch"><i aria-hidden="true"></i><span><b>任务结果通知</b></span></label></HostField>
+        </div><label class="im-field"><span>数据库地址（可选）</span><input v-model="values.database_url" type="password" autocomplete="new-password" placeholder="留空：使用插件独立 SQLite 数据库"><small>PostgreSQL 地址以 postgresql:// 或 postgresql+psycopg2:// 开头，不接受外部 SQLite 路径。切换不迁移数据，请勿使用平台数据库。</small><small v-if="values.database_url === '********'">已保存；输入新地址可替换。</small></label>
       </fieldset>
       <footer class="im-save-bar"><p :class="['im-save-message', { 'im-error': failed }]" :role="failed ? 'alert' : 'status'">{{ notice || (dirty ? '有未保存的修改。' : loaded ? '当前配置已保存。' : '配置尚未读取成功。') }}</p>
       <button class="im-button im-primary" :disabled="!loaded || saving || !dirty" @click="save">{{ saving ? '正在保存…' : '保存配置' }}</button></footer>
     </div>
 
     <div v-show="tab === 'status'" id="immortal-panel-status" role="tabpanel" aria-labelledby="immortal-tab-status">
-      <header class="im-section-head"><div><h3>运行状态</h3><p>按需刷新，不进行空闲轮询。</p></div><button class="im-button" :disabled="refreshing" @click="refresh">{{ refreshing ? '正在读取…' : '刷新状态' }}</button></header>
+      <header class="im-section-head"><div><h3>运行状态</h3></div><button class="im-button" :disabled="refreshing" @click="refresh">{{ refreshing ? '正在读取…' : '刷新状态' }}</button></header>
       <ErrorState v-if="statusError" title="状态读取失败" :message="statusError" :busy="refreshing" @retry="refresh" />
       <dl v-if="status" class="im-status-list"><div><dt>插件版本</dt><dd>{{ status.version || VERSION }}</dd></div><div><dt>数据库</dt><dd>{{ databaseLabel }}</dd></div><div><dt>自动任务</dt><dd>{{ status.auto_tasks ? '已开启' : '已关闭' }}</dd></div><div><dt>提交下载</dt><dd>{{ status.allow_downloads ? '允许' : '禁止' }}</dd></div><div><dt>结果通知</dt><dd>{{ status.notify_results ? '已开启' : '已关闭' }}</dd></div></dl>
       <h4>当前任务</h4>

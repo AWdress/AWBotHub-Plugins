@@ -9,7 +9,7 @@ except ImportError:
 
 __plugin__ = {'name': '自动抢红包',
  'id': 'red_packet_grab',
- 'version': '2.1.1',
+ 'version': '2.1.2',
  'author': 'AWdress',
  'scope': 'user',
  'requirements': ['Pillow>=10.0', 'ddddocr>=1.5'],
@@ -96,3 +96,5 @@ __plugin__["name"] = '自动抢红包'
 
 __plugin__["changelog"] = 'v2.1.0 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
 __plugin__["changelog"] = "v2.1.1 修复群组名单显示\n- 已识别群组仅显示当前白名单，历史记录中的群组不再混入\n- 修改群组输入后同步过滤名称，保留原有抢包和历史记录功能\n\n" + __plugin__["changelog"]
+
+__plugin__["changelog"] = 'v2.1.2 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]

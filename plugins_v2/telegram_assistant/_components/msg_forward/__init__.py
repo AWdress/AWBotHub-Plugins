@@ -29,12 +29,12 @@ __plugin__ = {
         "backfill_limit": {
             "type": "integer", "default": 100, "min": 1, "max": 500, "step": 1,
             "label": "遗漏补全回查条数",
-            "help": "执行“补全遗漏”时每条规则最多回查的来源消息数。",
+            "help": "按每条规则计算。",
             "section": "功能开关", "order": 3,
         },
         "auto_backfill": {
             "type": "boolean", "default": True, "label": "自动检查遗漏",
-            "help": "插件启用或重载后立即回查，之后按设定间隔自动补发遗漏消息。",
+            "help": "启用或重载时先检查一次。",
             "section": "功能开关", "order": 4,
         },
         "backfill_interval_min": {
@@ -44,17 +44,17 @@ __plugin__ = {
         },
         "repeat_enabled": {
             "type": "boolean", "default": True, "label": "启用回复复读",
-            "help": "回复一条消息并发送复读命令，在当前会话重复转发或复制。",
+            "help": "回复消息后使用复读命令。",
             "section": "回复复读", "order": 20,
         },
         "repeat_command": {
             "type": "string", "default": ".zf", "label": "复读命令",
-            "help": "填写 .zf、/zf 或 zf 均可；实际同时接受点号和斜杠前缀。",
+            "help": "支持 . 或 / 前缀，也可只填命令词。",
             "section": "回复复读", "order": 21,
         },
         "repeat_mode": {
             "type": "boolean", "default": False, "label": "复制重发",
-            "help": "关闭时使用原样转发；开启时复制消息内容后重新发送。旧版 forward/copy 配置会自动转换。",
+            "help": "关闭为原样转发，开启为无署名复制。",
             "section": "回复复读", "order": 22,
         },
         "repeat_interval": {
@@ -96,7 +96,7 @@ __plugin__ = {
         },
         "backfill": {
             "type": "action", "label": "立即检查遗漏", "action": "backfill",
-            "help": "自动检查之外，可随时立即按当前规则回查一次；持久化去重后只补发遗漏内容。",
+            "help": "按当前规则补发未转发的消息。",
             "section": "维护", "order": 40,
         },
     },

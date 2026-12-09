@@ -55,7 +55,7 @@ onMounted(load)
       <header>
         <div>
           <h2>抢红包与抽奖</h2>
-          <p>自动识别 HHanClub 官方机器人发布的口令活动，并使用当前 Telegram 账号参与。</p>
+          <p>以当前 Telegram 账号发送活动口令。</p>
         </div>
         <span class="hh-activity-status" :class="{ on: enabledCount > 0 }">{{ enabledCount ? `已启用 ${enabledCount} 项` : '全部关闭' }}</span>
       </header>
@@ -63,16 +63,16 @@ onMounted(load)
       <div class="hh-activity-layout">
         <section class="hh-activity-settings">
           <div class="hh-activity-section-head">
-            <div><h3>自动参与</h3><p>两个功能相互独立，默认均为关闭。</p></div>
+            <div><h3>自动参与</h3></div>
             <button class="hh-activity-primary" :disabled="saving" @click="save">{{ saving ? '保存中…' : '保存设置' }}</button>
           </div>
 
           <label class="hh-activity-switch-row">
-            <span><b>自动抢红包</b><small>支持“普通红包”和“随机红包”，提取完整领取口令后发送</small></span>
+            <span><b>自动抢红包</b></span>
             <input v-model="cfg.auto_grab_random_packet" type="checkbox" role="switch"><span class="hh-activity-track" aria-hidden="true"><span></span></span>
           </label>
           <label class="hh-activity-switch-row">
-            <span><b>自动参加抽奖</b><small>只参加状态为“进行中”的抽奖，提取活动原始口令后发送</small></span>
+            <span><b>自动参加抽奖</b></span>
             <input v-model="cfg.auto_join_official_lottery" type="checkbox" role="switch"><span class="hh-activity-track" aria-hidden="true"><span></span></span>
           </label>
 

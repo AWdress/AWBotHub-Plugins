@@ -417,7 +417,7 @@ watch(() => [props.host.route?.path, props.host.route?.query?.view], () => { if 
                 <label class="ap-ios-row"><span>安全提问</span><select v-model="cfg.security_question_id" class="ap-ios-inp"><option v-for="o in SECURITY_QUESTIONS" :key="o.v" :value="o.v">{{ o.l }}</option></select></label>
                 <label class="ap-ios-row"><span>安全答案</span><input v-model="cfg.security_answer" class="ap-ios-inp" type="text" /></label>
               </div>
-              <p class="ap-ios-tip">建议先在「Cookie」页导入已登录的 storage_state，可减少触发 Cloudflare 验证。容器内浏览器恒为无头(headless)模式。</p>
+              <p class="ap-ios-tip">可在「Cookie」页导入已登录的 storage_state。</p>
             </section>
           </template>
 
@@ -427,16 +427,16 @@ watch(() => [props.host.route?.path, props.host.route?.query?.view], () => { if 
             <section class="ap-ios-card">
               <label class="ap-ios-row ap-ios-switch"><input v-model="cfg.enable_daily_checkin" type="checkbox" /><span class="ap-ios-track" aria-hidden="true"><span></span></span><span>每日签到</span></label>
               <label class="ap-ios-row ap-ios-switch"><input v-model="cfg.enable_auto_reply" type="checkbox" /><span class="ap-ios-track" aria-hidden="true"><span></span></span><span>自动回复</span></label>
-              <label class="ap-ios-row ap-ios-switch"><input v-model="cfg.enable_smart_reply" type="checkbox" /><span class="ap-ios-track" aria-hidden="true"><span></span></span><span>智能回复（按帖子特征选模板/规则）</span></label>
-              <label class="ap-ios-row ap-ios-switch"><input v-model="cfg.enable_ai_reply" type="checkbox" /><span class="ap-ios-track" aria-hidden="true"><span></span></span><span>AI 回复（使用平台统一 AI）</span></label>
+              <label class="ap-ios-row ap-ios-switch"><input v-model="cfg.enable_smart_reply" type="checkbox" /><span class="ap-ios-track" aria-hidden="true"><span></span></span><span>智能模板回复</span></label>
+              <label class="ap-ios-row ap-ios-switch"><input v-model="cfg.enable_ai_reply" type="checkbox" /><span class="ap-ios-track" aria-hidden="true"><span></span></span><span>AI 回复</span></label>
               <label class="ap-ios-row ap-ios-switch"><input v-model="cfg.enable_ai_post_filter" type="checkbox" /><span class="ap-ios-track" aria-hidden="true"><span></span></span><span>AI 帖子类型识别/过滤</span></label>
               <label class="ap-ios-row ap-ios-switch"><input v-model="cfg.enable_auto_post" type="checkbox" /><span class="ap-ios-track" aria-hidden="true"><span></span></span><span>自动发帖</span></label>
               <label class="ap-ios-row ap-ios-switch"><input v-model="cfg.skip_admin_posts" type="checkbox" /><span class="ap-ios-track" aria-hidden="true"><span></span></span><span>跳过管理员/版主帖子</span></label>
-              <label class="ap-ios-row ap-ios-switch"><input v-model="cfg.enable_random_delay" type="checkbox" /><span class="ap-ios-track" aria-hidden="true"><span></span></span><span>随机延迟（更拟人）</span></label>
+              <label class="ap-ios-row ap-ios-switch"><input v-model="cfg.enable_random_delay" type="checkbox" /><span class="ap-ios-track" aria-hidden="true"><span></span></span><span>随机延迟</span></label>
             </section>
             <section class="ap-ios-card">
-              <div class="ap-ios-card-h">测试模式（只跑单个动作，用于验证浏览器链路）</div>
-              <label class="ap-ios-row ap-ios-switch"><input v-model="cfg.enable_test_mode" type="checkbox" /><span class="ap-ios-track" aria-hidden="true"><span></span></span><span>总测试模式（签到+回复+发帖各测一次）</span></label>
+              <div class="ap-ios-card-h">测试模式</div>
+              <label class="ap-ios-row ap-ios-switch"><input v-model="cfg.enable_test_mode" type="checkbox" /><span class="ap-ios-track" aria-hidden="true"><span></span></span><span>签到、回复、发帖各测试一次</span></label>
               <label class="ap-ios-row ap-ios-switch"><input v-model="cfg.enable_test_checkin" type="checkbox" /><span class="ap-ios-track" aria-hidden="true"><span></span></span><span>仅测试签到</span></label>
               <label class="ap-ios-row ap-ios-switch"><input v-model="cfg.enable_test_reply" type="checkbox" /><span class="ap-ios-track" aria-hidden="true"><span></span></span><span>仅测试回复</span></label>
               <label class="ap-ios-row ap-ios-switch"><input v-model="cfg.enable_test_post" type="checkbox" /><span class="ap-ios-track" aria-hidden="true"><span></span></span><span>仅测试发帖</span></label>
@@ -493,10 +493,10 @@ watch(() => [props.host.route?.path, props.host.route?.query?.view], () => { if 
           <template v-else-if="group === 'ai'">
             <h3 class="ap-ios-det-title">平台 AI</h3>
             <section class="ap-ios-card">
-              <p class="ap-ios-tip">AI 服务、模型、密钥、超时和代理统一由平台「系统设置 → AI 服务」管理。本插件只保留业务提示词。</p>
+              <p class="ap-ios-tip">请先在「系统设置 → AI 服务」配置并授权本插件。</p>
               <label class="ap-ios-row ap-ios-top"><span>系统提示词</span><textarea v-model="cfg.ai_system_prompt" class="ap-ios-inp" rows="4"></textarea></label>
               <label class="ap-ios-row ap-ios-top"><span>自定义回复拦截词</span><textarea v-model="cfg.ai_reply_reject_markers" class="ap-ios-inp" rows="5" placeholder="一行一个或用逗号分隔&#10;例如：无法检索&#10;作为 AI"></textarea></label>
-              <p class="ap-ios-tip">命中任意自定义词时，AI 回复不会发送，并自动改用本地规则回复。自定义词会与内置拒答审核规则合并。</p>
+              <p class="ap-ios-tip">命中拦截词时不发送 AI 回复，改用本地规则。</p>
             </section>
           </template>
 
@@ -507,7 +507,7 @@ watch(() => [props.host.route?.path, props.host.route?.query?.view], () => { if 
               <label class="ap-ios-row"><span>Cron</span><component :is="CronInput" v-model="cfg.schedule_cron" /></label>
               <label class="ap-ios-row ap-ios-top"><span>每日时刻</span><textarea v-model="timesText" class="ap-ios-inp" rows="4" placeholder="每行一个 HH:MM，如 03:00"></textarea></label>
               <label class="ap-ios-row ap-ios-switch"><input v-model="cfg.notify" type="checkbox" /><span class="ap-ios-track" aria-hidden="true"><span></span></span><span>运行结果推送通知</span></label>
-              <p class="ap-ios-tip">优先使用 Cron；Cron 留空时按「每日时刻」逐个定时。保存后定时任务自动更新。</p>
+              <p class="ap-ios-tip">Cron 留空时使用「每日时刻」。</p>
             </section>
           </template>
 
