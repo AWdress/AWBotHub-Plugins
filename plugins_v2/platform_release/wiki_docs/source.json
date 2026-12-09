@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "source": "https://github.com/AWdress/AWBotHub/wiki",
-  "snapshot_date": "2026-12-08",
+  "snapshot_date": "2026-12-09",
   "platform_version": "v2.0.4.5",
-  "source_commit": "31460d1cd94b10e90c99ad4217bf8aa8bbfb120d",
+  "source_commit": "69b834315bcf1b8551c982223c93f9b3d9bbb777",
   "source_repository": "https://github.com/AWdress/AWBotHub.wiki.git",
   "hash_normalization": "utf8-lf-no-bom",
   "pages": [
@@ -58,7 +58,7 @@
     {
       "title": "插件开发入门",
       "slug": "Plugin-Development",
-      "sha256": "df04ed3985aaba1056dea6e63ea445962ea4dcbe04b431545e432455197ec72b",
+      "sha256": "36db27919fd1431930dd03a7c36a02b3fd6a70467e30db9064d955a1535152b2",
       "file": "Plugin-Development.md"
     },
     {
@@ -76,7 +76,7 @@
     {
       "title": "常见问题与故障排查",
       "slug": "Troubleshooting",
-      "sha256": "254d6990cd69fc660a00a634bf9553f79f3d29ddf5288460bb1832164604f734",
+      "sha256": "196d602bac0eb10349bc7ad83763697e97821160e3401511268b4b696b32c0e7",
       "file": "Troubleshooting.md"
     },
     {

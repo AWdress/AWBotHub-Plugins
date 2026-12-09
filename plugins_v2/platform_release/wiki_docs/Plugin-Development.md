@@ -1,12 +1,12 @@
 # 插件开发入门
 
-这一页面向会一点 Python、想写第一个插件的人。先完成一个不需要 Telegram、网络或额外依赖的小例子，再按需求接入其他能力；详细接口以对应开发文档和自己部署的系统为准。
+这一页面向会一点 Python、想写第一个插件的人。先完成一个不需要 Telegram、网络或额外依赖的小例子，再按需求接入其他能力；全部接口、Vue 工具箱、命令性能与发布要求统一以[插件开发规范](https://github.com/AWdress/AWBotHub/blob/main/docs/PLUGIN_GUIDE.md)为准。
 
-完整规范与详细接口另有公开文档，本文不重复所有参数：
+插件作者只需以一份完整规范为主，本文是入门示例，不另立接口标准：
 
-- [插件开发指南](https://github.com/AWdress/AWBotHub/blob/main/docs/PLUGIN_GUIDE.md)
-- [插件硬性规范](https://github.com/AWdress/AWBotHub/blob/main/docs/SPEC.md)
-- [开放 API 说明](https://github.com/AWdress/AWBotHub/blob/main/docs/API.md)
+- [插件开发规范（完整入口）](https://github.com/AWdress/AWBotHub/blob/main/docs/PLUGIN_GUIDE.md)
+- [界面工具箱（规范内章节）](https://github.com/AWdress/AWBotHub/blob/main/docs/PLUGIN_GUIDE.md#界面工具箱)
+- [外部 REST / 开放 API](https://github.com/AWdress/AWBotHub/blob/main/docs/API.md)：面向外部系统调用，不是另一份插件规范。
 
 下方提供可直接保存使用的最小单文件示例。
 
@@ -137,11 +137,11 @@ async def teardown(ctx):
 - `host.ui`：使用系统统一的表单、Cron 编辑器、分页表格、空白/加载/错误状态和弹窗。
 - `host.confirm()`、`host.dialog`：打开当前插件界面所属的确认框或自定义对话框，不必另写一套弹窗行为。
 
-这些能力在 Vue 配置页与独立功能页都可使用，示例见[插件界面工具箱](https://github.com/AWdress/AWBotHub/blob/main/docs/PLUGIN_UI_SDK.md)。
+这些能力在 Vue 配置页与独立功能页都可使用，示例见[统一规范中的界面工具箱](https://github.com/AWdress/AWBotHub/blob/main/docs/PLUGIN_GUIDE.md#界面工具箱)。
 
 内部接口用 `ctx.on_api()` 注册，只对管理员配置操作开放；不要为配置页随意注册公开 Webhook。Vue 的前端依赖由作者构建，系统启用插件时不会帮你运行 `npm install` 或编译前端。
 
-详细说明：[配置表单](https://github.com/AWdress/AWBotHub/blob/main/docs/PLUGIN_GUIDE.md#配置表单) · [Vue 配置界面（开发指南中的同名章节）](https://github.com/AWdress/AWBotHub/blob/main/docs/PLUGIN_GUIDE.md) · [配置页内部 API](https://github.com/AWdress/AWBotHub/blob/main/docs/PLUGIN_GUIDE.md#配置页内部-api)
+详细说明：[配置表单](https://github.com/AWdress/AWBotHub/blob/main/docs/PLUGIN_GUIDE.md#配置表单) · [Vue 配置界面](https://github.com/AWdress/AWBotHub/blob/main/docs/PLUGIN_GUIDE.md#vue--模块联邦配置界面可选) · [配置页内部 API](https://github.com/AWdress/AWBotHub/blob/main/docs/PLUGIN_GUIDE.md#配置页内部-api)
 
 ## 5. Cron 字段与定时任务是两件事
 

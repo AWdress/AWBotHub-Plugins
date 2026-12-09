@@ -3,7 +3,7 @@
 __plugin__ = {
     "id": "platform_release",
     "name": "开发者助手",
-    "version": '0.1.9',
+    "version": '0.2.0',
     "author": "AWdress",
     "scope": "bot",
     "instance_mode": "shared",
@@ -200,3 +200,5 @@ __plugin__["changelog"] = "v0.1.7 AI 答疑接入平台服务\n- 统一使用平
 __plugin__["changelog"] = "v0.1.8 修复旧版 AI 配置保存\n- 保留隐藏的旧字段兼容声明，修复升级后提示包含未声明配置项\n- 旧接口、模型与密钥仍在启动时清空，清理前按敏感字段遮罩，新安装不创建旧配置\n- 不恢复独立 AI 设置或直连接口，智能答疑继续使用平台 AI 与权限\n\n" + __plugin__["changelog"]
 
 __plugin__["changelog"] = 'v0.1.9 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
+
+__plugin__["changelog"] = 'v0.2.0 同步官方 Wiki 开发文档\n- 同步 2026-12-09 官方 Wiki，更新开发入门及故障排查原文与完整性校验\n- 开发文档回复统一使用插件开发规范、UI 工具箱与命令响应优化章节入口\n- 保留 13 篇本地手册、103 条简明问答及平台 AI 答疑，不增加在线 Wiki 请求\n\n' + __plugin__["changelog"]

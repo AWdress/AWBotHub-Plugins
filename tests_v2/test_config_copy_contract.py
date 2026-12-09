@@ -1,4 +1,8 @@
-"""Offline release guard: configuration copy must not change plugin behaviour."""
+"""Historical copy-only release guard, comparing two immutable Git revisions.
+
+Current plugin releases are covered by their own release contracts; later
+business changes must not invalidate this previous release's copy-only audit.
+"""
 from __future__ import annotations
 
 import ast
@@ -11,6 +15,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = "0eee467c13285d295f26c232204fdd6437ea4770"
+COPY_RELEASE = "b8999ee047c0b4fcc8e488088f9630b1ea468242"
 COPY_KEYS = {"help", "description", "label", "placeholder", "item_label"}
 
 
@@ -45,8 +50,13 @@ def metadata(source):
     return values.get("__plugin__")
 
 
-def original(path):
-    return subprocess.check_output(["git", "show", BASE + ":" + path], cwd=ROOT).decode("utf-8-sig")
+def original(path, revision=BASE):
+    path = Path(path).as_posix()
+    return subprocess.check_output(["git", "show", revision + ":" + path], cwd=ROOT).decode("utf-8-sig")
+
+
+def released(path):
+    return original(path, COPY_RELEASE)
 
 
 def without_copy(value):
@@ -94,8 +104,11 @@ class CopyOnly(ast.NodeTransformer):
 class ConfigurationCopyContract(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.current = json.loads((ROOT / "manifest_v2.json").read_text("utf-8"))["plugins"]
+        cls.current = json.loads(released("manifest_v2.json"))["plugins"]
         cls.previous = json.loads(original("manifest_v2.json"))["plugins"]
+        cls.release_paths = set(subprocess.check_output(
+            ["git", "ls-tree", "-r", "--name-only", COPY_RELEASE], cwd=ROOT
+        ).decode("utf-8").splitlines())
 
     def test_market_keeps_all_plugin_ids_and_operational_metadata(self):
         self.assertEqual(set(self.current), set(self.previous))
@@ -108,7 +121,7 @@ class ConfigurationCopyContract(unittest.TestCase):
             relative = entry["path"] + "__init__.py"
             with self.subTest(plugin=name):
                 old = metadata(original(relative))
-                new = metadata((ROOT / relative).read_text("utf-8-sig"))
+                new = metadata(released(relative))
                 self.assertEqual(business_metadata(old), business_metadata(new))
                 self.assertEqual(entry["version"], new["version"])
                 if business_metadata(old) == business_metadata({
@@ -118,18 +131,19 @@ class ConfigurationCopyContract(unittest.TestCase):
 
     def test_no_python_business_code_was_changed(self):
         paths = subprocess.check_output(
-            ["git", "-c", "core.safecrlf=false", "diff", BASE, "--name-only", "--", "plugins_v2"], cwd=ROOT
+            ["git", "-c", "core.safecrlf=false", "diff", BASE, COPY_RELEASE,
+             "--name-only", "--", "plugins_v2"], cwd=ROOT
         ).decode("utf-8").splitlines()
         for relative in paths:
             if not relative.endswith(".py"):
                 continue
             with self.subTest(file=relative):
                 old = CopyOnly().visit(ast.parse(original(relative)))
-                new = CopyOnly().visit(ast.parse((ROOT / relative).read_text("utf-8-sig")))
+                new = CopyOnly().visit(ast.parse(released(relative)))
                 self.assertEqual(ast.dump(old, include_attributes=False), ast.dump(new, include_attributes=False))
 
     def test_release_versions_are_single_digit_and_synchronized(self):
-        readme = (ROOT / "README.md").read_text("utf-8")
+        readme = released("README.md")
         for name, entry in self.current.items():
             if entry == self.previous[name]:
                 continue
@@ -139,22 +153,22 @@ class ConfigurationCopyContract(unittest.TestCase):
                 self.assertGreater(tuple(map(int, current_version.split("."))),
                                    tuple(map(int, self.previous[name]["version"].split("."))))
                 self.assertTrue(entry["changelog"].startswith("v" + current_version + " "))
-                folder = ROOT / entry["path"]
+                folder = Path(entry["path"])
                 for source in (folder / "__init__.py", folder / "core.py"):
-                    if not source.exists():
+                    if source.as_posix() not in self.release_paths:
                         continue
-                    other = metadata(source.read_text("utf-8-sig"))
+                    other = metadata(released(source))
                     if other:
                         self.assertEqual(other["version"], current_version)
                 for package_path in (folder / "frontend/package.json", folder / "frontend/package-lock.json"):
-                    if package_path.exists():
-                        package = json.loads(package_path.read_text("utf-8"))
+                    if package_path.as_posix() in self.release_paths:
+                        package = json.loads(released(package_path))
                         self.assertEqual(package["version"], current_version)
                         if package_path.name == "package-lock.json":
                             self.assertEqual(package["packages"][""]["version"], current_version)
                 own_readme = folder / "README.md"
-                if own_readme.exists() and "当前版本：" in own_readme.read_text("utf-8"):
-                    self.assertRegex(own_readme.read_text("utf-8"),
+                if own_readme.as_posix() in self.release_paths and "当前版本：" in released(own_readme):
+                    self.assertRegex(released(own_readme),
                                      r"当前版本：(\*\*)?" + re.escape(current_version))
                 self.assertRegex(readme, r"(?m)^\|[^\n]*" + re.escape(entry["name"])
                                  + r"[^\n]*\| " + re.escape(current_version) + r" \|")

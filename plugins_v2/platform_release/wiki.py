@@ -882,9 +882,9 @@ class WikiLibrary:
             root = "https://github.com/AWdress/AWBotHub/blob/main/docs/"
             rows = (
                 (("开发入门", PAGE_ROOT + "Plugin-Development"),
-                 ("开发指南", root + "PLUGIN_GUIDE.md")),
-                (("硬性规范", root + "SPEC.md"),
-                 ("UI 工具箱", root + "PLUGIN_UI_SDK.md"),
+                 ("插件开发规范", root + "PLUGIN_GUIDE.md")),
+                (("UI 工具箱", root + "PLUGIN_GUIDE.md#界面工具箱"),
+                 ("命令响应", root + "PLUGIN_GUIDE.md#人形命令响应优化"),
                  ("开放 API", root + "API.md")),
             )
             title = "AWBotHub 开发文档"

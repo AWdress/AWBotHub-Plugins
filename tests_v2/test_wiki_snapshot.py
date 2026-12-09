@@ -17,9 +17,9 @@ from plugins_v2.platform_release import wiki
 
 
 SOURCE = "https://github.com/AWdress/AWBotHub/wiki"
-COMMIT = "31460d1cd94b10e90c99ad4217bf8aa8bbfb120d"
+COMMIT = "69b834315bcf1b8551c982223c93f9b3d9bbb777"
 VERSION = "v2.0.4.5"
-DATE = "2026-12-08"
+DATE = "2026-12-09"
 PAGE_FILES = {"系统授权": "System-License.md"}
 # Independent pins from the upstream Wiki commit, normalized exactly as shipped.
 HASHES = {
@@ -31,10 +31,10 @@ HASHES = {
     "Installation": "94efa1bd6205f4592c4dc20825f8bbac094b1a66bd1cb7dd1f8d73bc4f3a2cfc",
     "Maintenance": "51ef1214ff9184355d8adf0b09f093f175b2c916fb63f7ead2636d1e393768fc",
     "Open-API": "1207d9e21e41b5f403bf9de8d1751d09757cd146dfb79f49c3f4cdbbcfd074d9",
-    "Plugin-Development": "df04ed3985aaba1056dea6e63ea445962ea4dcbe04b431545e432455197ec72b",
+    "Plugin-Development": "36db27919fd1431930dd03a7c36a02b3fd6a70467e30db9064d955a1535152b2",
     "Plugins": "33e1527e763d8c508d923cdbf899ea072c4919f30913adba4223e1e1072ba749",
     "System-Assistant": "62aec79afa04c35938306dd16cc3fac87dad4a8a646b53d969b3926b28b2907d",
-    "Troubleshooting": "254d6990cd69fc660a00a634bf9553f79f3d29ddf5288460bb1832164604f734",
+    "Troubleshooting": "196d602bac0eb10349bc7ad83763697e97821160e3401511268b4b696b32c0e7",
     "系统授权": "dfaab1c6447d0763d359ce08ef44d17d6beca3fc8a69c4763b4383e7f54c3d7c",
 }
 OLD_IDS = set("""
@@ -123,6 +123,18 @@ class WikiSnapshotTests(unittest.IsolatedAsyncioTestCase):
                     self.assertRegex(part, r"^[A-Za-z0-9_.-]+$")
         self.assertTrue((wiki.DOCS_DIR / "System-License.md").is_file())
         self.assertFalse((wiki.DOCS_DIR / "系统授权.md").exists())
+
+    async def test_development_sources_use_the_unified_specification(self):
+        development = self.library.state["documents"]["Plugin-Development"]["text"]
+        troubleshooting = self.library.state["documents"]["Troubleshooting"]["text"]
+        guide = "https://github.com/AWdress/AWBotHub/blob/main/docs/PLUGIN_GUIDE.md"
+        self.assertIn("[插件开发规范（完整入口）](" + guide + ")", development)
+        self.assertIn(guide + "#界面工具箱", development)
+        self.assertIn(guide + "#vue--模块联邦配置界面可选", development)
+        self.assertIn(guide + "#人形命令响应优化", troubleshooting)
+        for old_file in ("SPEC.md", "PLUGIN_UI_SDK.md", "PLUGIN_COMMAND_LATENCY.md"):
+            with self.subTest(old_file=old_file):
+                self.assertNotIn(old_file, development + troubleshooting)
 
     async def test_local_filename_alias_cannot_be_changed_by_source_manifest(self):
         root = self.fixture()

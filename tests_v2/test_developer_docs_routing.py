@@ -112,11 +112,20 @@ class DeveloperDocsRoutingTests(unittest.IsolatedAsyncioTestCase):
     def assert_document_link(self, payload, *, developer=False):
         text = payload["text"]
         links = [html.unescape(value) for value in re.findall(r'href="([^"]+)"', text)]
-        expected = {WIKI + "/Plugin-Development"} if developer else {
-            "https://www.awhub.cn/", "https://www.awhub.cn/#/wiki/start",
-            "https://www.awhub.cn/#/wiki/installation",
-        }
-        self.assertTrue(expected.issubset(links), text)
+        if developer:
+            guide = "https://github.com/AWdress/AWBotHub/blob/main/docs/PLUGIN_GUIDE.md"
+            self.assertEqual(links, [
+                WIKI + "/Plugin-Development", guide, guide + "#界面工具箱",
+                guide + "#人形命令响应优化",
+                "https://github.com/AWdress/AWBotHub/blob/main/docs/API.md",
+            ], text)
+            for old_file in ("SPEC.md", "PLUGIN_UI_SDK.md", "PLUGIN_COMMAND_LATENCY.md"):
+                self.assertNotIn(old_file, text)
+        else:
+            self.assertEqual(links, [
+                "https://www.awhub.cn/", "https://www.awhub.cn/#/wiki/start",
+                "https://www.awhub.cn/#/wiki/installation",
+            ], text)
         self.assertLessEqual(len(text.encode("utf-16-le")) // 2, 700)
         self.assertEqual(payload["parse_mode"], "HTML")
         self.assertTrue(payload["link_preview_options"]["is_disabled"])

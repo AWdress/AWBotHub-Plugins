@@ -184,7 +184,7 @@ docker logs --tail 100 AWBotHub
 
 插件日志中的“后台业务至结果”不包含首次状态反馈和进入插件前的等待，不能只凭这一项判断整条命令的延迟。反馈问题时提供系统、插件版本和各阶段的脱敏耗时，不必提供命令正文或聊天内容。
 
-更新平台不会自动改写插件的命令处理方式。需要插件作者适配时，参考[Telegram 命令响应适配说明](https://github.com/AWdress/AWBotHub/blob/main/docs/PLUGIN_COMMAND_LATENCY.md)，先快速反馈，再执行较长业务；网络和第三方接口耗时仍需分别检查。
+更新平台不会自动改写插件的命令处理方式。需要插件作者适配时，参考[Telegram 命令响应适配说明](https://github.com/AWdress/AWBotHub/blob/main/docs/PLUGIN_GUIDE.md#人形命令响应优化)，先快速反馈，再执行较长业务；网络和第三方接口耗时仍需分别检查。
 
 ### 任务显示“等待”是没触发吗
 
