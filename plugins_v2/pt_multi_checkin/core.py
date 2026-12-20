@@ -164,7 +164,7 @@ _CHANGELOG_V2_0_12 = (
 __plugin__ = {
     "name": "PT站自动签到",
     "id": "pt_multi_checkin",
-    "version": '2.8.6',
+    "version": '2.8.7',
     "author": "AWdress",
     "description": "多 PT 站自动签到中心，统一使用平台 Cookie 与 CloakBrowser，提供 Vue 管理界面。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/pt_checkin_v2.svg",
@@ -1658,7 +1658,15 @@ def _radio_label(item) -> str:
         return str(item.get_attribute("value") or "").strip()
 
 
-_TJUPT_CHOICE_SELECTOR = 'input[type="radio"], [role="radio"]'
+_TJUPT_CHOICE_SELECTOR = 'input[type="radio"]'
+
+
+def _tjupt_choices(page):
+    """优先读取新版可见 RadioGroup，避免同一选项的隐藏 input 重复计数。"""
+    role_radios = page.locator('[role="radio"]')
+    if role_radios.count() >= 2:
+        return role_radios
+    return page.locator(_TJUPT_CHOICE_SELECTOR)
 
 
 async def _send_tjupt_question(ctx, token: str, image_path: Path, options: list[str]) -> None:
@@ -1724,7 +1732,7 @@ def _tjupt_visual_payload(page, image_path: Path) -> list[bytes]:
 
 
 def _tjupt_challenge(ctx, page, loop) -> dict:
-    radios = page.locator(_TJUPT_CHOICE_SELECTOR)
+    radios = _tjupt_choices(page)
     count = min(radios.count(), 12)
     if count < 2:
         raise RuntimeError("识别到 TJUPT 签到验证，但没有解析到候选答案")
@@ -1791,7 +1799,7 @@ def _tjupt_challenge(ctx, page, loop) -> dict:
     
     # 提交选择的答案
     try:
-        current = page.locator(_TJUPT_CHOICE_SELECTOR)
+        current = _tjupt_choices(page)
         if current.count() != count or [_radio_label(current.nth(i)) or f"选项 {i + 1}" for i in range(count)] != options:
             raise RuntimeError("TJUPT 验证题已变化，未提交答案")
         selected = current.nth(choice)
@@ -1847,7 +1855,7 @@ def _tjupt_wait_for_app(ctx, page, loop, *, deadline: float | None = None) -> di
             if state[0] == "failed":
                 raise RuntimeError(state[1])
             return {"status": state[0], "message": state[1]}
-        radios = page.locator(_TJUPT_CHOICE_SELECTOR)
+        radios = _tjupt_choices(page)
         if radios.count() >= 2:
             try:
                 poster = page.locator('img[alt*="签到验证码"], img[alt*="海报"]').first
@@ -4330,8 +4338,8 @@ __plugin__["changelog"] = 'v2.8.3 接入平台 UI 工具箱\n- 配置与功能�
 
 __plugin__["changelog"] = 'v2.8.4 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
-__plugin__["version"] = '2.8.6'
-__plugin__["changelog"] = 'v2.8.6 修复北洋园未签到被误判成功\n- 忽略页面常驻的“今日签到排名”等统计文案，只接受明确当天已签到或本次回执\n\nv2.8.5 适配北洋园新版签到页与海报识别\n- 北洋园改用 /v2/attendance 单页签到页，等待异步状态和题目加载后再提交\n- 兼容新版 role=radio 选项控件，使用真实点击更新页面状态后提交\n- 优先读取题目专用海报，避免误取 Logo、头像或其他页面图片\n- 保留候选项校验、题目变化保护、AI 重试和严格签到结果确认\n\n' + __plugin__["changelog"]
+__plugin__["version"] = '2.8.7'
+__plugin__["changelog"] = 'v2.8.7 修复北洋园选项重复识别\n- 新版页面优先读取可见 role=radio，跳过同一选项对应的隐藏 input\n- 保留旧版原生 radio 回退和提交前题目变化校验\n\nv2.8.6 修复北洋园未签到被误判成功\n- 忽略页面常驻的“今日签到排名”等统计文案，只接受明确当天已签到或本次回执\n\nv2.8.5 适配北洋园新版签到页与海报识别\n- 北洋园改用 /v2/attendance 单页签到页，等待异步状态和题目加载后再提交\n- 兼容新版 role=radio 选项控件，使用真实点击更新页面状态后提交\n- 优先读取题目专用海报，避免误取 Logo、头像或其他页面图片\n- 保留候选项校验、题目变化保护、AI 重试和严格签到结果确认\n\n' + __plugin__["changelog"]
 
 async def setup(ctx):
     global _run_lock, _active_run_task
