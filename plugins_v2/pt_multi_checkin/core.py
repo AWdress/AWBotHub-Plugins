@@ -164,7 +164,7 @@ _CHANGELOG_V2_0_12 = (
 __plugin__ = {
     "name": "PT站自动签到",
     "id": "pt_multi_checkin",
-    "version": '2.8.5',
+    "version": '2.8.6',
     "author": "AWdress",
     "description": "多 PT 站自动签到中心，统一使用平台 Cookie 与 CloakBrowser，提供 Vue 管理界面。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/pt_checkin_v2.svg",
@@ -1839,7 +1839,10 @@ def _tjupt_wait_for_app(ctx, page, loop, *, deadline: float | None = None) -> di
         end = min(end, deadline)
     while time.monotonic() < end:
         text = _page_text(page)
-        state = _nexus_result_state(text) or _result_state(text, confirmed=True)
+        # 新版页面常驻“今日签到排名”等统计文案，不能用通用 NexusPHP
+        # 判定，否则未提交时也会被误报为成功。这里只接受明确的当天
+        # 已签到或本次签到回执。
+        state = _result_state(text, confirmed=True)
         if state:
             if state[0] == "failed":
                 raise RuntimeError(state[1])
@@ -4327,8 +4330,8 @@ __plugin__["changelog"] = 'v2.8.3 接入平台 UI 工具箱\n- 配置与功能�
 
 __plugin__["changelog"] = 'v2.8.4 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
-__plugin__["version"] = '2.8.5'
-__plugin__["changelog"] = 'v2.8.5 适配北洋园新版签到页与海报识别\n- 北洋园改用 /v2/attendance 单页签到页，等待异步状态和题目加载后再提交\n- 兼容新版 role=radio 选项控件，使用真实点击更新页面状态后提交\n- 优先读取题目专用海报，避免误取 Logo、头像或其他页面图片\n- 保留候选项校验、题目变化保护、AI 重试和严格签到结果确认\n\n' + __plugin__["changelog"]
+__plugin__["version"] = '2.8.6'
+__plugin__["changelog"] = 'v2.8.6 修复北洋园未签到被误判成功\n- 忽略页面常驻的“今日签到排名”等统计文案，只接受明确当天已签到或本次回执\n\nv2.8.5 适配北洋园新版签到页与海报识别\n- 北洋园改用 /v2/attendance 单页签到页，等待异步状态和题目加载后再提交\n- 兼容新版 role=radio 选项控件，使用真实点击更新页面状态后提交\n- 优先读取题目专用海报，避免误取 Logo、头像或其他页面图片\n- 保留候选项校验、题目变化保护、AI 重试和严格签到结果确认\n\n' + __plugin__["changelog"]
 
 async def setup(ctx):
     global _run_lock, _active_run_task
