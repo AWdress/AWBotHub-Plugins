@@ -164,7 +164,7 @@ _CHANGELOG_V2_0_12 = (
 __plugin__ = {
     "name": "PT站自动签到",
     "id": "pt_multi_checkin",
-    "version": '2.8.4',
+    "version": '2.8.5',
     "author": "AWdress",
     "description": "多 PT 站自动签到中心，统一使用平台 Cookie 与 CloakBrowser，提供 Vue 管理界面。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/pt_checkin_v2.svg",
@@ -254,7 +254,7 @@ SITES = {
     "ourbits": {"name": "我堡", "domain": "ourbits.club", "url": "https://ourbits.club/attendance.php", "group": "12大站点"},
     "piggo": {"name": "猪猪", "domain": "piggo.me", "url": "https://piggo.me/calendar", "group": "其他站点"},
     "hhan": {"name": "憨憨", "domain": "hhanclub.net", "url": "https://hhanclub.net/attendance.php", "group": "12大站点"},
-    "tjupt": {"name": "北洋园", "domain": "tjupt.org", "url": "https://www.tjupt.org/attendance.php", "group": "其他站点"},
+    "tjupt": {"name": "北洋园", "domain": "tjupt.org", "url": "https://www.tjupt.org/v2/attendance", "group": "其他站点"},
     "chdbits": {"name": "彩虹岛", "domain": "ptchdbits.co", "url": "https://ptchdbits.co/bakatest.php", "mode": "interactive", "group": "12大站点"},
     "opencd": {"name": "皇后", "domain": "open.cd", "url": "https://www.open.cd", "mode": "interactive", "group": "12大站点"},
     "u2": {"name": "幼儿园", "domain": "u2.dmhy.org", "url": "https://u2.dmhy.org/showup.php", "mode": "interactive", "group": "其他站点"},
@@ -1658,6 +1658,9 @@ def _radio_label(item) -> str:
         return str(item.get_attribute("value") or "").strip()
 
 
+_TJUPT_CHOICE_SELECTOR = 'input[type="radio"], [role="radio"]'
+
+
 async def _send_tjupt_question(ctx, token: str, image_path: Path, options: list[str]) -> None:
     suggestion = "平台未配置视觉模型，请根据海报手动选择。"
     if ctx.config.get("tjupt_ai_assist", True) and _ai_available(ctx, "vision"):
@@ -1689,29 +1692,39 @@ async def _send_tjupt_question(ctx, token: str, image_path: Path, options: list[
 
 
 def _tjupt_visual_payload(page, image_path: Path) -> list[bytes]:
-    """构造 TJUPT 视觉输入：整页 + 最大的影视海报图片。"""
+    """构造 TJUPT 视觉输入，优先使用题目专用海报，避免误取站点图片。"""
     payload = [image_path.read_bytes()]
     try:
-        images = page.locator("img")
-        candidates: list[tuple[float, bytes]] = []
-        for index in range(min(images.count(), 20)):
-            image = images.nth(index)
-            box = image.bounding_box()
-            if not box or box.get("width", 0) < 160 or box.get("height", 0) < 120:
-                continue
-            screenshot = image.screenshot()
-            if screenshot:
-                candidates.append((float(box.get("width", 0) * box.get("height", 0)), screenshot))
-        if candidates:
-            payload.append(max(candidates, key=lambda item: item[0])[1])
+        # v2 页面给题图明确设置了 alt。优先截取这个元素，避免把头像、站点
+        # Logo 或其他页面大图误当作海报。旧页面没有该 alt 时保留最大图兼容。
+        poster = page.locator('img[alt*="签到验证码"], img[alt*="海报"]').first
+        if poster.count() and poster.is_visible():
+            poster_bytes = poster.screenshot()
+            if poster_bytes and poster_bytes != payload[0]:
+                payload.append(poster_bytes)
+        else:
+            images = page.locator("img")
+            candidates: list[tuple[float, bytes]] = []
+            for index in range(min(images.count(), 20)):
+                image = images.nth(index)
+                box = image.bounding_box()
+                if not box or box.get("width", 0) < 160 or box.get("height", 0) < 120:
+                    continue
+                screenshot = image.screenshot()
+                if screenshot:
+                    candidates.append((float(box.get("width", 0) * box.get("height", 0)), screenshot))
+            if candidates:
+                candidate = max(candidates, key=lambda item: item[0])[1]
+                if candidate != payload[0]:
+                    payload.append(candidate)
     except Exception:
-        # 完整页面截图仍然保留，单独图片裁剪失败不应阻断签到。
+        # 题图裁剪失败仍保留主截图，不应阻断签到。
         pass
     return payload
 
 
 def _tjupt_challenge(ctx, page, loop) -> dict:
-    radios = page.locator('input[type="radio"]')
+    radios = page.locator(_TJUPT_CHOICE_SELECTOR)
     count = min(radios.count(), 12)
     if count < 2:
         raise RuntimeError("识别到 TJUPT 签到验证，但没有解析到候选答案")
@@ -1719,13 +1732,20 @@ def _tjupt_challenge(ctx, page, loop) -> dict:
     token = secrets.token_urlsafe(6)
     image_path = Path(ctx.data_dir) / f"tjupt_{token}.png"
     form = radios.first.locator("xpath=ancestor::form[1]")
-    # TJUPT 将影视海报放在表单外侧（候选单选框仍在表单内）。只截表单会
-    # 把左侧海报裁掉，AI 只能看到右侧文字而无法完成题目判断；这里发送
-    # 完整验证区域/页面截图，确保海报与候选项同时进入视觉模型。
+    # v2 页面将题图作为带有固定 alt 的独立图片渲染。先保存题图本身，
+    # 避免整页截图中 Logo、头像或其他图片干扰识别。旧页面没有该元素时
+    # 回退到完整页面截图。
     try:
-        page.screenshot(path=str(image_path), full_page=True)
+        poster = page.locator('img[alt*="签到验证码"], img[alt*="海报"]').first
+        if poster.count() and poster.is_visible():
+            poster.screenshot(path=str(image_path))
+        else:
+            page.screenshot(path=str(image_path), full_page=True)
     except Exception:
-        form.screenshot(path=str(image_path))
+        try:
+            page.screenshot(path=str(image_path), full_page=True)
+        except Exception:
+            form.screenshot(path=str(image_path))
 
     # TJUPT 必须全自动完成：AI 失败时直接报错，不再发送 Telegram 手动确认。
     if not _ai_available(ctx, "vision"):
@@ -1740,8 +1760,9 @@ def _tjupt_challenge(ctx, page, loop) -> dict:
                 ctx.ai.vision(
                     image=visual_images,
                     prompt=(
-                        "这是 TJUPT 的影视海报选择题。请重点查看第一张完整截图左侧的影视海报；"
-                        "第二张图片（如果存在）是海报裁剪图。再对照右侧候选文字，判断海报对应的影视名称。"
+                        "这是 TJUPT 的影视海报选择题。第一张图片是题目海报本身，"
+                        "后续图片（如果存在）是页面辅助截图。请只根据题目海报，"
+                        "再对照候选文字判断对应的影视名称。"
                         "只允许从候选项中选择一个，必须返回一个 0-based 选项序号。\n候选项：\n"
                         + "\n".join(f"{index}. {label}" for index, label in enumerate(options))
                     ),
@@ -1770,7 +1791,7 @@ def _tjupt_challenge(ctx, page, loop) -> dict:
     
     # 提交选择的答案
     try:
-        current = page.locator('input[type="radio"]')
+        current = page.locator(_TJUPT_CHOICE_SELECTOR)
         if current.count() != count or [_radio_label(current.nth(i)) or f"选项 {i + 1}" for i in range(count)] != options:
             raise RuntimeError("TJUPT 验证题已变化，未提交答案")
         selected = current.nth(choice)
@@ -1778,11 +1799,16 @@ def _tjupt_challenge(ctx, page, loop) -> dict:
         # 即使传 humanize=False 也仍会进入拟人层，而拟人层不支持这里的
         # nth + ancestor 链式 locator；直接在已解析的 DOM 元素上触发原生
         # 表单事件，避开选择器二次解析。
-        selected.evaluate("""element => {
-            element.checked = true;
-            element.dispatchEvent(new Event('input', {bubbles: true}));
-            element.dispatchEvent(new Event('change', {bubbles: true}));
-        }""")
+        if selected.get_attribute("role") == "radio":
+            # 北洋园 v2 使用 Radix RadioGroup，必须触发真实 click 才能更新
+            # React 状态；只修改 DOM 的 checked 属性不会进入提交回调。
+            selected.click()
+        else:
+            selected.evaluate("""element => {
+                element.checked = true;
+                element.dispatchEvent(new Event('input', {bubbles: true}));
+                element.dispatchEvent(new Event('change', {bubbles: true}));
+            }""")
         submit = form.locator('button[type="submit"], input[type="submit"], button').first
         if submit.count() < 1:
             raise RuntimeError("没有找到 TJUPT 验证题提交按钮")
@@ -1799,6 +1825,43 @@ def _tjupt_challenge(ctx, page, loop) -> dict:
             image_path.unlink(missing_ok=True)
         except Exception:
             pass
+
+
+def _tjupt_wait_for_app(ctx, page, loop, *, deadline: float | None = None) -> dict | None:
+    """等待北洋园 v2 单页签到完成渲染并自动出题。
+
+    旧版签到页在首次导航后就包含 radio。新版由 React 查询状态并异步
+    请求题目，初始 HTML 没有签到控件。只在题图和选项都出现后提交，
+    防止把加载中的空页面误判为签到失败。
+    """
+    end = time.monotonic() + 90
+    if deadline is not None:
+        end = min(end, deadline)
+    while time.monotonic() < end:
+        text = _page_text(page)
+        state = _nexus_result_state(text) or _result_state(text, confirmed=True)
+        if state:
+            if state[0] == "failed":
+                raise RuntimeError(state[1])
+            return {"status": state[0], "message": state[1]}
+        radios = page.locator(_TJUPT_CHOICE_SELECTOR)
+        if radios.count() >= 2:
+            try:
+                poster = page.locator('img[alt*="签到验证码"], img[alt*="海报"]').first
+                if poster.count() and not poster.is_visible():
+                    page.wait_for_timeout(250)
+                    continue
+                return _tjupt_challenge(ctx, page, loop)
+            except RuntimeError as exc:
+                # DOM 正在切换时继续等待下一轮，避免读取半成品题目。
+                if "没有解析到候选答案" not in str(exc):
+                    raise
+        low = text.lower()
+        if any(marker in low for marker in ("请先登录", "登录后才能", "出题失败", "签到失败")):
+            raise RuntimeError("北洋园新版签到页面未能加载有效签到状态")
+        wait_ms = min(1_000, max(1, int((end - time.monotonic()) * 1000)))
+        page.wait_for_timeout(wait_ms)
+    raise RuntimeError("北洋园新版签到页面加载超时，未取得签到题目")
 
 
 def _confirm_result(page, *, attempts: int = 3, expected_domain: str = "") -> dict:
@@ -3538,6 +3601,10 @@ def _browser_checkin(page, expected_domain: str, ctx=None, loop=None, *,
         raise RuntimeError("Cookie 已失效：站点拒绝当前登录会话，请在 CookieCloud 来源浏览器重新登录并同步")
     if any(marker in low for marker in ("没有权限", "无权访问", "permission denied", "access denied", "page not found", "404 not found")):
         raise RuntimeError("签到页面不可用或当前账号没有访问权限")
+    if expected_domain.lower() == "tjupt.org" and ctx is not None and loop is not None:
+        # 北洋园已切换到 /v2/attendance 单页应用，签到状态和题目均由
+        # 前端异步加载。旧版立即扫描按钮会在这里提前退出。
+        return _tjupt_wait_for_app(ctx, page, loop, deadline=deadline)
     if expected_domain.lower() in {"audiences.me", "ourbits.club"} \
             and page.locator("form .cf-turnstile").count() > 0:
         remaining = _TURNSTILE_TIMEOUT_SECONDS if deadline is None else max(1, int(deadline - time.monotonic()))
@@ -4259,6 +4326,9 @@ __plugin__["changelog"] = (
 __plugin__["changelog"] = 'v2.8.3 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
 
 __plugin__["changelog"] = 'v2.8.4 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
+
+__plugin__["version"] = '2.8.5'
+__plugin__["changelog"] = 'v2.8.5 适配北洋园新版签到页与海报识别\n- 北洋园改用 /v2/attendance 单页签到页，等待异步状态和题目加载后再提交\n- 兼容新版 role=radio 选项控件，使用真实点击更新页面状态后提交\n- 优先读取题目专用海报，避免误取 Logo、头像或其他页面图片\n- 保留候选项校验、题目变化保护、AI 重试和严格签到结果确认\n\n' + __plugin__["changelog"]
 
 async def setup(ctx):
     global _run_lock, _active_run_task
