@@ -5,7 +5,7 @@ from .core import setup as _core_setup, teardown as _core_teardown
 
 __plugin__ = {'name': 'PT站自动签到',
  'id': 'pt_multi_checkin',
- 'version': '2.8.7',
+ 'version': '2.8.8',
  'author': 'AWdress',
  'description': '多 PT 站自动签到中心，统一使用平台 Cookie 与 CloakBrowser，提供 Vue 管理界面。',
  'icon': 'https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/pt_checkin_v2.svg',
@@ -317,3 +317,5 @@ __plugin__["changelog"] = 'v2.8.3 接入平台 UI 工具箱\n- 配置与功能�
 __plugin__["changelog"] = 'v2.8.4 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
 __plugin__["changelog"] = 'v2.8.7 修复北洋园选项重复识别\n- 新版页面优先读取可见 role=radio，跳过同一选项对应的隐藏 input\n- 保留旧版原生 radio 回退和提交前题目变化校验\n\nv2.8.6 修复北洋园未签到被误判成功\n- 忽略页面常驻的“今日签到排名”等统计文案，只接受明确当天已签到或本次回执\n\nv2.8.5 适配北洋园新版签到页与海报识别\n- 北洋园改用 /v2/attendance 单页签到页，等待异步状态和题目加载后再提交\n- 兼容新版 role=radio 选项控件，使用真实点击更新页面状态后提交\n- 优先读取题目专用海报，避免误取 Logo、头像或其他页面图片\n- 保留候选项校验、题目变化保护、AI 重试和严格签到结果确认\n\n' + __plugin__["changelog"]
+
+__plugin__["changelog"] = 'v2.8.8 修复北洋园浏览器签到流程\n- Cookie 写入站点根路径，确保新版 /api/v2 请求保持登录态\n- 北洋园不再强制依赖 GeoIP 数据库，内部浏览器包也可启动\n- 精确选择提交按钮，避免误点“换题”控件\n\n' + __plugin__["changelog"]

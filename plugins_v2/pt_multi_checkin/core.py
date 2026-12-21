@@ -164,7 +164,7 @@ _CHANGELOG_V2_0_12 = (
 __plugin__ = {
     "name": "PT站自动签到",
     "id": "pt_multi_checkin",
-    "version": '2.8.7',
+    "version": '2.8.8',
     "author": "AWdress",
     "description": "多 PT 站自动签到中心，统一使用平台 Cookie 与 CloakBrowser，提供 Vue 管理界面。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/pt_checkin_v2.svg",
@@ -1592,10 +1592,14 @@ def _refreshed_cookie_header(page, expected_domain: str) -> str:
 def _seed_browser_cookie_jar(page, cookie_header: str, url: str) -> None:
     """把平台 Cookie Header 写入浏览器 Cookie Jar，确保安全验证跳转后仍保留登录态。"""
     items = []
+    parsed = urlparse(url)
+    # CookieCloud 返回的是 Header，无法保留原始 path。使用站点根地址写入，
+    # 让新版北洋园的 /api/v2 请求也能携带登录 Cookie。
+    cookie_url = f"{parsed.scheme}://{parsed.netloc}/" if parsed.scheme and parsed.netloc else url
     for part in str(cookie_header or "").split(";"):
         name, separator, value = part.strip().partition("=")
         if separator and name:
-            items.append({"name": name, "value": value, "url": url})
+            items.append({"name": name, "value": value, "url": cookie_url})
     if not items:
         return
     page.context.add_cookies(items)
@@ -1817,7 +1821,10 @@ def _tjupt_challenge(ctx, page, loop) -> dict:
                 element.dispatchEvent(new Event('input', {bubbles: true}));
                 element.dispatchEvent(new Event('change', {bubbles: true}));
             }""")
-        submit = form.locator('button[type="submit"], input[type="submit"], button').first
+        # 站点提交按钮有时省略 type 属性，不能把后面的“换题”按钮当作提交控件。
+        submit = form.locator(
+            'button[type="submit"], input[type="submit"], button:not([type="button"])'
+        ).first
         if submit.count() < 1:
             raise RuntimeError("没有找到 TJUPT 验证题提交按钮")
         submit.evaluate("""element => {
@@ -2988,8 +2995,9 @@ def _site_cloak_checkin(ctx, key: str, site: dict, cookie: str, headless: bool, 
                 "--no-sandbox",
                 "--disable-setuid-sandbox",
             ],
-            # 交由平台注入代理和 License Key；GeoIP 跟随最终网络出口。
-            geoip=True,
+            # 交由平台注入代理和 License Key。北洋园不需要 GeoIP，避免内部
+            # 测试运行包因未提供 GeoIP 数据库而无法启动浏览器。
+            geoip=(key != "tjupt"),
             humanize=True,
         )
         # 猪猪沿用 SDK 的上下文默认值：launch 已统一处理地区/语言和
@@ -4338,8 +4346,10 @@ __plugin__["changelog"] = 'v2.8.3 接入平台 UI 工具箱\n- 配置与功能�
 
 __plugin__["changelog"] = 'v2.8.4 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
-__plugin__["version"] = '2.8.7'
+__plugin__["version"] = '2.8.8'
 __plugin__["changelog"] = 'v2.8.7 修复北洋园选项重复识别\n- 新版页面优先读取可见 role=radio，跳过同一选项对应的隐藏 input\n- 保留旧版原生 radio 回退和提交前题目变化校验\n\nv2.8.6 修复北洋园未签到被误判成功\n- 忽略页面常驻的“今日签到排名”等统计文案，只接受明确当天已签到或本次回执\n\nv2.8.5 适配北洋园新版签到页与海报识别\n- 北洋园改用 /v2/attendance 单页签到页，等待异步状态和题目加载后再提交\n- 兼容新版 role=radio 选项控件，使用真实点击更新页面状态后提交\n- 优先读取题目专用海报，避免误取 Logo、头像或其他页面图片\n- 保留候选项校验、题目变化保护、AI 重试和严格签到结果确认\n\n' + __plugin__["changelog"]
+
+__plugin__["changelog"] = 'v2.8.8 修复北洋园浏览器签到流程\n- Cookie 写入站点根路径，确保新版 /api/v2 请求保持登录态\n- 北洋园不再强制依赖 GeoIP 数据库，内部浏览器包也可启动\n- 精确选择提交按钮，避免误点“换题”控件\n\n' + __plugin__["changelog"]
 
 async def setup(ctx):
     global _run_lock, _active_run_task
