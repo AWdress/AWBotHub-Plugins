@@ -1,10 +1,12 @@
 """Render a replied Telegram message as a native static sticker."""
 from __future__ import annotations
 
-import hashlib
+import asyncio
 import copy
 import re
 import time
+import unicodedata
+from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -16,7 +18,7 @@ from ..._command_runtime import CommandTasks
 __plugin__ = {
     "id": "message_sticker",
     "name": "消息贴图",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "author": "AWdress",
     "scope": "user",
     "plugin_api_version": 2,
@@ -30,13 +32,63 @@ __plugin__ = {
 }
 
 
-_NAME_COLORS = (
-    (255, 103, 201, 255),
-    (99, 208, 255, 255),
-    (130, 226, 168, 255),
-    (255, 189, 92, 255),
-    (190, 145, 255, 255),
-)
+# Telegram 的基础消息色按红、橙、紫、绿、青、蓝、粉排列。
+_ACCENTS = (0xCC4646, 0xC4650C, 0x8654CC, 0x218543, 0x008595, 0x0088D5, 0xC33C85)
+_DARK_ACCENTS = (0xFF8787, 0xFFB663, 0xC2A1FF, 0x77DF96, 0x65D7E0, 0x71C4FF, 0xFF93C9)
+
+
+def _hex_color(value):
+    if isinstance(value, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", value):
+        return int(value[1:], 16)
+    return None
+
+
+def _rgb(value):
+    return (value >> 16 & 255, value >> 8 & 255, value & 255)
+
+
+async def _sticker_colors(client, source, sender, config, cache):
+    """消息强调色来自 Telegram，客户端主题无法从消息中读取。"""
+    bubble = _hex_color(config.get("bubble_color"))
+    bg = bubble if bubble is not None else (0xE1FFC7 if getattr(source, "out", False) else 0xDBF1FF)
+    r, g, b = _rgb(bg)
+    dark = 299 * r + 587 * g + 114 * b < 140000
+    body = _hex_color(config.get("text_color"))
+    name = _hex_color(config.get("name_color"))
+    palette = _DARK_ACCENTS if dark else _ACCENTS
+    if name is None:
+        peer = getattr(source, "color", None) or getattr(sender, "color", None)
+        if dark:
+            name = getattr(peer, "dark_accent_color", None)
+        if name is None:
+            name = getattr(peer, "accent_color", None)
+        index = getattr(peer, "color", None)
+        if name is None and isinstance(index, int) and index >= 0:
+            if index < len(palette):
+                name = palette[index]
+            else:
+                # 扩展调色板是公共数据，仅首次遇到扩展颜色时按需读取。
+                if time.monotonic() >= cache.get("expires", 0):
+                    cache["expires"] = time.monotonic() + 300
+                    try:
+                        result = await asyncio.wait_for(client(functions.help.GetPeerColorsRequest(hash=0)), 2)
+                        cache["colors"] = {item.color_id: item for item in result.colors}
+                        cache["expires"] = time.monotonic() + 86400
+                    except Exception:
+                        pass  # 老版客户端或离线时使用基础颜色
+                option = cache.get("colors", {}).get(index)
+                colors = getattr(getattr(option, "dark_colors", None), "colors", None) if dark else None
+                colors = colors or getattr(getattr(option, "colors", None), "colors", None)
+                if colors:
+                    name = colors[0]
+    return {
+        "name_color": _rgb(name if isinstance(name, int) else palette[5]),
+        "text_color": _rgb(body if body is not None else (0xFFFFFF if dark else 0)),
+        "bubble_color": _rgb(bg),
+        "gradient": bubble is None,
+    }
+
+
 _FONT_DIR = Path(__file__).resolve().parent / "fonts"
 _FONT_ROOTS = (
     Path("C:/Windows/Fonts"),
@@ -72,6 +124,7 @@ def _font(size: int, *, bold: bool = False):
     return ImageFont.load_default()
 
 
+@lru_cache(maxsize=12)
 def _name_fonts(size: int, *, bold: bool = True) -> list[Any]:
     """Load CJK, Emoji and symbol fonts used as per-character fallbacks."""
     from PIL import ImageFont
@@ -80,6 +133,14 @@ def _name_fonts(size: int, *, bold: bool = True) -> list[Any]:
     candidates = (
         str(_FONT_DIR / "NotoSansSymbols2-Regular.ttf"),
         str(_FONT_DIR / "NotoSansMath-Regular.ttf"),
+        str(_FONT_DIR / "NotoSans-Regular.ttf"),
+        "C:/Windows/Fonts/segoeui.ttf",
+        "C:/Windows/Fonts/seguihis.ttf",
+        "C:/Windows/Fonts/simsunb.ttf",
+        "C:/Windows/Fonts/YuGothM.ttc",
+        "C:/Windows/Fonts/msjh.ttc",
+        "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
         "/usr/share/fonts/truetype/noto/NotoEmoji-Regular.ttf",
         "/usr/share/fonts/opentype/noto/NotoEmoji-Regular.ttf",
         "C:/Windows/Fonts/seguisym.ttf",
@@ -112,14 +173,35 @@ def _glyph_signature(font, char: str) -> tuple[tuple[int, int], bytes]:
     return mask.size, bytes(mask)
 
 
+@lru_cache(maxsize=4096)
+def _has_glyph(font, char):
+    try:
+        return _glyph_signature(font, char) != _glyph_signature(font, "\U0010ffff")
+    except (OSError, UnicodeError, ValueError):
+        return False
+
+
 def _font_for_char(fonts: list[Any], char: str):
     for font in fonts:
-        try:
-            if _glyph_signature(font, char) != _glyph_signature(font, "\U0010ffff"):
-                return font
-        except Exception:
-            continue
+        if _has_glyph(font, char):
+            return font
     return fonts[0]
+
+
+def _display_text(text, fonts, assets):
+    # 先保留原字形，只有缺字时才尝试兼容字符。Emoji 已合并成图片占位符。
+    result = []
+    for char in text:
+        if char in "\n\r\t " or (assets and char in assets):
+            result.append(char)
+        elif unicodedata.category(char) == "Cf" or 0xFE00 <= ord(char) <= 0xFE0F or 0xE0100 <= ord(char) <= 0xE01EF:
+            continue
+        elif any(_has_glyph(f, char) for f in fonts):
+            result.append(char)
+        else:
+            equivalent = unicodedata.normalize("NFKC", char)
+            result.append(equivalent if all(any(_has_glyph(f, c) for f in fonts) for c in equivalent) else "?")
+    return "".join(result)
 
 
 def _asset_width(asset: Any, fonts: list[Any]) -> int:
@@ -184,7 +266,7 @@ def _draw_fallback_text(
             metrics.append(font.getmetrics())
         except Exception:
             metrics.append((getattr(font, "size", 30), 0))
-    baseline = y + max(ascent for ascent, _ in metrics)
+    baseline = y
     for char in text:
         if emoji_assets and char in emoji_assets and canvas is not None:
             asset = emoji_assets[char].copy()
@@ -478,8 +560,14 @@ def _emoji_spans(text: str) -> list[tuple[int, int]]:
 _UNICODE_EMOJI_CACHE: dict[str, Any] = {}
 
 
+@lru_cache(maxsize=1)
+def _emoji_font():
+    from PIL import ImageFont
+    return ImageFont.truetype(str(_FONT_DIR / "NotoColorEmoji.ttf"), size=109)
+
+
 def _unicode_emoji_image(sequence: str):
-    from PIL import Image, ImageDraw, ImageFont
+    from PIL import Image, ImageDraw
 
     cached = _UNICODE_EMOJI_CACHE.get(sequence)
     if cached is not None:
@@ -521,7 +609,9 @@ def _unicode_emoji_image(sequence: str):
     if not font_path.exists():
         return None
     try:
-        font = ImageFont.truetype(str(font_path), size=109)
+        font = _emoji_font()
+        if not _has_glyph(font, sequence[0]):
+            return None
         canvas = Image.new("RGBA", (max(256, len(sequence) * 150), 180), (0, 0, 0, 0))
         draw = ImageDraw.Draw(canvas)
         draw.text((8, 8), sequence, font=font, embedded_color=True)
@@ -591,7 +681,7 @@ def _initial(name: str) -> str:
     return "T"
 
 
-def _draw_message_bubble(image, bounds: tuple[int, int, int, int]) -> None:
+def _draw_message_bubble(image, bounds, color, gradient) -> None:
     """Draw one seamless incoming bubble with a curved bottom-left tail."""
     from PIL import Image, ImageDraw
 
@@ -620,12 +710,19 @@ def _draw_message_bubble(image, bounds: tuple[int, int, int, int]) -> None:
     # so translucent fill does not make a darker overlap or an internal seam.
     tail = curve(
         (left, bottom - 34), (left, bottom - 14),
-        (left - 1, bottom - 6), (left - 12, bottom),
+        (left - 2, bottom - 5), (left - 16, bottom),
     ) + [(left + 34, bottom), (left + 34, bottom - 34)]
     shape.polygon([(round(x * scale), round(y * scale)) for x, y in tail], fill=255)
     mask = mask.resize(image.size, Image.Resampling.LANCZOS)
-    layer = Image.new("RGBA", image.size, (28, 21, 39, 0))
-    layer.putalpha(mask.point([value * 248 // 255 for value in range(256)]))
+    layer = Image.new("RGBA", image.size, color)
+    if gradient:
+        # 浅色气泡从左向右渐变，用户指定的颜色则原样使用。
+        painter = ImageDraw.Draw(layer)
+        for x in range(bounds[2]):
+            amount = 0.52 * max(0, min(1, (bounds[2] - x) / (bounds[2] - left)))
+            shade = tuple(round(channel + (255 - channel) * amount) for channel in color)
+            painter.line((x, 0, x, image.height), fill=shade)
+    layer.putalpha(mask)
     image.alpha_composite(layer)
 
 
@@ -636,52 +733,47 @@ def render_sticker(
     sender_key: Any = "",
     custom_emoji_assets: dict[str, Any] | None = None,
     name_emoji_assets: dict[str, Any] | None = None,
+    *,
+    name_color=(0, 136, 213),
+    text_color=(0, 0, 0),
+    bubble_color=(219, 241, 255),
+    gradient=True,
 ) -> BytesIO:
     """Return a Telegram-compatible 512px WebP sticker stream."""
     from PIL import Image, ImageDraw, ImageOps
 
     width = 512
     outer = 12
-    avatar_size = 94
-    gap = 14
+    avatar_size = 82
+    gap = 18
     bubble_x = outer + avatar_size + gap
     bubble_width = width - bubble_x - outer
-    inset = 20
+    inset = 24
     probe = Image.new("RGBA", (width, 512), (0, 0, 0, 0))
     draw = ImageDraw.Draw(probe)
     body_width = bubble_width - inset * 2
-    name_fonts = _name_fonts(30)
-    for name_size in range(29, 17, -1):
+    name_fonts = _name_fonts(33)
+    name = _display_text(name[:128], name_fonts, name_emoji_assets)
+    for name_size in range(32, 24, -1):
         if _fallback_width(draw, name, name_fonts, name_emoji_assets) <= body_width:
             break
         name_fonts = _name_fonts(name_size)
-    body_fonts = _name_fonts(30, bold=False)
-    lines = _wrap_fallback(
-        draw,
-        text,
-        body_fonts,
-        body_width,
-        emoji_assets=custom_emoji_assets,
-    )
-    font_metrics = []
-    for font in name_fonts + body_fonts:
-        try:
-            font_metrics.append(font.getmetrics())
-        except Exception:
-            font_metrics.append((getattr(font, "size", 30), 0))
-    name_height = max(34, max(ascent + descent for ascent, descent in font_metrics))
-    line_height = max(34, max(ascent + descent for ascent, descent in font_metrics))
-    bubble_height = inset + name_height + 9 + line_height * len(lines) + inset
-    height = max(138, min(512, max(bubble_height + outer * 2, avatar_size + outer * 2)))
+    # 不用符号备用字体的最大行高决定留白，否则短消息过空，长消息底行被截断。
+    for body_size, line_height in ((39, 52), (32, 43)):
+        body_fonts = _name_fonts(body_size, bold=False)
+        lines = _wrap_fallback(
+            draw, _display_text(text, body_fonts, custom_emoji_assets),
+            body_fonts, body_width, emoji_assets=custom_emoji_assets,
+        )
+        bubble_height = 86 + line_height * len(lines)
+        if bubble_height + outer * 2 <= 512:
+            break
+    height = bubble_height + outer * 2
 
     image = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(image, "RGBA")
-    bubble_bottom = min(height - outer, outer + bubble_height)
-    _draw_message_bubble(image, (bubble_x, outer, width - outer, bubble_bottom))
-
-    digest = hashlib.sha256(str(sender_key or name).encode("utf-8", "ignore")).digest()
-    name_color = _NAME_COLORS[digest[0] % len(_NAME_COLORS)]
-    avatar_bg = _NAME_COLORS[digest[1] % len(_NAME_COLORS)]
+    bubble_bottom = height - outer
+    _draw_message_bubble(image, (bubble_x, outer, width - outer, bubble_bottom), bubble_color, gradient)
     avatar_top = bubble_bottom - avatar_size
     avatar_box = (outer, avatar_top, outer + avatar_size, bubble_bottom)
     mask = Image.new("L", (avatar_size, avatar_size), 0)
@@ -698,14 +790,15 @@ def render_sticker(
     else:
         draw.ellipse(
             (avatar_box[0], avatar_box[1], avatar_box[2] - 1, avatar_box[3] - 1),
-            fill=avatar_bg,
+            fill=name_color,
         )
-        letter = _initial(name)
-        initial_font = _font(44, bold=True)
+        letter = _initial("".join(c for c in name if not name_emoji_assets or c not in name_emoji_assets))
+        initial_font = _font_for_char(_name_fonts(40), letter[0])
         bounds = draw.textbbox((0, 0), letter, font=initial_font)
         tx = avatar_box[0] + (avatar_size - (bounds[2] - bounds[0])) / 2
         ty = avatar_box[1] + (avatar_size - (bounds[3] - bounds[1])) / 2 - bounds[1]
-        draw.text((tx, ty), letter, font=initial_font, fill=(255, 255, 255, 255))
+        ink = "black" if sum(name_color[:3]) > 495 else "white"
+        draw.text((tx, ty), letter, font=initial_font, fill=ink)
     name_text = _fit_fallback_line(
         draw,
         name,
@@ -714,7 +807,7 @@ def render_sticker(
         name_emoji_assets,
     )
     text_x = bubble_x + inset
-    text_y = outer + inset - 3
+    text_y = outer + 55
     _draw_fallback_text(
         draw,
         (text_x, text_y),
@@ -724,14 +817,14 @@ def render_sticker(
         emoji_assets=name_emoji_assets,
         canvas=image,
     )
-    body_y = text_y + name_height + 9
+    body_y = text_y + line_height + 3
     for line in lines:
         _draw_fallback_text(
             draw,
             (text_x, body_y),
             line,
             body_fonts,
-            (250, 249, 252, 255),
+            text_color,
             emoji_assets=custom_emoji_assets,
             canvas=image,
         )
@@ -769,6 +862,7 @@ async def _avatar_bytes(client, sender: Any) -> bytes | None:
 
 async def setup(ctx):
     commands = CommandTasks(ctx)
+    color_cache = {}
     @ctx.on_message(
         pattern=lambda text: _command_args(text, ctx.config.get("command", ".贴图")) is not None,
         incoming=False, outgoing=True, interactive=True, priority=100,
@@ -811,6 +905,7 @@ async def setup(ctx):
             if not override and source_text:
                 text, custom_emoji_assets = await _custom_emoji_content(event.client, source, text)
             text, custom_emoji_assets = _unicode_emoji_content(text, custom_emoji_assets)
+            colors = await _sticker_colors(event.client, source, sender, ctx.config, color_cache)
             sticker = render_sticker(
                 await _avatar_bytes(event.client, sender),
                 name,
@@ -818,6 +913,7 @@ async def setup(ctx):
                 sender_id,
                 custom_emoji_assets=custom_emoji_assets,
                 name_emoji_assets=name_emoji_assets,
+                **colors,
             )
             attributes = [
                 types.DocumentAttributeFilename(file_name="message-sticker.webp"),

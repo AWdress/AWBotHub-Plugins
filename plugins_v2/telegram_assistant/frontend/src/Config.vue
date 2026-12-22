@@ -16,6 +16,12 @@ const TABS = [
   {key: 'avatar', label: '自动头像'},
   {key: 'nickname', label: '报时昵称'},
 ]
+const STICKER_COLORS = [
+  {key: 'sticker_name_color', label: '昵称', fallback: '#0088d5', hint: '跟随发送者'},
+  {key: 'sticker_text_color', label: '正文', fallback: '#000000', hint: '自动'},
+  {key: 'sticker_bubble_color', label: '气泡', fallback: '#dbf1ff', hint: '按收发方向'},
+]
+const isColor = value => /^#[0-9a-f]{6}$/i.test(value)
 const MESSAGE_TYPES = [
   {value: 'text', label: '文本'},
   {value: 'link', label: '链接'},
@@ -52,6 +58,9 @@ function defaults() {
     sticker_enabled: false,
     sticker_command: '.贴图',
     sticker_delete_command: false,
+    sticker_name_color: '',
+    sticker_text_color: '',
+    sticker_bubble_color: '',
     avatar_enabled: false,
     avatar_delete_old: false,
     avatar_interval_min: 60,
@@ -140,6 +149,13 @@ function removeRule(index) {
 }
 
 function validate() {
+  for (const {key, label} of STICKER_COLORS) {
+    if (form[key] && !isColor(form[key])) {
+      toast('error', label + '颜色请填写 #RRGGBB 或留空')
+      activeTab.value = 'tools'
+      return false
+    }
+  }
   if (form.forward_enable) {
     if (!form.forward_rules.length) {
       toast('error', '启用规则转发后至少需要一条转发规则')
@@ -411,6 +427,16 @@ onMounted(load)
               <label><span>贴图命令</span><input v-model.trim="form.sticker_command"></label>
               <label class="tga-inline-check"><input v-model="form.sticker_delete_command" type="checkbox" role="switch"><span>发送成功后删除命令</span></label>
             </div>
+            <div class="tga-sticker-colors">
+              <div v-for="item in STICKER_COLORS" :key="item.key" class="tga-color">
+                <span>{{ item.label }}</span>
+                <input type="color" :aria-label="item.label + '取色'" :value="isColor(form[item.key]) ? form[item.key] : item.fallback"
+                  @input="form[item.key] = $event.target.value">
+                <input v-model.trim="form[item.key]" type="text" :aria-label="item.label + '颜色'" :placeholder="item.hint" maxlength="7" spellcheck="false">
+              </div>
+            </div>
+            <button v-if="STICKER_COLORS.some(item => form[item.key])" type="button" class="tga-color-reset"
+              @click="STICKER_COLORS.forEach(item => form[item.key] = '')">恢复自动配色</button>
           </div>
         </template>
 
@@ -514,6 +540,11 @@ onMounted(load)
 .tga-shell input:not([type='checkbox']):focus, .tga-shell select:focus { border-color: var(--accent, #0063dc); }
 .tga-shell input[readonly] { color: var(--ios-secondary); background: var(--ios-control); }
 .tga-shell select { cursor: pointer; }
+.tga-sticker-colors { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr)); gap: 12px; margin-top: 16px; }
+.tga-color { display: flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap; }
+.tga-shell .tga-color input[type='color'] { width: 40px; flex: none; padding: 5px; cursor: pointer; }
+.tga-shell .tga-color input[type='text'] { flex: 1; padding-inline: 8px; font-size: 13px; }
+.tga-color-reset { background: transparent; border: 0; color: var(--ios-text); padding: 12px 0 0; min-height: 44px; cursor: pointer; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
 .tga-inline-check { display: flex; align-items: center; flex-direction: row-reverse; justify-content: space-between; gap: 16px; min-height: 64px; margin: 0; cursor: pointer; }
 .tga-form-grid > label.tga-inline-check > span { flex: 1; min-width: 0; margin: 0; color: var(--ios-text); font-size: 13px; line-height: 1.6; }
 .tga-shell .tga-inline-check input[type='checkbox'] { appearance: none; -webkit-appearance: none; position: relative; display: block; flex: 0 0 50px; width: 50px; height: 30px; margin: 0; border: 1px solid var(--ios-line); border-radius: 999px; background: var(--ios-inset); cursor: pointer; transition: background-color var(--ios-fast) ease, border-color var(--ios-fast) ease; }

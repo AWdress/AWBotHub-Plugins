@@ -9,7 +9,7 @@ from ._command_runtime import require_priority
 __plugin__ = {
     "id": "telegram_assistant",
     "name": "Telegram 助手",
-    "version": '0.1.4',
+    "version": '0.1.5',
     "min_platform_version": "2.0.4.3",
     "author": "AWdress",
     "scope": "user",
@@ -55,6 +55,9 @@ __plugin__ = {
         "sticker_enabled": {"type": "boolean", "default": False, "label": "启用消息贴图", "section": "消息贴图", "order": 54},
         "sticker_command": {"type": "string", "default": ".贴图", "label": "贴图命令", "section": "消息贴图", "order": 55, "help": "回复消息后使用。"},
         "sticker_delete_command": {"type": "boolean", "default": False, "label": "成功后删除命令", "section": "消息贴图", "order": 56},
+        "sticker_name_color": {"type": "string", "default": "", "label": "昵称颜色", "section": "消息贴图", "order": 57},
+        "sticker_text_color": {"type": "string", "default": "", "label": "正文颜色", "section": "消息贴图", "order": 58},
+        "sticker_bubble_color": {"type": "string", "default": "", "label": "气泡颜色", "section": "消息贴图", "order": 59},
         "avatar_enabled": {"type": "boolean", "default": False, "label": "启用自动换头像", "section": "自动换头像", "order": 59},
         "avatar_delete_old": {"type": "boolean", "default": False, "label": "删除旧头像", "section": "自动换头像", "order": 60},
         "avatar_interval_min": {"type": "number", "default": 60, "min": 10, "max": 1440, "step": 10, "label": "换头像间隔（分钟）", "section": "自动换头像", "order": 61},
@@ -80,6 +83,14 @@ __plugin__["changelog"] = "v0.1.2 修复转发会话名称缓存\n- 转发来源
 __plugin__["changelog"] = "v0.1.3 命令优先响应与受控后台执行\n- 人形工具命令采用精确优先短入口，耗时查询与处理转入平台受控后台；复读不增加额外状态请求\n- 保留复读顺序、防洪间隔、话题、引用缓存及头像等原有权限，补齐满额和失败提示\n- 增加同消息去重与停用取消清理；需要支持 priority 的 AWBotHub 2.0.4.3 或更新平台\n\n" + __plugin__["changelog"]
 
 __plugin__["changelog"] = 'v0.1.4 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
+
+
+__plugin__["changelog"] = (
+    "v0.1.5 更新消息贴图\n"
+    "- 贴图优先使用原消息的昵称色，按收发方向区分气泡，昵称、正文和气泡均可单独调色\n"
+    "- 调整头像、尾巴与字号，补充上标字母和特殊符号字体\n\n"
+    + __plugin__["changelog"]
+)
 
 
 class _ConfigView(dict):
@@ -118,7 +129,11 @@ _FORWARD = {
 _DELETE = {"delete_command": "command", "delete_tip_seconds": "tip_seconds"}
 _ID = {"id_delete_command": "delete_command", "id_command": "command", "id_auto_delete": "auto_delete"}
 _GETMSG = {"getmsg_delete_command": "delete_command", "getmsg_command": "command"}
-_STICKER = {"sticker_command": "command", "sticker_delete_command": "delete_command"}
+_STICKER = {
+    "sticker_command": "command", "sticker_delete_command": "delete_command",
+    "sticker_name_color": "name_color", "sticker_text_color": "text_color",
+    "sticker_bubble_color": "bubble_color",
+}
 _AVATAR = {"avatar_delete_old": "delete_old", "avatar_interval_min": "interval_min", "avatar_add_command": "add_command", "avatar_list_command": "list_command", "avatar_clear_command": "clear_command"}
 _NICKNAME = {"nickname_enabled": "enabled", "nickname_interval_min": "interval_min", "nickname_name_format": "name_format", "nickname_name_field": "name_field", "nickname_location": "location", "nickname_weather_interval": "weather_interval"}
 
