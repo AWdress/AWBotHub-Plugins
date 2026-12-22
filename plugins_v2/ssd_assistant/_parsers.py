@@ -6,6 +6,8 @@ from decimal import Decimal, InvalidOperation
 import re
 import unicodedata
 
+from ._ssd_rich import content, keyboard
+
 
 BOT_ID = 752250569
 GROUPS = (-1002014253433, -1001173590111)
@@ -15,11 +17,7 @@ _IDENTITIES = {"MessageEntityMentionName", "InputMessageEntityMentionName",
 
 
 def raw_text(message) -> str:
-    for name in ("raw_text", "message", "text", "caption"):
-        value = getattr(message, name, None)
-        if isinstance(value, str) and value:
-            return value
-    return ""
+    return content(message).text
 
 
 @dataclass(frozen=True)
@@ -91,16 +89,6 @@ def transfer_request(message) -> tuple[Decimal, Decimal] | None:
         return None
 
 
-def keyboard(message) -> list[list]:
-    markup = getattr(message, "reply_markup", None)
-    if markup is None:
-        return []
-    rows = getattr(markup, "inline_keyboard", None)
-    if rows is None:
-        rows = [getattr(row, "buttons", ()) for row in getattr(markup, "rows", ()) or ()]
-    return [list(row or ()) for row in rows or ()]
-
-
 def button_url(button):
     return getattr(button, "url", None) or getattr(getattr(button, "type", None), "url", None)
 
@@ -111,7 +99,7 @@ def callback_data(button):
         return None
     kind = getattr(button, "type", None)
     if kind is not None:
-        if type(kind).__name__ != "InlineButtonTypeCallback":
+        if type(kind).__name__ != "InlineButtonTypeCallback" or getattr(kind, "requires_password", False):
             return None
         data = getattr(kind, "data", None)
     else:
@@ -152,10 +140,10 @@ def _status_text(message):
     Entity offsets use UTF-16 units. Malformed spans are never used to hide
     terminal words. A nickname is not the transfer's state.
     """
-    text = raw_text(message)
+    text, entities, _ = content(message)
     encoded = text.encode("utf-16-le")
     raw = encoded
-    for entity in getattr(message, "entities", None) or ():
+    for entity in entities:
         kind = type(entity).__name__
         if kind not in _IDENTITIES:
             continue
@@ -193,14 +181,14 @@ def confirmation_pending(message) -> bool:
     buttons = any(confirmation_button(message, mode) is not None for mode in ("once", "5min"))
     # The official preview now also starts with 💸. Only the explicit preview
     # plus a known callback can override that prefix; success/yue is not one.
-    if text.lstrip().startswith("💸"):
+    if text.lstrip().startswith("💸") or getattr(message, "rich_message", None) is not None:
         return pending and buttons
     return pending or buttons
 
 
 def confirmation_amount(message) -> Decimal | None:
     """只取唯一的“转出金额”字段，不误用税费、到账额或昵称数字。"""
-    text = raw_text(message)
+    text, entities, _ = content(message)
     fields = [line for line in re.finditer(r"[^\r\n]+", text)
               if re.match(r"\s*转出金额(?=[:：\s]|$)", line.group())]
     if len(fields) != 1:
@@ -217,7 +205,7 @@ def confirmation_amount(message) -> Decimal | None:
         return None
     start = len(text[:field.start()].encode("utf-16-le")) // 2
     end = start + len(field.group().encode("utf-16-le")) // 2
-    for entity in getattr(message, "entities", None) or ():
+    for entity in entities:
         if type(entity).__name__ not in _IDENTITIES:
             continue
         offset, length = getattr(entity, "offset", None), getattr(entity, "length", None)

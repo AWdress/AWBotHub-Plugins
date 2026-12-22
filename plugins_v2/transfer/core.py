@@ -38,6 +38,7 @@ from ._sites import (
 )
 from ._records import RecordStore
 from ._ssd_requests import SSDRequests
+from ._ssd_rich import content as _ssd_content, keyboard as _inline_keyboard
 from ._ssd_receipt import (
     parse_ssd_receipt, parse_ssd_confirmation_amount, parse_ssd_success_amount,
 )
@@ -51,7 +52,7 @@ from ._command_runtime import CommandTasks
 __plugin__ = {
     "name": "多站点转账",
     "id": "transfer",
-    "version": '2.1.6',
+    "version": '2.1.7',
     "requirements": ["Pillow>=10.0", "imgkit>=1.2"],
     "author": "AWdress",
     "scope": "user",
@@ -76,6 +77,8 @@ __plugin__["changelog"] = "v2.1.4 恢复原排行榜样式\n- 恢复原有排行
 __plugin__["changelog"] = 'v2.1.5 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
 __plugin__["changelog"] = 'v2.1.6 适配 SSD 新版转账回执\n- 兼容引用区金额、富文本转账完成回执和带删除按钮的 +1 短回执\n- 抽奖和确认预览不计入榜单，成功回执按原请求去重，保留原排行榜样式\n\n' + __plugin__["changelog"]
+
+__plugin__["changelog"] = 'v2.1.7 修复 SSD 原生富文本回执不入榜\n- 读取独立富文本正文和用户链接，识别 +1 短回执、直接回复和独立成功消息\n- 确认卡只缓存不记账，成功后按原请求去重，加载时显示 SSD 监听和榜单开关\n\n' + __plugin__["changelog"]
 
 # vue 模式无 config_schema：配置默认值集中此处备查（后端各处 ctx.config.get(k, 默认) 已带默认，
 # 前端 Config.vue 用同一套默认初始化表单）。站点默认标签见 _sites._BUILTIN_SITES 的 default_on。
@@ -171,7 +174,10 @@ async def setup(ctx):
             message._v2_reply = reply
         return message
 
-    ctx.log.info("多站点转账插件已启用，配置站点群数=%s", len(_sites()))
+    sites = _sites()
+    ssd = next((site for group in sites.values() for site in group if site.site_name == "springsunday"), None)
+    ctx.log.info("多站点转账已启用，群数=%s，SSD 监听=%s，转入榜=%s，转出榜=%s",
+                 len(sites), bool(ssd), bool(ssd and ssd.leaderboard), bool(ssd and ssd.payleaderboard))
 
     # ── handler 1：缓存自己发出的 SSD 请求与 HDSky 回复 ──────────────────────
     @ctx.on_message(incoming=False, outgoing=True)
@@ -259,7 +265,8 @@ async def setup(ctx):
                 return
 
             if site.site_name == "springsunday":
-                if getattr(message, "fwd_from", None) or _transfer_text(message).lstrip().startswith("🎁"):
+                text = _ssd_content(message).text
+                if getattr(message, "fwd_from", None) or text.lstrip().startswith("🎁"):
                     return  # 同一机器人也发布抽奖，奖品和口令不能当作转账回执。
                 command = getattr(message, "_v2_reply", None)
                 pending = _ssd_confirmation_pending(message)
@@ -273,6 +280,9 @@ async def setup(ctx):
                 if snapshot is not None:
                     if (actual_amount is None and not _plus_transfer_succeeded(
                             message, site, request_amount=snapshot["amount"])):
+                        if not text.strip() or text.lstrip().startswith("💸"):
+                            ctx.log.warning("SSD 本人相关回执未识别为成功，未记账（消息 %s，富文本=%s）",
+                                            message.id, bool(getattr(message, "rich_message", None)))
                         return
                     if snapshot["amount"] is None:
                         ctx.log.warning("SSD 随机转账未取得实际金额，未记账（消息 %s）", message.id)
@@ -417,16 +427,6 @@ def _transfer_text(message) -> str:
     return ""
 
 
-def _inline_keyboard(message) -> list[list]:
-    """保留原始行列坐标，兼容 Telethon 与旧版内联键盘。"""
-    markup = getattr(message, "reply_markup", None)
-    kb = getattr(markup, "inline_keyboard", None) if markup else None
-    if kb is None and markup is not None:
-        kb = [getattr(row, "buttons", ()) or ()
-              for row in (getattr(markup, "rows", ()) or ())]
-    return [list(row or ()) for row in (kb or ())]
-
-
 def _ssd_confirmation_pending(message) -> bool:
     keyboard = _inline_keyboard(message)
     if (_ssd_button_position(keyboard, "once") is not None
@@ -436,7 +436,7 @@ def _ssd_confirmation_pending(message) -> bool:
     # Live confirmation buttons always take precedence over receipt text.
     if parse_ssd_success_amount(message) is not None:
         return False
-    text = _transfer_text(message)
+    text = _ssd_content(message).text
     return any(marker in text for marker in (
         "请确认转账", "请确认你的转账", "确认你的转账", "转账金额过大", "转账金额较大",
     ))
@@ -444,12 +444,13 @@ def _ssd_confirmation_pending(message) -> bool:
 
 def _plus_transfer_succeeded(message, site=None, *, request_amount=None) -> bool:
     """+金额仅是请求；必须有机器人明确的最终转账成功回执才记账。"""
-    text = _transfer_text(message)
+    is_ssd = getattr(site, "site_name", None) == "springsunday"
+    text = _ssd_content(message).text if is_ssd else _transfer_text(message)
     if _ssd_confirmation_pending(message) or any(k in text for k in _TRANSFER_SKIP_KEYWORDS):
         return False
     # SSD 的 +1 回执只有“💸 yue / 💸 ++ / 💸 真抠”等短句。
     # 仅为该站精确金额 1 放行开头的成功标志；官方发送者及本人回复链由调用方校验。
-    if (getattr(site, "site_name", None) == "springsunday"
+    if (is_ssd
             and text.lstrip().startswith("💸") and len(text.strip().splitlines()) == 1
             and not any(marker in text for marker in ("转出金额", "税费", "到账", "取消", "确认", "转账完成"))):
         command = getattr(message, "_v2_reply", None)

@@ -9,7 +9,7 @@ except ImportError:
 
 __plugin__ = {'name': '多站点转账',
  'id': 'transfer',
- 'version': '2.1.6',
+ 'version': '2.1.7',
  'author': 'AWdress',
  'scope': 'user',
  'requirements': ['Pillow>=10.0', 'imgkit>=1.2'],
@@ -180,3 +180,5 @@ __plugin__["changelog"] = "v2.1.4 恢复原排行榜样式\n- 恢复原有排行
 __plugin__["changelog"] = 'v2.1.5 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
 __plugin__["changelog"] = 'v2.1.6 适配 SSD 新版转账回执\n- 兼容引用区金额、富文本转账完成回执和带删除按钮的 +1 短回执\n- 抽奖和确认预览不计入榜单，成功回执按原请求去重，保留原排行榜样式\n\n' + __plugin__["changelog"]
+
+__plugin__["changelog"] = 'v2.1.7 修复 SSD 原生富文本回执不入榜\n- 读取独立富文本正文和用户链接，识别 +1 短回执、直接回复和独立成功消息\n- 确认卡只缓存不记账，成功后按原请求去重，加载时显示 SSD 监听和榜单开关\n\n' + __plugin__["changelog"]

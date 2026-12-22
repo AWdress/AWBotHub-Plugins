@@ -10,6 +10,8 @@ from decimal import Decimal, InvalidOperation
 import re
 from urllib.parse import parse_qs, urlsplit
 
+from ._ssd_rich import content
+
 
 _IDENTITY_ENTITIES = {
     "MessageEntityMentionName", "InputMessageEntityMentionName",
@@ -34,14 +36,6 @@ _TAIL_RE = re.compile(
     r"(?:\s*接下来(?:五|5)分钟内?的?转账将不再提醒确认[。.])?"
     r"\s*\Z"
 )
-
-
-def _raw_text(message):
-    for field in ("raw_text", "message", "text", "caption"):
-        value = getattr(message, field, None)
-        if isinstance(value, str) and value:
-            return value
-    return ""
 
 
 def _positive_id(value):
@@ -131,7 +125,7 @@ def parse_ssd_receipt(message):
     Names may contain emoji or words such as ``向``; entity boundaries rather
     than a display-name regular expression delimit the two identities.
     """
-    text = _raw_text(message)
+    text, entities, _ = content(message)
     header = _HEADER_RE.match(text)
     if not header:
         return None
@@ -143,7 +137,7 @@ def parse_ssd_receipt(message):
         boundaries[units] = index + 1
 
     spans = []
-    for entity in getattr(message, "entities", None) or ():
+    for entity in entities:
         if type(entity).__name__ not in _IDENTITY_ENTITIES:
             continue
         offset, length = getattr(entity, "offset", None), getattr(entity, "length", None)
@@ -210,7 +204,7 @@ def parse_ssd_confirmation_amount(message):
     fields, even equal ones, and fields embedded in linked display names are
     rejected instead of guessed.
     """
-    text = _raw_text(message)
+    text, entities, _ = content(message)
     fields = [line for line in re.finditer(r"[^\r\n]+", text)
               if re.match(r"\s*转出金额(?=[:：\s]|$)", line.group())]
     if len(fields) != 1:
@@ -230,7 +224,7 @@ def parse_ssd_confirmation_amount(message):
 
     start = sum(2 if ord(ch) > 0xFFFF else 1 for ch in text[:field.start()])
     end = start + sum(2 if ord(ch) > 0xFFFF else 1 for ch in field.group())
-    for entity in getattr(message, "entities", None) or ():
+    for entity in entities:
         if type(entity).__name__ not in _IDENTITY_ENTITIES:
             continue
         offset, length = getattr(entity, "offset", None), getattr(entity, "length", None)
@@ -259,7 +253,7 @@ def parse_ssd_success_amount(message):
     identities.  Only the final debit sentence before known tax/footer text is
     considered, never a number in a display name or the tax/net amount.
     """
-    text = _raw_text(message)
+    text = content(message).text
     header = _HEADER_RE.match(text)
     if header is None:
         return None

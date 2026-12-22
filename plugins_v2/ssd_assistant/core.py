@@ -12,6 +12,7 @@ from ._parsers import (
     keyboard, callback_data, button_url,
 )
 from ._state import ActionJournal
+from ._ssd_rich import RichButton, content
 
 
 DEFAULTS = {
@@ -68,7 +69,8 @@ def _confirmation_revision(message):
     if message is None:
         return None
     entities = []
-    for entity in getattr(message, "entities", None) or ():
+    body = content(message)
+    for entity in body.entities:
         user = getattr(entity, "user_id", None)
         if user is not None and type(user) is not int:
             user = (type(user).__name__, getattr(user, "user_id", None))
@@ -78,7 +80,7 @@ def _confirmation_revision(message):
         getattr(message, "chat_id", None), getattr(message, "id", None),
         getattr(message, "sender_id", None), getattr(message, "reply_to_msg_id", None),
         getattr(getattr(message, "reply_to", None), "reply_to_peer_id", None) is not None,
-        raw_text(message), tuple(entities),
+        body.text, tuple(entities),
         tuple(tuple((type(button).__name__, type(getattr(button, "type", None)).__name__,
                      getattr(button, "text", None), callback_data(button), button_url(button))
                     for button in row) for row in keyboard(message)),
@@ -136,8 +138,11 @@ class SSDAssistant:
                 if lottery is not None:
                     await self.join(client, message, chat_id, account_id, lottery)
                     return
-            if self.mode() != "off" and confirmation_pending(message):
-                await self.confirm(client, message, chat_id, account_id)
+            if self.mode() != "off":
+                if confirmation_pending(message):
+                    await self.confirm(client, message, chat_id, account_id)
+                elif raw_text(message).lstrip().startswith(("💸 请确认转账", "请确认转账")):
+                    await self._missing_button(message, account_id)
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -228,7 +233,8 @@ class SSDAssistant:
                 or recipient is None or recipient == account_id):
             return None
         amount = confirmation_amount(message)
-        if amount is None and any(label in raw_text(message) for label in ("转出金额", "预计税费", "预计到账")):
+        if amount is None and (getattr(message, "rich_message", None) is not None
+                               or any(label in raw_text(message) for label in ("转出金额", "预计税费", "预计到账"))):
             return None  # 新版卡片缺失、畸形或重复的转出额不能按固定金额兜底。
         # 随机金额必须有官方实际额；固定金额兼容旧版只展示确认按钮的提示。
         if amount is None and bounds[0] != bounds[1]:
@@ -237,11 +243,22 @@ class SSDAssistant:
             return None
         return command.id, str(amount if amount is not None else bounds[0]), recipient
 
+    async def _missing_button(self, message, account_id):
+        if not getattr(message, "reply_to_msg_id", None):
+            return
+        command = await asyncio.wait_for(message.get_reply_message(), timeout=10)
+        if (getattr(command, "sender_id", None) == account_id
+                and getattr(command, "chat_id", None) == message.chat_id and transfer_request(command)):
+            self.ctx.log.warning("SSD 本人转账未找到可用确认按钮（消息 %s，模式=%s，富文本=%s，按钮行数=%s）",
+                                 message.id, self.mode(), bool(getattr(message, "rich_message", None)),
+                                 len(keyboard(message)))
+
     async def confirm(self, client, message, chat_id, account_id):
         mode = self.mode()
         revision = _confirmation_revision(message)
         position = confirmation_button(message, mode)
         if position is None:
+            await self._missing_button(message, account_id)
             return
         request = await self._request(client, message, chat_id, account_id)
         if request is None:
@@ -276,7 +293,19 @@ class SSDAssistant:
                 await self._finish(key, "skipped", "确认核对期间状态或设置已变化，本次未点击")
                 return
             row, col = position
-            await asyncio.wait_for(latest.click(i=row, j=col), timeout=10)
+            button = keyboard(latest)[row][col]
+            if isinstance(button, RichButton):
+                data = callback_data(button)
+                if data is None:
+                    await self._finish(key, "skipped", "富文本确认按钮失效，本次未点击")
+                    return
+                result = await asyncio.wait_for(latest.click(data=data), timeout=10)
+            else:
+                result = await asyncio.wait_for(latest.click(i=row, j=col), timeout=10)
+            if result is None:
+                await self._finish(key, "uncertain", "确认按钮未返回结果，请核对官方回执，不自动重试")
+                self.ctx.log.warning("SSD 确认按钮未返回结果（原请求 %s），未重复点击", command_id)
+                return
             await self._finish(key, "clicked", "已点击官方确认按钮；是否转账成功以机器人最终回执为准")
             self.ctx.log.info("SSD 已点击转账确认（原请求 %s，金额 %s 茉莉），等待官方回执", command_id, amount)
         except asyncio.CancelledError:
@@ -315,7 +344,8 @@ async def setup(ctx):
                 "ssd_click_mode": assistant.mode(), "bot_id": BOT_ID, "groups": list(GROUPS),
                 "history_count": len(assistant.journal.items)}
 
-    ctx.log.info("SSD 助手已加载；抽奖与转账确认独立开关，不创建定时轮询任务")
+    ctx.log.info("SSD 助手已加载，抽奖=%s，转账确认=%s",
+                 _enabled(ctx.config.get("lottery_enabled", False)), assistant.mode())
 
 
 async def teardown(ctx):
