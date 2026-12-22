@@ -4,7 +4,6 @@ from __future__ import annotations
 import asyncio
 import math
 import random
-import re
 import time
 
 from ._parsers import (
@@ -229,8 +228,8 @@ class SSDAssistant:
                 or recipient is None or recipient == account_id):
             return None
         amount = confirmation_amount(message)
-        if amount is None and re.search(r"^\s*转出金额", raw_text(message), re.M):
-            return None  # 明确字段畸形/重复时不能按固定金额兜底。
+        if amount is None and any(label in raw_text(message) for label in ("转出金额", "预计税费", "预计到账")):
+            return None  # 新版卡片缺失、畸形或重复的转出额不能按固定金额兜底。
         # 随机金额必须有官方实际额；固定金额兼容旧版只展示确认按钮的提示。
         if amount is None and bounds[0] != bounds[1]:
             return None

@@ -21,23 +21,25 @@ _RESERVED_LINKS = {
     "c", "confirmphone", "contact", "giftcode", "invoice", "iv", "joinchat",
     "login", "m", "nft", "proxy", "s", "setlanguage", "share", "socks",
 }
-_HEADER_RE = re.compile(r"\A[ \t\r\n]*💸\ufe0f?[ \t]*转账完成")
-_BETWEEN_RE = re.compile(r"[ \t]+向[ \t]+\Z")
+# 富文本里的不换行空格、窄空格等仍是分隔符。直接在原文匹配，保留
+# Telegram 用户链接的 UTF-16 坐标，不压缩空白或改写昵称。
+_HEADER_RE = re.compile(r"\A\s*💸\ufe0f?[^\S\r\n]*转账完成")
+_BETWEEN_RE = re.compile(r"[^\S\r\n]+向[^\S\r\n]+")
 _NUMBER_PATTERN = r"(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]+)?"
 _AMOUNT_RE = re.compile(
-    r"\A[ \t]+转账[ \t]+(?P<amount>" + _NUMBER_PATTERN + r")[ \t]+茉莉[。.]"
+    r"[^\S\r\n]+转账[^\S\r\n]*(?P<amount>" + _NUMBER_PATTERN + r")[^\S\r\n]*茉莉[。.]"
 )
 _TAIL_RE = re.compile(
-    r"\A(?:[ \t\r\n]*含税[ \t]*" + _NUMBER_PATTERN + r"[ \t]*茉莉[。.])?"
-    r"(?:[ \t\r\n]*接下来(?:五|5)分钟内?的?转账将不再提醒确认[。.])?"
-    r"[ \t\r\n]*\Z"
+    r"\A(?:\s*含税[^\S\r\n]*" + _NUMBER_PATTERN + r"[^\S\r\n]*茉莉[。.])?"
+    r"(?:\s*接下来(?:五|5)分钟内?的?转账将不再提醒确认[。.])?"
+    r"\s*\Z"
 )
 
 
 def _raw_text(message):
     for field in ("raw_text", "message", "text", "caption"):
         value = getattr(message, field, None)
-        if isinstance(value, str):
+        if isinstance(value, str) and value:
             return value
     return ""
 
@@ -210,13 +212,17 @@ def parse_ssd_confirmation_amount(message):
     """
     text = _raw_text(message)
     fields = [line for line in re.finditer(r"[^\r\n]+", text)
-              if re.match(r"[ \t]*转出金额(?=[:：\s]|$)", line.group())]
+              if re.match(r"\s*转出金额(?=[:：\s]|$)", line.group())]
     if len(fields) != 1:
         return None
     field = fields[0]
+    card = (re.match(r"\s*💸\ufe0f?\s*请确认转账\s*$", text, re.M)
+            and re.search(r"^\s*预计税费\s*[:：]", text, re.M)
+            and re.search(r"^\s*预计到账\s*[:：]", text, re.M))
+    unit = r"\s*茉莉" if card else r"\s+茉莉"
     match = re.fullmatch(
-        r"[ \t]*转出金额[ \t]*[:：][ \t]*(?P<amount>"
-        + _NUMBER_PATTERN + r")[ \t]+茉莉[。.]?[ \t]*",
+        r"\s*转出金额\s*[:：]\s*(?P<amount>"
+        + _NUMBER_PATTERN + ")" + unit + r"[。.]?\s*",
         field.group(),
     )
     if match is None:
@@ -258,20 +264,17 @@ def parse_ssd_success_amount(message):
     if header is None:
         return None
     remainder = text[header.end():]
-    leading = re.match(r"[ \t\r\n]+", remainder)
+    leading = re.match(r"\s+", remainder)
     if leading is None:
         return None
     body = remainder[leading.end():]
     candidates = []
-    action_pattern = re.compile(
-        r"[ \t]+转账[ \t]+(?P<amount>" + _NUMBER_PATTERN + r")[ \t]+茉莉[。.]"
-    )
-    for action in action_pattern.finditer(body):
+    for action in _AMOUNT_RE.finditer(body):
         names = body[:action.start()]
         if "\n" in names or "\r" in names:
             continue
         if not any(names[:separator.start()].strip() and names[separator.end():].strip()
-                   for separator in re.finditer(r"[ \t]+向[ \t]+", names)):
+                   for separator in _BETWEEN_RE.finditer(names)):
             continue
         if not _TAIL_RE.fullmatch(body[action.end():]):
             continue

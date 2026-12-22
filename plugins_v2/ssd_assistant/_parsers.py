@@ -32,32 +32,48 @@ def parse_lottery(message) -> Lottery | None:
     text = raw_text(message)
     if not text or len(text) > 16000:
         return None
-    if not re.search(r"^\s*🎁\ufe0f?\s*[^\r\n]+的抽奖\s*$", text, re.M):
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if not lines or not re.fullmatch(r"🎁\ufe0f?\s*.+的抽奖(?:\s*[·•]\s*进行中)?", lines[0]):
         return None
     if any(marker in text for marker in (
-        "已开奖", "开奖完成", "中奖名单", "抽奖结束", "已取消", "活动结束",
+        "已开奖", "开奖完成", "中奖名单", "抽奖结束", "已取消", "活动结束", "已结束", "已过期",
     )):
         return None
-    if not all(re.search(r"^\s*" + title + r"\s*$", text, re.M)
-               for title in ("奖品", "开奖", "参与")):
+    # 新版把开奖条件、参与方式和底部 ID 合到标题行。只拆结构分隔符，
+    # 不拆介绍、奖品或口令中的中点，也不把复制按钮当成参与动作。
+    fields = []
+    for line in lines[1:]:
+        inline = re.fullmatch(r"(开奖|参与|已参与\s*[0-9]+\s*人)\s*[·•]\s*(.+)", line)
+        if inline:
+            fields.extend(inline.groups())
+        else:
+            fields.append(line)
+    if any(fields.count(title) != 1 for title in ("奖品", "开奖", "参与")):
         return None
-    ids = re.findall(r"^\s*ID\s*[:：]\s*([A-Fa-f0-9]{8})\s*$", text, re.M)
-    codes = re.findall(
-        r'^\s*发送口令\s*(?:「([^\r\n]{1,128})」|“([^\r\n]{1,128})”|"([^\r\n]{1,128})")\s*参与[。.]?\s*$',
-        text, re.M,
+    join = fields.index("参与")
+    if not fields.index("奖品") < fields.index("开奖") < join or join + 1 >= len(fields):
+        return None
+    ids = [line for line in fields if re.match(r"ID\s*[:：]", line)]
+    if len(ids) != 1 or not (identifier := re.fullmatch(r"ID\s*[:：]\s*([A-Fa-f0-9]{8})", ids[0])):
+        return None
+    if not any(re.fullmatch(r"已参与\s*[0-9]+\s*人", line) for line in fields[join + 2:]):
+        return None
+    if sum(line.startswith("发送口令") for line in fields) != 1:
+        return None
+    match = re.fullmatch(
+        r'发送口令\s*(?:「([^「」]{1,128})」|“([^“”]{1,128})”|"([^"]{1,128})")\s*参与[。.]?',
+        fields[join + 1],
     )
-    if len(ids) != 1 or len(codes) != 1:
+    if not match:
         return None
-    if not re.search(r"^\s*已参与\s*[0-9]+\s*人\s*$", text, re.M):
-        return None
-    code = next((part for part in codes[0] if part), "")
+    code = next(part for part in match.groups() if part)
     # 不改写口令来规避命令：带斜杠或控制字符的口令保守跳过。
-    candidate = code.lstrip(" \t\u200b\u200c\u200d\u2060\ufeff")
-    if (not code.strip() or candidate.startswith(("/", "／"))
+    candidate = "".join(ch for ch in code if unicodedata.category(ch) != "Cf").strip()
+    if (not candidate or candidate.startswith(("/", "／"))
             or re.fullmatch(r"\+\s*[0-9]+(?:\.[0-9]+)?(?:\s*-\s*[0-9]+(?:\.[0-9]+)?)?", candidate.strip())
             or any(ord(char) < 32 or ord(char) == 127 for char in code)):
         return None
-    return Lottery(ids[0].upper(), code)
+    return Lottery(identifier[1].upper(), code)
 
 
 def transfer_request(message) -> tuple[Decimal, Decimal] | None:
@@ -163,6 +179,8 @@ def _status_text(message):
 
 
 def confirmation_pending(message) -> bool:
+    if raw_text(message).lstrip().startswith("🎁"):
+        return False
     text = _status_text(message)
     if any(word in text for word in (
         "失败", "错误", "余额不足", "已取消", "取消成功", "转账成功", "转赠成功",
@@ -184,12 +202,17 @@ def confirmation_amount(message) -> Decimal | None:
     """只取唯一的“转出金额”字段，不误用税费、到账额或昵称数字。"""
     text = raw_text(message)
     fields = [line for line in re.finditer(r"[^\r\n]+", text)
-              if re.match(r"[ \t]*转出金额(?=[:：\s]|$)", line.group())]
+              if re.match(r"\s*转出金额(?=[:：\s]|$)", line.group())]
     if len(fields) != 1:
         return None
     field = fields[0]
-    match = re.fullmatch(r"[ \t]*转出金额[ \t]*[:：][ \t]*(" + _NUMBER
-                         + r")[ \t]+茉莉[。.]?[ \t]*", field.group())
+    # 仅完整新版确认卡允许金额与单位紧挨，旧版单独字段仍要求分隔。
+    card = (re.match(r"\s*💸\ufe0f?\s*请确认转账\s*$", text, re.M)
+            and re.search(r"^\s*预计税费\s*[:：]", text, re.M)
+            and re.search(r"^\s*预计到账\s*[:：]", text, re.M))
+    unit = r"\s*茉莉" if card else r"\s+茉莉"
+    match = re.fullmatch(r"\s*转出金额\s*[:：]\s*(" + _NUMBER
+                         + ")" + unit + r"[。.]?\s*", field.group())
     if match is None:
         return None
     start = len(text[:field.start()].encode("utf-16-le")) // 2

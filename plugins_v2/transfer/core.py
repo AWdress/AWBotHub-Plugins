@@ -51,7 +51,7 @@ from ._command_runtime import CommandTasks
 __plugin__ = {
     "name": "多站点转账",
     "id": "transfer",
-    "version": '2.1.5',
+    "version": '2.1.6',
     "requirements": ["Pillow>=10.0", "imgkit>=1.2"],
     "author": "AWdress",
     "scope": "user",
@@ -74,6 +74,8 @@ __plugin__["changelog"] = "v2.1.3 单条海报图文\n- 致谢、自动榜单和
 __plugin__["changelog"] = "v2.1.4 恢复原排行榜样式\n- 恢复原有排行榜图片、Premium 富文本表格和文本输出，沿用已保存的输出形式\n- 移除误加入的典藏海报／简洁票据样式，不改变其他插件的展示\n- 保留 SSD 成功回执关联、记账防重、原有致谢及自动清理行为\n\n" + __plugin__["changelog"]
 
 __plugin__["changelog"] = 'v2.1.5 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
+
+__plugin__["changelog"] = 'v2.1.6 适配 SSD 新版转账回执\n- 兼容引用区金额、富文本转账完成回执和带删除按钮的 +1 短回执\n- 抽奖和确认预览不计入榜单，成功回执按原请求去重，保留原排行榜样式\n\n' + __plugin__["changelog"]
 
 # vue 模式无 config_schema：配置默认值集中此处备查（后端各处 ctx.config.get(k, 默认) 已带默认，
 # 前端 Config.vue 用同一套默认初始化表单）。站点默认标签见 _sites._BUILTIN_SITES 的 default_on。
@@ -257,6 +259,8 @@ async def setup(ctx):
                 return
 
             if site.site_name == "springsunday":
+                if getattr(message, "fwd_from", None) or _transfer_text(message).lstrip().startswith("🎁"):
+                    return  # 同一机器人也发布抽奖，奖品和口令不能当作转账回执。
                 command = getattr(message, "_v2_reply", None)
                 pending = _ssd_confirmation_pending(message)
                 actual_amount = (parse_ssd_confirmation_amount(message) if pending
@@ -445,7 +449,9 @@ def _plus_transfer_succeeded(message, site=None, *, request_amount=None) -> bool
         return False
     # SSD 的 +1 回执只有“💸 yue / 💸 ++ / 💸 真抠”等短句。
     # 仅为该站精确金额 1 放行开头的成功标志；官方发送者及本人回复链由调用方校验。
-    if getattr(site, "site_name", None) == "springsunday" and text.lstrip().startswith("💸"):
+    if (getattr(site, "site_name", None) == "springsunday"
+            and text.lstrip().startswith("💸") and len(text.strip().splitlines()) == 1
+            and not any(marker in text for marker in ("转出金额", "税费", "到账", "取消", "确认", "转账完成"))):
         command = getattr(message, "_v2_reply", None)
         amount = extract_plus_amount(_transfer_text(command))
         if amount is None and request_amount is not None:
