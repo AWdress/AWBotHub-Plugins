@@ -11,7 +11,7 @@ import time
 __plugin__ = {
     "name": "GPT-GOD 自动签到",
     "id": "gptgod_checkin",
-    "version": '2.1.5',
+    "version": '2.1.6',
     "author": "AWdress",
     "description": "使用平台托管浏览器为多个 GPT-GOD 账号定时自动签到，支持每日时分、Cron、独立会话复用、立即签到和汇总通知，通知附带各账号剩余积分。",
     "changelog": "v2.1.2 iOS 风格配置页\n- 更新分组、控件与交互反馈，兼容平台透明主题与减少动态效果\n- 保留已有配置、默认值与业务接口\n\nv2.1.1 修复英文界面下积分读取失败\n- 平台托管浏览器默认 en-US，站点渲染英文界面导致中文正则全部落空\n- 首选站点接口 /api/user/info 的 data.tokens，与界面语言无关\n- 兜底按积分卡片结构读取，并补充 Available/Current/Remaining Credits 等英文文案\n- 本地使用真实账号验证 zh-CN 与 en-US 均可正确读取\n\nv2.1.0 恢复剩余积分读取与通知\n- 签到完成后重新读取各账号“当前可用积分”，并写入签到结果与历史记录\n- 汇总通知新增“剩余积分”列，未读取到时明确显示未读取\n- 兼容全角标点与 万/K/W 单位，Docker 下积分卡片拆分节点时定向拼接读取\n- 积分读取失败不影响签到结果，仅记录日志\n\nv2.0.4 恢复多账号列表配置\n- 恢复逐个添加、删除 GPT-GOD 账号的配置方式\n- 整个账号列表按敏感字段受控读取，每个密码默认隐藏并可单独显示\n- 自动将 2.0.3 单行账号配置还原为列表，不丢失已保存账号\n\nv2.0.3 适配平台敏感配置规范\n- 多账号凭据整体脱敏，避免嵌套列表密码经配置接口泄露\n\nv2.0.2 新增双定时方式\n- 可选择每天指定时分或标准五段 Cron 表达式\n- 非法 Cron 会记录明确错误且不影响插件启用和手动签到\n\nv1.1.9 修复定时签到完成后仍显示运行中\n- 定时触发改为投递平台托管后台任务，避免浏览器或通知收尾占住计划任务状态\n- 签到结果通知增加 30 秒超时，不再无限等待\n\nv1.1.8 修复新版福利页误点快捷入口\n- 严格匹配‘签到 领取 N 积分’按钮，不再误点‘签到 / 兑换码’快捷入口\n- 本地使用真实账号完成首次签到并取得服务端 success 回执\n- 二次运行正确识别今天已签到，不会重复提交\n\nv1.1.7 适配 GPT-GOD 新版签到回执\n- 兼容空 2xx、纯文本与 JSON 三类响应\n- 修复 JSON 解析失败时丢弃成功 HTTP 状态导致的误报失败",
@@ -258,7 +258,7 @@ def _fresh_url(url: str) -> str:
 
 
 def _goto_fresh(page, url: str) -> None:
-    page.goto(_fresh_url(url), wait_until="domcontentloaded")
+    page.goto(_fresh_url(url), wait_until="domcontentloaded", timeout=30_000)
 
 
 def _loading_error(page, area: str) -> RuntimeError:
@@ -433,143 +433,118 @@ def _masked_email(email: str) -> str:
     return f"{visible}***@{domain}"
 
 
+_CLAIM = re.compile(
+    r"^(?:签\s*到(?:\s*领取\s*[\d,，.]+\s*积分)?|"
+    r"check[\s‑–-]*in(?:\s*for\s*[\d,.]+\s*(?:points?|credits?))?)$", re.I,
+)
+_ALREADY = re.compile(r"^(?:今[天日]已签到|(?:Already )?Checked In Today)$", re.I)
+_PROMPT = re.compile(
+    r"^(?:为账[户号]加上一道锁：开启两步验证|Add a lock to your account: enable two-factor authentication)$", re.I,
+)
+
+
+def _claim_button(page):
+    # 不依赖动态 CSS 类名。优先使用积分卡片操作区，排除导航和下载提示。
+    buttons = page.locator('button:visible, [role="button"]:visible, .ant-btn:visible').filter(has_text=_CLAIM)
+    action = page.locator('[class*="cardAction"]').locator(buttons)
+    return action if action.count() else buttons
+
+
 def _visible_checkin_state(page) -> str | None:
-    """只读取可见按钮，避免隐藏的桌面/移动端组件污染整页文字判断。"""
+    """只认已签到徽标或唯一可操作控件，标题和说明不能作为可领取凭据。"""
     try:
-        buttons = page.locator("button")
-        count = min(buttons.count(), 80)
-    except Exception:  # noqa: BLE001 - 页面切换期间按未知状态处理
-        return None
-    for index in range(count):
-        try:
-            candidate = buttons.nth(index)
-            if not candidate.is_visible(timeout=500):
-                continue
-            text = "".join(candidate.inner_text().split()).lower()
-            if text in {"今天已签到", "今日已签到", "alreadycheckedintoday"}:
-                return "already"
-            if (
-                text in {"签到", "check-in", "checkin"}
-                or text.startswith("签到领取")
-                or text.startswith("check-infor")
-            ):
-                return "claim"
-        except Exception:  # noqa: BLE001 - 尝试下一个按钮
-            continue
-    # 新版页面顶部还会显示独立状态徽标；某些窄屏布局中操作按钮延迟挂载，
-    # 但徽标已经可见。只接受精确文字且实际可见的元素，避免再次误读隐藏模板。
-    for label in ("今天已签到", "今日已签到", "Already Checked In Today"):
-        try:
-            matches = page.get_by_text(label, exact=True)
-            for index in range(min(matches.count(), 20)):
-                if matches.nth(index).is_visible(timeout=300):
-                    return "already"
-        except Exception:  # noqa: BLE001 - 引擎不支持 get_by_text 时继续
-            continue
-    # 新版 Ant Design 页面可能把操作区渲染为带 role 的容器而非 button。
-    # body.inner_text 只返回实际渲染文字，可避开 display:none 的响应式模板。
-    try:
-        visible_text = "".join(_page_text(page).split()).lower()
-        if "今天已签到" in visible_text or "今日已签到" in visible_text:
+        if any(node.is_visible() for node in page.get_by_text(_ALREADY).all()):
             return "already"
-        if (
-            "签到领取" in visible_text
-            or "每日签到" in visible_text and "签到" in visible_text
-            or "check-in" in visible_text and "already" not in visible_text
-        ):
+        target = _claim_button(page)
+        if target.count() == 1 and target.is_enabled(timeout=500):
             return "claim"
-    except Exception:  # noqa: BLE001
+    except Exception:  # 页面正在重新挂载
         pass
     return None
 
 
-def _click_checkin(page) -> bool:
-    """严格点击领取按钮，避免误点同页“签到 / 兑换码”快捷入口。"""
-    try:
-        candidates = page.locator('button, [role="button"], .ant-btn')
-        for index in range(min(candidates.count(), 100)):
-            candidate = candidates.nth(index)
-            if not candidate.is_visible(timeout=500) or not candidate.is_enabled():
-                continue
-            text = "".join(candidate.inner_text().split()).lower()
-            if not (
-                text in {"签到", "check-in", "checkin"}
-                or re.fullmatch(r"签到领取[\d,.]+积分", text)
-                or re.fullmatch(r"check-infor[\d,.]+points", text)
-            ):
-                continue
-            candidate.click()
-            return True
-    except Exception:  # noqa: BLE001 - 交给 DOM 事件兜底
-        pass
-    # 末级兼容同样使用严格全文规则，不使用 :has-text() 的包含匹配。
-    try:
-        return bool(page.evaluate(r"""() => {
-            const nodes = [...document.querySelectorAll('button,[role="button"],a,.ant-btn')];
-            const target = nodes.find((node) => {
-                const text = (node.innerText || '').replace(/\\s+/g, '').toLowerCase();
-                const style = getComputedStyle(node);
-                const visible = style.display !== 'none' && style.visibility !== 'hidden'
-                    && node.getBoundingClientRect().width > 0 && node.getBoundingClientRect().height > 0;
-                const enabled = !node.disabled && node.getAttribute('aria-disabled') !== 'true';
-                return visible && enabled && (
-                    text === '签到' || /^签到领取[\d,.]+积分$/.test(text)
-                    || text === 'check-in' || text === 'checkin'
-                    || /^check-infor[\d,.]+points$/.test(text)
-                );
-            });
-            if (!target) return false;
-            target.click();
-            return true;
-        }"""))
-    except Exception:  # noqa: BLE001
+def _dismiss_optional_prompt(page, trace):
+    dialog = page.locator('[role="dialog"]:visible, .ant-modal:visible').filter(
+        has=page.locator(".ant-modal-title").filter(has_text=_PROMPT)
+    ).last
+    if not dialog.count() or dialog.locator("input").count():
         return False
+    if not dialog.get_by_text(re.compile(r"^(?:稍后提醒|Remind me later)$", re.I)).count():
+        return False
+    # 网站关闭按钮等价于一天后再提醒，不选择永久关闭，不处理验证挑战。
+    try:
+        dialog.locator("button.ant-modal-close").click(timeout=2000)
+        dialog.wait_for(state="hidden", timeout=2500)
+    except Exception:
+        raise RuntimeError("请手动处理网站两步验证引导弹窗") from None
+    trace("已关闭可选的两步验证引导，网站将在一天后提醒")
+    return True
+
+
+def _click_checkin(page, email, trace):
+    for attempt in range(2):
+        _dismiss_optional_prompt(page, trace)
+        current = _visible_checkin_state(page)
+        if current == "already":
+            return "already"
+        target = _claim_button(page)
+        try:
+            # 只重试可点击性检查，避免超时后再次触发领取。
+            target.click(trial=True, timeout=2500)
+        except Exception:
+            if not attempt:
+                continue
+            if page.locator('[role="dialog"]:visible, .ant-modal:visible').count():
+                raise RuntimeError("签到按钮被弹窗遮挡，请手动处理网站提示或安全验证") from None
+            raise RuntimeError("签到控件不可点击，请检查页面遮挡或加载状态") from None
+        if _visible_checkin_state(page) == "already":
+            return "already"
+        if not _displayed_account_matches(page, email):
+            raise RuntimeError("网站实际登录账号与插件当前配置邮箱不一致，已停止签到以防串号")
+        try:
+            target.click(timeout=3000, no_wait_after=True)
+        except Exception:
+            trace("点击结果不确定，等待回执并复核签到状态")
+        return "submitted"
 
 
 def _classify_checkin_response(response) -> tuple[str, str] | None:
-    """读取官方 /user/checkin 响应；服务端结果优先于可能滞后的 SPA 按钮。"""
-    try:
-        url = str(getattr(response, "url", "") or "")
-        if "/user/checkin" not in url:
-            return None
-        status = int(getattr(response, "status", 0) or 0)
-    except Exception:  # noqa: BLE001 - 无法读取响应元数据时交给页面状态兜底
+    """只监听站点自己的签到提交，不采信预检、初始化或其他接口。"""
+    if (response.request.method != "POST"
+            or response.url.partition("?")[0].rstrip("/") not in {
+                "https://gptgod.online/api/user/checkin", "https://gptgod.online/user/checkin"
+            }):
         return None
-
-    payload = None
-    raw_text = ""
+    status = response.status
+    if not 200 <= status < 300:
+        return "failure", f"签到接口返回 HTTP {status}"
+    try:
+        body = response.text().strip()
+    except Exception:
+        return None
+    if not body:
+        return "success", "签到接口已确认成功"
     try:
         payload = response.json()
-    except Exception:  # noqa: BLE001 - 新版接口可能返回空响应或纯文本
-        try:
-            raw_text = str(response.text() or "")
-        except Exception:  # noqa: BLE001 - 仍可使用 HTTP 状态判断
-            raw_text = ""
-
-    text = str(payload) if payload is not None else raw_text
-    message = ""
+    except Exception:
+        payload = body
+    message = payload if isinstance(payload, str) else ""
     if isinstance(payload, dict):
-        message = str(payload.get("message") or payload.get("msg") or "").strip()
-        code = payload.get("code")
-        success = payload.get("success")
+        message = str(payload.get("message") or payload.get("msg") or "")
         data = payload.get("data")
         if isinstance(data, dict):
-            message = str(data.get("message") or data.get("msg") or message).strip()
-        lowered = f"{message} {text}".lower()
-        if any(marker in lowered for marker in ("already", "已签到", "重复签到")):
-            return "already", message or "今天已经签到"
-        if success is False or code not in (None, 0, 200, "0", "200"):
-            return "failure", message or f"签到接口返回失败（code={code}）"
-        if success is True or code in (0, 200, "0", "200"):
-            return "success", message or "签到接口已确认成功"
-    lowered = text.casefold()
-    if any(marker in lowered for marker in ("already", "已签到", "重复签到")):
-        return "already", text.strip() or "今天已经签到"
-    if any(marker in lowered for marker in ("签到成功", "check-in successful", "checkin success")):
-        return "success", text.strip() or "签到接口已确认成功"
-    if 200 <= status < 300:
-        return "success", message or "签到接口已确认成功"
-    return "failure", message or f"签到接口返回 HTTP {status}"
+            message = str(data.get("message") or data.get("msg") or message)
+    if re.search(r"已签到|重复签到|already (?:checked[ -]?in|signed in today)", message, re.I):
+        return "already", "今天已经签到"
+    if isinstance(payload, dict):
+        code = payload.get("code")
+        if payload.get("success") is False or isinstance(code, bool) or code not in (None, 0, "0", 200, "200"):
+            return "failure", "签到接口拒绝领取，请检查网站提示"
+        if payload.get("success") is True or code is not None:
+            return "success", "签到接口已确认成功"
+    if re.fullmatch(r"签到成功|check[ -]?in success(?:ful)?|success", message.strip(), re.I):
+        return "success", "签到接口已确认成功"
+    return None
 
 
 def _start_checkin_response_watch(page):
@@ -604,6 +579,8 @@ def _wait_for_checkin_state(
     deadline = time.monotonic() + timeout_ms / 1000
     reloaded = False
     while time.monotonic() < deadline:
+        if "/verify-2fa" in _current_url(page).lower():
+            raise RuntimeError("请手动完成网站两步验证")
         if stop_on_login and "/login" in _current_url(page):
             return None
         state = _visible_checkin_state(page)
@@ -625,11 +602,21 @@ def _wait_for_checkin_state(
     return None
 
 
+def _browser_cookies(raw):
+    # 让浏览器按域管理会话。固定 Cookie 请求头在 clear_cookies 后仍会覆盖新登录。
+    cookies = []
+    for pair in raw.split(";"):
+        name, sep, value = pair.strip().partition("=")
+        if sep and name and value:
+            cookies.append({"name": name, "value": value, "url": "https://gptgod.online/"})
+    return cookies or None
+
+
 def _session_cookie(page) -> str:
     try:
         return "; ".join(
             f"{item['name']}={item['value']}"
-            for item in page.context.cookies()
+            for item in page.context.cookies(WELFARE_URL)
             if item.get("name") and item.get("value")
         )
     except Exception:  # noqa: BLE001 - Cookie 缓存失败不影响本次签到
@@ -654,12 +641,18 @@ def _finish_checkin(page, email: str, trace=None) -> dict:
     trace("点击签到控件并监听服务端结果")
     watch = _start_checkin_response_watch(page)
     try:
-        if not _click_checkin(page):
-            raise RuntimeError("未找到签到按钮，网站页面可能已更新")
+        if _click_checkin(page, email, trace) == "already":
+            return _checkin_result(page, "already", f"账号 {account} 今天已经签到，无需重复领取", trace)
 
         deadline = time.monotonic() + 15
-        while time.monotonic() < deadline and not watch["results"]:
-            page.wait_for_timeout(250)
+        try:
+            while time.monotonic() < deadline and not watch["results"]:
+                page.wait_for_timeout(250)
+                if _visible_checkin_state(page) == "already":
+                    break
+        except Exception:
+            if not watch["results"]:
+                raise RuntimeError("签到后页面已关闭，请手动核实结果") from None
         if watch["results"]:
             api_state, api_message = watch["results"][-1]
             trace(f"签到接口结果：{api_state}（{api_message}）")
@@ -669,37 +662,20 @@ def _finish_checkin(page, email: str, trace=None) -> dict:
                 return _checkin_result(page, "already", f"账号 {account} 今天已经签到，无需重复领取", trace)
             raise RuntimeError(api_message or "签到接口返回失败")
 
-        # 新版 SPA 的接口事件在极慢容器中可能早于监听器挂载完成；成功提示
-        # 与按钮状态均来自服务端响应，可作为提交后的即时确认。
-        immediate_text = "".join(_page_text(page).split()).casefold()
-        if any(marker in immediate_text for marker in (
-            "签到成功", "获得积分", "check-insuccessful", "receivedpoints",
-        )) or _visible_checkin_state(page) == "already":
-            trace("页面即时状态已确认签到成功")
+        if _visible_checkin_state(page) == "already":
             return _checkin_result(page, "success", f"账号 {account} 签到成功，页面状态已确认", trace)
     finally:
         _stop_checkin_response_watch(page, watch)
 
+    trace("尚未收到签到回执，重新加载免费积分页确认结果")
     try:
-        page.locator(
-            'button:has-text("今天已签到"), button:has-text("今日已签到"), '
-            'button:has-text("Already Checked In Today")'
-        ).wait_for(state="visible", timeout=30_000)
-    except Exception:  # noqa: BLE001 - 重新载入积分页进行最终核验
+        _goto_fresh(page, WELFARE_URL)
+        if (_wait_for_checkin_state(page, timeout_ms=12_000, stop_on_login=True) == "already"
+                and _displayed_account_matches(page, email)):
+            return _checkin_result(page, "success", f"账号 {account} 签到成功，已领取每日积分", trace)
+    except Exception:
         pass
-
-    trace("签到请求已提交，重新加载免费积分页确认结果")
-    _goto_fresh(page, WELFARE_URL)
-    result_state = _wait_for_checkin_state(page, timeout_ms=45_000)
-    trace(f"签到后状态确认：{result_state or '未识别'}")
-    result_text = _page_text(page)
-    if result_state == "already":
-        trace("签到成功，当前账号完成")
-        return _checkin_result(page, "success", f"账号 {account} 签到成功，已领取每日积分", trace)
-    for marker in ("签到失败", "操作频繁", "请稍后", "验证失败", "网络异常"):
-        if marker in result_text:
-            raise RuntimeError(marker)
-    raise RuntimeError("签到后未能确认成功状态，请稍后重试")
+    raise RuntimeError("签到结果未确认，请手动核实，避免重复提交")
 
 
 def _browser_checkin(
@@ -778,9 +754,11 @@ def _browser_checkin(
     trace("登录表单已提交，等待网站建立会话")
 
     try:
-        page.wait_for_url("**/session/**", timeout=15_000)
+        page.wait_for_url(re.compile(r"/(?:session/|verify-2fa\b)"), timeout=15_000)
     except Exception:  # noqa: BLE001 - 以受保护页面的实际访问结果为最终依据
         pass
+    if "/verify-2fa" in _current_url(page).lower():
+        raise RuntimeError("请手动完成网站两步验证")
     login_text = _page_text(page)
     for marker in ("邮箱或密码错误", "密码错误", "登录失败", "账号不存在", "网络异常"):
         if marker in login_text:
@@ -839,6 +817,7 @@ def _retryable_error(exc: Exception) -> bool:
     message = str(exc or "")
     permanent_markers = (
         "邮箱或密码错误", "密码错误", "账号不存在",
+        "请手动", "防串号", "签到接口拒绝领取",
         "账户不存在", "账号已禁用", "账户已禁用",
     )
     return not any(marker in message for marker in permanent_markers)
@@ -912,7 +891,7 @@ async def _run(ctx, source: str) -> dict:
                     try:
                         browser_result = await ctx.browser.run(
                             LOGIN_URL, browser_action,
-                            cookies=cached_cookie or None,
+                            cookies=_browser_cookies(cached_cookie),
                             headless=True, timeout=240,
                         )
                         session_cookie = str((browser_result or {}).get("session_cookie") or "")
@@ -1023,6 +1002,8 @@ __plugin__["changelog"] = "v2.1.3 新增只读仪表盘卡片\n- 新增仪表盘
 __plugin__["changelog"] = 'v2.1.4 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
 
 __plugin__["changelog"] = 'v2.1.5 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
+
+__plugin__["changelog"] = 'v2.1.6 适配新版免费积分页\n- 识别中英文签到控件，处理可选的两步验证引导，遇到身份验证时提示手动完成\n- 缩短点击等待，修复过期会话清理和签到回执误判\n\n' + __plugin__["changelog"]
 
 async def setup(ctx):
     global _run_lock

@@ -5,7 +5,7 @@ from .core import setup as _native_setup, teardown as _native_teardown
 
 __plugin__ = {'name': 'GPT-GOD 自动签到',
  'id': 'gptgod_checkin',
- 'version': '2.1.5',
+ 'version': '2.1.6',
  'plugin_api_version': 2,
  'author': 'AWdress',
  'description': '使用平台托管浏览器为多个 GPT-GOD 账号定时自动签到，支持每日时分、Cron、独立会话复用、立即签到和汇总通知，通知附带各账号剩余积分。',
@@ -167,6 +167,8 @@ __plugin__["changelog"] = "v2.1.3 新增只读仪表盘卡片\n- 新增仪表盘
 __plugin__["changelog"] = 'v2.1.4 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
 
 __plugin__["changelog"] = 'v2.1.5 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
+
+__plugin__["changelog"] = 'v2.1.6 适配新版免费积分页\n- 识别中英文签到控件，处理可选的两步验证引导，遇到身份验证时提示手动完成\n- 缩短点击等待，修复过期会话清理和签到回执误判\n\n' + __plugin__["changelog"]
 
 async def setup(ctx):
     await _native_setup(ctx)
