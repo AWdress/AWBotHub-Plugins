@@ -31,18 +31,28 @@ def parse_activity(text: str) -> Activity | None:
     if not body:
         return None
 
-    match = _COMMAND_RE.search(body)
-    if not match:
+    matches = list(_COMMAND_RE.finditer(body))
+    if len(matches) != 1:
         return None
+    match = matches[0]
     command = match.group(1).strip()
     action = match.group(2)
     if not command or any(ord(char) < 32 for char in command):
         return None
 
-    if "发起了一场抽奖" in body and "抽奖" in body and action == "参与":
-        if not re.search(r"状态\s*[:：]\s*进行中", body):
+    if action == "参与":
+        # 新版不再附带“某某发起了一场抽奖”，活动编号行就是标题。
+        title_match = re.search(r"^[^\S\r\n]*(?:🎉|🎊|🥳)?\ufe0f?[^\S\r\n]*#\d+\s*[·・]\s*([^\r\n]+)", body, re.M)
+        legacy = "发起了一场抽奖" in body
+        numbered = (title_match is not None
+                    and re.search(r"^[^\S\r\n]*(?:🎁\ufe0f?\s*)?奖品\s*$", body, re.M)
+                    and re.search(r"满\s*\d+\s*人自动开奖", body)
+                    and re.search(r"已参加\s*[:：]\s*\d+", body))
+        if not (legacy or numbered):
             return None
-        title_match = re.search(r"(?:🎉\s*)?#\d+\s*[·・]\s*([^\n]+)", body)
+        states = [state.strip() for state in re.findall(r"状态\s*[:：]\s*([^\r\n]+)", body)]
+        if states != ["进行中"]:
+            return None
         title = title_match.group(1).strip() if title_match else command
         return Activity(kind="lottery", command=command, title=title)
 
