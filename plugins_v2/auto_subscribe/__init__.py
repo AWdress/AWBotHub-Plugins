@@ -5,7 +5,7 @@ from .core import setup as _core_setup, teardown as _core_teardown
 
 __plugin__ = {'name': 'NextFind 助手',
  'id': 'auto_subscribe',
- 'version': '2.4.8',
+ 'version': '2.4.9',
  'requirements': ['httpx>=0.27', 'beautifulsoup4>=4.12', 'python-multipart>=0.0.20'],
  'author': 'AWdress',
  'description': 'NextFind 资源订阅与本地媒体库联动，支持榜单订阅、缺集补全、缺集自动订阅、资源查询和管理。',
@@ -225,4 +225,6 @@ __plugin__["changelog"] = 'v2.4.6 已退订自动恢复改为可选\n- 新增已
 
 __plugin__["changelog"] = "v2.4.7 核对剧集续播、季名与缺集去重\n- 剧集年份按 TMDB 实际已播集核对，季名与篇名不凭相似度猜测\n- 猫眼初始化等待完整有效的官网响应，避免刷新中断导致整批失败\n- 缺集订阅先校验 NextFind 身份一致性，保留现有订阅与退订保护\n\n" + __plugin__["changelog"]
 
-__plugin__["changelog"] = 'v2.4.8 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
+__plugin__['changelog'] = 'v2.4.8 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__.get('changelog', '')
+
+__plugin__['changelog'] = 'v2.4.9 订阅新增携带片名\n- 榜单订阅、退订恢复与缺集补订调用订阅接口时一并传入片名，空片名不提交\n- 修复 NextFind 侧订阅片名为空导致依赖片名的频道插件持续报错\n\n' + __plugin__.get('changelog', '')

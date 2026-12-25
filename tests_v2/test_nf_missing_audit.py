@@ -270,7 +270,7 @@ class MissingSubscriptionAuditTests(_Offline, unittest.TestCase):
                  for season in (1, 2)]
         with patch.object(core, "_nf_client", return_value=client):
             stats, titles = core._subscribe_missing_round({}, items)
-        client.add.assert_called_once_with("101", "tv", None)
+        client.add.assert_called_once_with("101", "tv", None, title="离线测试剧")
         self.assertEqual(stats["added"], 1)
         self.assertEqual(stats["skipped"], 1)
         self.assertEqual(titles, ["离线测试剧(缺集)"])
@@ -282,7 +282,7 @@ class MissingSubscriptionAuditTests(_Offline, unittest.TestCase):
         stats, _, client = self._subscribe(items=items, cfg={
             "min_year": 2026, "min_vote": 9, "min_popularity": 10000, "media_type": "movie",
         })
-        client.add.assert_called_once_with("101", "tv", None)
+        client.add.assert_called_once_with("101", "tv", None, title="离线测试剧")
         self.assertEqual(stats["added"], 1)
 
     def test_legacy_missing_limit_does_not_truncate_confirmed_candidates(self):
@@ -353,7 +353,7 @@ class MissingSubscriptionAuditTests(_Offline, unittest.TestCase):
 
     def test_movie_with_same_numeric_tmdb_id_does_not_block_tv_missing_candidate(self):
         stats, _, client = self._subscribe(rows=[{"tmdb_id": "101", "media_type": "movie", "status": "active"}])
-        client.add.assert_called_once_with("101", "tv", None)
+        client.add.assert_called_once_with("101", "tv", None, title="离线测试剧")
         self.assertEqual(stats["added"], 1)
 
     def test_server_reports_concurrent_subscription_as_skip_without_ownership_history(self):

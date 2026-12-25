@@ -647,7 +647,7 @@ def _process_item(client: NextFindClient, item, filters: Filters, handled: dict,
     if flag(best.get("is_in_library")) is not False or flag(best.get("is_subscribed")) is not False:
         return STATUS_ERROR, title, "NextFind 未明确返回入库/订阅状态，暂不新增"
     seen.add(wanted)  # A timed-out POST may already have succeeded; no same-round retry.
-    ok, msg = client.add(tmdb_id, raw_type, season)
+    ok, msg = client.add(tmdb_id, raw_type, season, title=search_title)
     if ok:
         _record(handled, key, title, STATUS_SUBSCRIBED, item, tmdb_id, search_title=search_title)
         return STATUS_SUBSCRIBED, title, tag
@@ -762,7 +762,8 @@ def _restore_history(client, result, cfg, log=None):
                             status, detail = STATUS_IN_LIBRARY, "已入库或未确认缺集，不重新订阅"
                         else:
                             _check_cancelled(cfg)
-                            ok, message = client.add(tmdb_id, media_type)
+                            ok, message = client.add(tmdb_id, media_type,
+                                                     title=row.get("title") or row.get("name") or title)
                             if ok:
                                 status, detail = STATUS_SUBSCRIBED, "已退出订阅且未收齐，已重新订阅"
                                 result.added.append(f"退订恢复·{title}")

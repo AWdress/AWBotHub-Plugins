@@ -135,13 +135,15 @@ class _NF:
         self.rows = [_candidate()] if rows is None else rows
         self.queries = queries
         self.calls = []
+        self.add_titles = []
 
     def search(self, query, media_type=None):
         self.calls.append(("search", query, media_type))
         return deepcopy(self.queries.get(query, []) if self.queries is not None else self.rows)
 
-    def add(self, tmdb_id, media_type, season=None):
+    def add(self, tmdb_id, media_type, season=None, title=None):
         self.calls.append(("add", str(tmdb_id), media_type, season))
+        self.add_titles.append(title)
         return True, "offline success"
 
     def list_subscriptions(self):

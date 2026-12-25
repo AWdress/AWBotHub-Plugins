@@ -320,11 +320,19 @@ class NextFindClient:
     # ------------------------------------------------------------------ #
     # 订阅
     # ------------------------------------------------------------------ #
-    def add(self, tmdb_id, media_type: str, season: Optional[int] = None) -> Tuple[bool, str]:
-        """加订阅：body {tmdb_id, media_type[, season]}。返回 (是否成功, 消息)。"""
+    def add(self, tmdb_id, media_type: str, season: Optional[int] = None,
+            title: Optional[str] = None) -> Tuple[bool, str]:
+        """加订阅：body {tmdb_id, media_type[, season][, title]}。返回 (是否成功, 消息)。
+
+        title 缺省时 NextFind 侧订阅片名为空，依赖片名的下游频道插件会持续报错；
+        调用方已知片名时应一并传入，空标题不写入请求体。
+        """
         body = {"tmdb_id": str(tmdb_id), "media_type": str(media_type).lower()}
         if season is not None and str(media_type).lower() == "tv":
             body["season"] = season
+        title = str(title or "").strip()
+        if title:
+            body["title"] = title
         payload = self._post("/subscriptions/add", body)
         return self._mutation_result(payload, "/subscriptions/add")
 
