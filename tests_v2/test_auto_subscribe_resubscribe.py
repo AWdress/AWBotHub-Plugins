@@ -16,7 +16,7 @@ from plugins_v2.auto_subscribe._models import (
     RankMediaItem, STATUS_ALREADY, STATUS_ERROR, STATUS_FILTERED, STATUS_SUBSCRIBED,
 )
 from plugins_v2.auto_subscribe._nextfind import (
-    NextFindAuthError, NextFindCancelledError, NextFindResponseError,
+    NextFindAuthError, NextFindCancelledError, NextFindClient, NextFindResponseError,
 )
 
 
@@ -53,6 +53,7 @@ class _Client:
         self.candidates = candidates if candidates is not None else [_candidate()]
         self.add_result = add_result
         self.calls = []
+        self.add_titles = []
         self.on_add = None
 
     def list_subscriptions(self):
@@ -71,8 +72,9 @@ class _Client:
         self.calls.append(("info", deepcopy(items)))
         return [{"tmdb_id": "101", "media_type": "tv", "aired_episodes": 10, "local_episodes": 2}]
 
-    def add(self, tmdb_id, media_type, season=None):
+    def add(self, tmdb_id, media_type, season=None, title=None):
         self.calls.append(("add", str(tmdb_id), media_type, season))
+        self.add_titles.append(title)
         if self.on_add:
             self.on_add()
         if isinstance(self.add_result, Exception):
@@ -194,6 +196,12 @@ class RankingRestoreTests(_Offline):
         self.assertEqual(len(client.additions), 1)
         self.assertEqual(handled, {})
 
+    def test_new_subscription_carries_confirmed_title(self):
+        client = _Client()
+        status, _, _ = self._process(client)
+        self.assertEqual(status, STATUS_SUBSCRIBED)
+        self.assertEqual(client.add_titles, ["Example series"])
+
     def test_cancelled_work_cannot_issue_a_subscription(self):
         event = threading.Event()
         event.set()
@@ -219,6 +227,12 @@ class RankingRestoreTests(_Offline):
         pipeline._restore_history(client, result, {"restore_cancelled_subscriptions": True, "_round_attempted": set()})
         self.assertEqual(client.additions, [("add", "101", "tv", None)])
         self.assertEqual(result.stats["restore"][STATUS_SUBSCRIBED], 1)
+
+    def test_history_restore_carries_row_title(self):
+        client = _Client()
+        result = pipeline.RunResult(handled={"tv:101:s1": _record()})
+        pipeline._restore_history(client, result, {"restore_cancelled_subscriptions": True, "_round_attempted": set()})
+        self.assertEqual(client.add_titles, ["Example series"])
 
     def test_enabled_history_restore_list_failure_is_not_an_empty_list(self):
         client = _Client()
@@ -320,6 +334,11 @@ class MissingRestoreTests(_Offline):
         self.assertEqual((stats["added"], stats["skipped"]), (0, 1))
         self.assertFalse(second.additions)
 
+    def test_missing_add_carries_candidate_title(self):
+        client = _Client()
+        self._missing(client)
+        self.assertEqual(client.add_titles, ["Example series"])
+
     def test_manual_removal_still_overrides_enabled_restore(self):
         client = _Client()
         stats, _ = self._missing(client, {"restore_cancelled_subscriptions": True, "_removed_subscriptions": {"tv:101": {}}})
@@ -365,6 +384,35 @@ class MissingRestoreTests(_Offline):
         self.assertEqual((stats["added"], stats["unprocessed"]), (1, 1))
         self.assertEqual(len(client.additions), 1)
         self.assertEqual([item["tmdb_id"] for item in stats["added_items"]], ["101"])
+
+
+class AddPayloadTests(_Offline):
+    def _add(self, media_type="tv", **kwargs):
+        client = NextFindClient("http://nf.invalid", "offline-key")
+        captured = {}
+
+        def fake_post(path, body):
+            captured["path"], captured["body"] = path, body
+            return {"status": "success"}
+
+        client._post = fake_post
+        ok, _ = client.add("101", media_type, **kwargs)
+        self.assertTrue(ok)
+        self.assertEqual(captured["path"], "/subscriptions/add")
+        return captured["body"]
+
+    def test_known_title_is_sent_with_trimmed_value(self):
+        self.assertEqual(self._add(season=2, title="  Example series  "),
+                         {"tmdb_id": "101", "media_type": "tv", "season": 2, "title": "Example series"})
+
+    def test_blank_or_missing_title_is_not_sent(self):
+        for title in (None, "", "   ", 0, []):
+            with self.subTest(title=title):
+                self.assertEqual(self._add(title=title), {"tmdb_id": "101", "media_type": "tv"})
+
+    def test_movie_does_not_send_season(self):
+        self.assertEqual(self._add("movie", season=2, title="Example movie"),
+                         {"tmdb_id": "101", "media_type": "movie", "title": "Example movie"})
 
 
 class RoundHistoryHandoffTests(unittest.IsolatedAsyncioTestCase):
