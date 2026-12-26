@@ -35,6 +35,21 @@ const historyError = ref('')
 const history = ref([])
 const historyFilter = ref('all')
 const runtime = ref(null)
+const inspecting = ref(false)
+const inspection = ref([])
+async function inspectRecent() {
+  if (inspecting.value) return
+  inspecting.value = true
+  try {
+    const result = await props.host.callApi('/inspect', { method: 'POST', body: {} })
+    inspection.value = result.results || []
+  } catch (error) {
+    inspection.value = ['检查失败，' + errorText(error)]
+  } finally { inspecting.value = false }
+}
+const checks = computed(() => Object.entries(runtime.value?.last_check || {})
+  .map(([kind, value]) => ({ ...value, kind, label: ({ lottery: '抽奖', transfer: '转账' })[kind] || '收件' }))
+  .sort((a, b) => b.at - a.at))
 const visibleHistory = computed(() => history.value.filter(item => historyFilter.value === 'all' || item.kind === historyFilter.value))
 const formError = computed(() => {
   const lotteryMin = Number(cfg.lottery_delay_min_seconds)
@@ -156,6 +171,22 @@ onMounted(loadConfig)
     <div v-else class="ssd-history-pane">
       <div class="ssd-toolbar"><label class="ssd-filter" for="ssd-history-filter"><span>记录类型</span><select id="ssd-history-filter" v-model="historyFilter"><option value="all">全部</option><option value="lottery">自动参与抽奖</option><option value="transfer">自动确认转账</option></select></label><button type="button" class="ssd-button" :disabled="historyLoading" @click="loadHistory"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M6 7a7 7 0 0 1 11.5-2L20 8M4 16l2.5 3A7 7 0 0 0 18 17"/></svg>{{ historyLoading ? '读取中…' : '刷新记录' }}</button></div>
       <div class="ssd-history-notes"><p class="ssd-tip">最近 100 条；结果以官方机器人为准。</p><p v-if="runtime" class="ssd-tip">运行中：抽奖{{ runtime.lottery_enabled ? '开启' : '关闭' }} · 转账{{ runtime.ssd_click_mode === 'off' ? '关闭' : MODES.find(item => item.value === runtime.ssd_click_mode)?.label || '未知' }}</p></div>
+      <div v-if="runtime?.received" class="ssd-diagnostics">
+        <div class="ssd-toolbar">
+          <h3>本次运行 · 官方消息</h3>
+          <button type="button" class="ssd-button" :disabled="inspecting" @click="inspectRecent">{{ inspecting ? '检查中…' : '只读检查最近消息' }}</button>
+        </div>
+        <p v-for="(item, group) in runtime.received" :key="group" class="ssd-tip">
+          群 {{ group }} · {{ item.count ? '最近收到 ' + formatTime(item.last_at) : '尚未收到' }}
+        </p>
+        <p v-for="item in checks" :key="item.kind" class="ssd-tip">
+          {{ item.label }} #{{ item.message_id }} · {{ item.detail }}
+        </p>
+        <template v-if="inspection.length">
+          <h3 class="ssd-check-title">每群最近 30 条 · 结果保留 1 分钟</h3>
+          <p v-for="result in inspection" :key="result" class="ssd-tip">{{ result }}</p>
+        </template>
+      </div>
       <LoadingState v-if="historyLoading" label="正在读取执行记录…" />
       <ErrorState v-else-if="historyError" title="记录读取失败" :message="historyError" retry-label="刷新记录" @retry="loadHistory" />
       <EmptyState v-else-if="!visibleHistory.length" :title="history.length ? '此类型暂无记录' : '暂无执行记录'" :description="history.length ? '可切换记录类型查看其他操作。' : '开启功能并收到符合条件的新消息后，执行过程会显示在这里。'" />
@@ -231,6 +262,10 @@ onMounted(loadConfig)
 .ssd-filter { display: flex; align-items: center; gap: 12px; color: var(--ios-secondary); }
 .ssd-filter select { width: 164px; }
 .ssd-history-notes { display: flex; flex-direction: column; gap: 3px; }
+.ssd-diagnostics { margin: 14px 0; padding: 14px 16px; background: var(--ios-inset); border-radius: 14px; }
+.ssd-diagnostics h3 { font-size: 14px; }
+.ssd-diagnostics .ssd-check-title { margin-top: 14px; }
+.ssd-diagnostics p { margin-top: 5px; }
 .ssd-empty { padding: 40px 24px; text-align: center; background: var(--ios-surface); border: 1px solid var(--ios-line); border-radius: 20px; color: var(--ios-secondary); }
 .ssd-empty > svg { display: block; width: 32px; height: 32px; margin: 0 auto 16px; }
 .ssd-empty h3 { color: var(--ios-text); }

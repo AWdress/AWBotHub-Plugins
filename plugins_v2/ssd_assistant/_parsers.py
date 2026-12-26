@@ -14,6 +14,17 @@ GROUPS = (-1002014253433, -1001173590111)
 _NUMBER = r"(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]+)?"
 _IDENTITIES = {"MessageEntityMentionName", "InputMessageEntityMentionName",
                "MessageEntityTextUrl", "MessageEntityMention"}
+_SEPARATORS = str.maketrans({ch: " " for ch in "\u200b\u200e\u200f\u2060\u2063\ufeff"})
+
+
+def _layout(line):
+    # Telegram 客户端不显示这些分隔符。仅处理卡片排版，保留引号中的原口令。
+    if "发送口令" in line:
+        quoted = re.search(r'「[^」]*」|“[^”]*”|"[^"]*"', line)
+        if quoted:
+            return (line[:quoted.start()].translate(_SEPARATORS) + quoted[0]
+                    + line[quoted.end():].translate(_SEPARATORS))
+    return line.translate(_SEPARATORS)
 
 
 def raw_text(message) -> str:
@@ -30,8 +41,8 @@ def parse_lottery(message) -> Lottery | None:
     text = raw_text(message)
     if not text or len(text) > 16000:
         return None
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
-    if not lines or not re.fullmatch(r"🎁\ufe0f?\s*.+的抽奖(?:\s*[·•]\s*进行中)?", lines[0]):
+    lines = [value for line in text.splitlines() if (value := _layout(line).strip())]
+    if not lines or not re.fullmatch(r"🎁\ufe0f?\s*.+的抽奖(?:\s*[·•・]\s*进行中)?", lines[0]):
         return None
     if any(marker in text for marker in (
         "已开奖", "开奖完成", "中奖名单", "抽奖结束", "已取消", "活动结束", "已结束", "已过期",
@@ -41,7 +52,7 @@ def parse_lottery(message) -> Lottery | None:
     # 不拆介绍、奖品或口令中的中点，也不把复制按钮当成参与动作。
     fields = []
     for line in lines[1:]:
-        inline = re.fullmatch(r"(开奖|参与|已参与\s*[0-9]+\s*人)\s*[·•]\s*(.+)", line)
+        inline = re.fullmatch(r"(开奖|参与|已参与\s*[0-9]+\s*人)\s*[·•・]\s*(.+)", line)
         if inline:
             fields.extend(inline.groups())
         else:
@@ -163,7 +174,7 @@ def _status_text(message):
         except UnicodeDecodeError:
             continue
         raw = raw[:start] + b" \x00" * length + raw[end:]
-    return raw.decode("utf-16-le")
+    return raw.decode("utf-16-le").translate(_SEPARATORS)
 
 
 def confirmation_pending(message) -> bool:
@@ -189,6 +200,8 @@ def confirmation_pending(message) -> bool:
 def confirmation_amount(message) -> Decimal | None:
     """只取唯一的“转出金额”字段，不误用税费、到账额或昵称数字。"""
     text, entities, _ = content(message)
+    # 每个替换字符都占一个 UTF-16 单元，用户实体位置保持有效。
+    text = text.translate(_SEPARATORS)
     fields = [line for line in re.finditer(r"[^\r\n]+", text)
               if re.match(r"\s*转出金额(?=[:：\s]|$)", line.group())]
     if len(fields) != 1:

@@ -5,7 +5,7 @@ from .core import DEFAULTS, setup, teardown
 __plugin__ = {
     "id": "ssd_assistant",
     "name": "SSD助手",
-    "version": '0.0.9',
+    "version": '0.1.0',
     "author": "AWdress",
     "scope": "user",
     "instance_mode": "account",
@@ -34,3 +34,5 @@ __plugin__["changelog"] = 'v0.0.7 精简配置说明\n- 清理重复介绍与冗
 __plugin__["changelog"] = 'v0.0.8 适配 SSD 新版抽奖与转账确认\n- 识别进行中抽奖、行内口令和底部活动 ID，兼容旧版，人数更新不重复发送\n- 兼容引用区金额的不同空格排版，保留本人请求、实际金额及按钮复核\n\n' + __plugin__["changelog"]
 
 __plugin__["changelog"] = 'v0.0.9 修复原生富文本抽奖和转账确认无反应\n- 读取 Telegram 富文本段落、引用、口令和按钮，兼容普通键盘和内嵌按钮\n- 复核本人请求、转出金额和回调，按钮无响应不重复点击，加载时显示开关状态\n\n' + __plugin__["changelog"]
+
+__plugin__["changelog"] = 'v0.1.0 改进抽奖和转账识别，新增只读检查\n- 官方消息缺少正文或只收到部分内容时重新读取，兼容不可见分隔符及显式同群回复\n- 执行记录显示各群最近收件时间和跳过原因，可只读检查最近官方消息\n\n' + __plugin__["changelog"]

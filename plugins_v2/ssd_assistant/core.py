@@ -41,6 +41,19 @@ def _id(value):
     return value if type(value) is int and value > 0 else None
 
 
+def _partial(message):
+    return bool(getattr(getattr(message, "rich_message", None), "part", False))
+
+
+def _local_reply(message, chat_id):
+    peer = getattr(getattr(message, "reply_to", None), "reply_to_peer_id", None)
+    if peer is None:
+        return True
+    from telethon import utils
+    from telethon.tl.types import PeerChannel
+    return isinstance(peer, PeerChannel) and utils.get_peer_id(peer) == chat_id
+
+
 def lottery_delay(config):
     if ("lottery_delay_min_seconds" not in config and "lottery_delay_max_seconds" not in config
             and "lottery_delay_seconds" in config):
@@ -94,6 +107,55 @@ class SSDAssistant:
         self.closed = False
         self.accounts = {}
         self.current = {}  # 编辑到达后替换快照；延迟结束时不使用过期口令/按钮。
+        self.received = {group: {"count": 0, "last_at": None} for group in GROUPS}
+        self.last_check = {}
+        self.check_lock = asyncio.Lock()
+        self.check_cache = None
+
+    def checked(self, message, kind, detail):
+        self.last_check[kind] = {"message_id": message.id, "detail": detail, "at": time.time()}
+
+    async def inspect_recent(self):
+        """只读检查当前实例的两个官方群，不调用 handle、join、confirm 或操作记录。"""
+        async with self.check_lock:
+            client = self.ctx.user
+            if self.closed or client is None:
+                return {"results": ["当前实例没有已连接的 Telegram 用户账号"]}
+            if self.check_cache and time.monotonic() - self.check_cache[0] < 60:
+                return self.check_cache[1]
+
+            async def inspect_group(group):
+                try:
+                    messages = await asyncio.wait_for(
+                        client.get_messages(group, limit=30, from_user=BOT_ID), timeout=12)
+                    official = [m for m in messages if self.trusted(m, group)]
+                    draws = matched = prompts = buttons = empty = rich = 0
+                    for msg in official:
+                        text = raw_text(msg).strip()
+                        rich += int(bool(getattr(msg, "rich_message", None)))
+                        if not text or _partial(msg):
+                            empty += 1
+                        elif "的抽奖" in text and "进行中" in text:
+                            draws += 1
+                            matched += int(parse_lottery(msg) is not None)
+                        elif "请确认转账" in text or "转出金额" in text:
+                            prompts += 1
+                            buttons += int(confirmation_pending(msg) and confirmation_amount(msg) is not None)
+                    parts = [f"官方消息 {len(official)} 条", f"原生富文本 {rich} 条"]
+                    if empty:
+                        parts.append(f"正文缺失或不完整 {empty} 条")
+                    parts.append(f"进行中抽奖识别 {matched}/{draws}" if draws else "未见进行中抽奖")
+                    parts.append(f"确认卡识别 {buttons}/{prompts}" if prompts else "未见确认卡")
+                    return f"群 {group} · " + " · ".join(parts)
+                except Exception as exc:
+                    return f"群 {group} · 无法检查（{type(exc).__name__}）"
+
+            results = await asyncio.gather(*(inspect_group(group) for group in GROUPS))
+            from telethon.tl import types
+            if not getattr(types, "RichMessage", None):
+                results.insert(0, "当前平台的 Telethon 不支持原生富文本，请升级平台后重试")
+            self.check_cache = (time.monotonic(), {"results": results})
+            return self.check_cache[1]
 
     def stop(self):
         self.closed = True
@@ -106,8 +168,10 @@ class SSDAssistant:
     async def own_id(self, client):
         key = id(client)
         if key not in self.accounts or self.accounts[key][0] is not client:
-            user = await asyncio.wait_for(client.get_me(), timeout=10)
-            uid = _id(getattr(user, "id", None))
+            uid = _id(getattr(client, "_self_id", None)) or _id(getattr(getattr(client, "me", None), "id", None))
+            if not uid:
+                user = await asyncio.wait_for(client.get_me(), timeout=10)
+                uid = _id(getattr(user, "id", None))
             if not uid:
                 raise ValueError("无法核实当前 Telegram 账号")
             self.accounts[key] = (client, uid)
@@ -127,25 +191,61 @@ class SSDAssistant:
         message, client, chat_id = event.message, event.client, event.chat_id
         if not self.trusted(message, chat_id) or not _id(getattr(message, "id", None)):
             return
-        account_id = await self.own_id(client)
-        self.current[(account_id, chat_id, message.id)] = message
-        # 仅保留近期消息快照，不创建轮询任务。
-        while len(self.current) > 256:
-            self.current.pop(next(iter(self.current)))
+        stats = self.received[chat_id]
+        stats["count"] += 1
+        stats["last_at"] = time.time()
         try:
-            if _enabled(self.ctx.config.get("lottery_enabled", False)):
-                lottery = parse_lottery(message)
-                if lottery is not None:
-                    await self.join(client, message, chat_id, account_id, lottery)
+            # 先更新已在等待的消息，即使编辑后已开奖或已取消也要阻止旧操作。
+            cached = self.accounts.get(id(client))
+            if cached and cached[0] is client:
+                key = (cached[1], chat_id, message.id)
+                if key in self.current:
+                    self.current[key] = message
+            text = raw_text(message).strip()
+            media = getattr(message, "media", None)
+            missing = not text and (media is None or type(media).__name__ in ("MessageMediaEmpty", "MessageMediaUnsupported"))
+            if ((_partial(message) or missing)
+                    and (self.mode() != "off" or _enabled(self.ctx.config.get("lottery_enabled", False)))):
+                latest = await self._latest(client, message, chat_id)
+                if self.closed or latest is None:
+                    self.checked(message, "empty", "未能取回完整的官方消息")
                     return
-            if self.mode() != "off":
-                if confirmation_pending(message):
-                    await self.confirm(client, message, chat_id, account_id)
-                elif raw_text(message).lstrip().startswith(("💸 请确认转账", "请确认转账")):
-                    await self._missing_button(message, account_id)
+                message = latest
+                text = raw_text(message).strip()
+            if not text:
+                self.checked(message, "empty", "官方消息没有可读取的正文")
+                return
+            lottery = parse_lottery(message)
+            if lottery is not None:
+                if not _enabled(self.ctx.config.get("lottery_enabled", False)):
+                    self.checked(message, "lottery", "抽奖开关已关闭")
+                    return
+            elif "的抽奖" in text and "进行中" in text:
+                self.checked(message, "lottery", "未能核实活动编号、参与人数或唯一口令")
+                return
+            elif self.mode() == "off":
+                if "请确认转账" in text:
+                    self.checked(message, "transfer", "自动确认已关闭")
+                return
+            elif not confirmation_pending(message):
+                if "请确认转账" in text and not text.startswith("🎁"):
+                    await self._missing_button(message, await self.own_id(client))
+                return
+            account_id = await self.own_id(client)
+            if self.closed:
+                return
+            self.current[(account_id, chat_id, message.id)] = message
+            while len(self.current) > 256:
+                self.current.pop(next(iter(self.current)))
+            if lottery is not None:
+                self.checked(message, "lottery", "已识别，发送情况见执行记录")
+                await self.join(client, message, chat_id, account_id, lottery)
+            else:
+                await self.confirm(client, message, chat_id, account_id)
         except asyncio.CancelledError:
             raise
         except Exception:
+            self.checked(message, "error", "处理异常，请查看插件日志")
             self.ctx.log.exception("SSD 助手处理失败（群 %s，消息 %s），未自动补发或重试", chat_id, message.id)
 
     async def _finish(self, key, status, detail, **values):
@@ -157,9 +257,10 @@ class SSDAssistant:
     async def _latest(self, client, message, chat_id):
         """排队中的编辑回调可能尚未运行，操作前从 Telegram 重读当前消息。"""
         try:
-            latest = await asyncio.wait_for(client.get_messages(chat_id, ids=message.id), timeout=10)
+            peer = getattr(message, "input_chat", None) or chat_id
+            latest = await asyncio.wait_for(client.get_messages(peer, ids=message.id), timeout=10)
             if (latest is not None and getattr(latest, "id", None) == message.id
-                    and self.trusted(latest, chat_id)):
+                    and self.trusted(latest, chat_id) and not _partial(latest)):
                 return latest
         except Exception as exc:
             self.ctx.log.warning("SSD 操作前无法复核最新消息（%s），本次跳过", type(exc).__name__)
@@ -190,7 +291,7 @@ class SSDAssistant:
                 return
             observed = self.current.get((account_id, chat_id, message.id))
             if (self.closed or not _enabled(self.ctx.config.get("lottery_enabled", False))
-                    or not self.trusted(observed, chat_id) or parse_lottery(observed) != lottery):
+                    or not self.trusted(observed, chat_id) or _partial(observed) or parse_lottery(observed) != lottery):
                 await self._finish(key, "skipped", "复核期间抽奖状态或设置已变化，本次未发送")
                 return
             # 独立发送原始口令；不加零宽字符，不附加格式，不发起任何 +转账请求。
@@ -206,40 +307,51 @@ class SSDAssistant:
             self.ctx.log.warning("SSD 抽奖 %s 发送异常（%s），未补发", lottery.lottery_id, type(exc).__name__)
 
     async def _request(self, client, message, chat_id, account_id):
-        if getattr(getattr(message, "reply_to", None), "reply_to_peer_id", None) is not None:
+        if not _local_reply(message, chat_id):
             return None
         reply_id = _id(getattr(message, "reply_to_msg_id", None))
         if reply_id is None:
             return None
         command = await asyncio.wait_for(message.get_reply_message(), timeout=10)
-        if (command is None or getattr(command, "id", None) != reply_id
-                or getattr(command, "sender_id", None) != account_id
-                or getattr(command, "chat_id", None) != chat_id
+        if command is None or getattr(command, "id", None) != reply_id:
+            self.checked(message, "transfer", "无法读取原转账请求")
+            return None
+        if getattr(command, "sender_id", None) != account_id:
+            return None
+        if (getattr(command, "chat_id", None) != chat_id
                 or getattr(command, "fwd_from", None)
                 or not _fresh(command, 30 * 60) or not _fresh(message, 30 * 60)):
+            self.checked(message, "transfer", "请求已过期、来自转发或群号不符")
             return None
         bounds = transfer_request(command)
         if bounds is None:
+            self.checked(message, "transfer", "原消息不是有效的转账指令")
             return None
-        if getattr(getattr(command, "reply_to", None), "reply_to_peer_id", None) is not None:
+        if not _local_reply(command, chat_id):
+            self.checked(message, "transfer", "转账请求引用了其他会话")
             return None
         target_id = _id(getattr(command, "reply_to_msg_id", None))
         if target_id is None or target_id >= command.id or command.id >= message.id:
+            self.checked(message, "transfer", "原请求没有明确回复收款人")
             return None
         target = await asyncio.wait_for(command.get_reply_message(), timeout=10)
         recipient = _id(getattr(target, "sender_id", None))
         if (target is None or getattr(target, "id", None) != target_id
                 or getattr(target, "chat_id", None) != chat_id
                 or recipient is None or recipient == account_id):
+            self.checked(message, "transfer", "无法核实原请求的收款人")
             return None
         amount = confirmation_amount(message)
         if amount is None and (getattr(message, "rich_message", None) is not None
                                or any(label in raw_text(message) for label in ("转出金额", "预计税费", "预计到账"))):
-            return None  # 新版卡片缺失、畸形或重复的转出额不能按固定金额兜底。
+            self.checked(message, "transfer", "未识别到唯一的转出金额")
+            return None
         # 随机金额必须有官方实际额；固定金额兼容旧版只展示确认按钮的提示。
         if amount is None and bounds[0] != bounds[1]:
+            self.checked(message, "transfer", "随机转账缺少实际金额")
             return None
         if amount is not None and not bounds[0] <= amount <= bounds[1]:
+            self.checked(message, "transfer", "金额与原转账请求不符")
             return None
         return command.id, str(amount if amount is not None else bounds[0]), recipient
 
@@ -249,6 +361,7 @@ class SSDAssistant:
         command = await asyncio.wait_for(message.get_reply_message(), timeout=10)
         if (getattr(command, "sender_id", None) == account_id
                 and getattr(command, "chat_id", None) == message.chat_id and transfer_request(command)):
+            self.checked(message, "transfer", "未找到当前模式对应的唯一确认按钮")
             self.ctx.log.warning("SSD 本人转账未找到可用确认按钮（消息 %s，模式=%s，富文本=%s，按钮行数=%s）",
                                  message.id, self.mode(), bool(getattr(message, "rich_message", None)),
                                  len(keyboard(message)))
@@ -262,9 +375,12 @@ class SSDAssistant:
             return
         request = await self._request(client, message, chat_id, account_id)
         if request is None:
-            self.ctx.log.warning("SSD 转账确认未通过本人请求/目标/金额核对，未点击（消息 %s）", message.id)
+            check = self.last_check.get("transfer")
+            if check and check["message_id"] == message.id:
+                self.ctx.log.warning("SSD 未点击确认（消息 %s），%s", message.id, check["detail"])
             return
         command_id, amount, recipient = request
+        self.checked(message, "transfer", "已核实本人请求，确认情况见执行记录")
         key = f"transfer:{account_id}:{chat_id}:{command_id}"
         if not await self.journal.reserve(
             key, kind="transfer", chat_id=chat_id, message_id=message.id,
@@ -288,7 +404,7 @@ class SSDAssistant:
                 return
             observed = self.current.get((account_id, chat_id, message.id))
             if (self.closed or self.mode() != mode or not self.trusted(observed, chat_id)
-                    or _confirmation_revision(observed) != revision
+                    or _partial(observed) or _confirmation_revision(observed) != revision
                     or _confirmation_revision(latest) != revision):
                 await self._finish(key, "skipped", "确认核对期间状态或设置已变化，本次未点击")
                 return
@@ -338,11 +454,16 @@ async def setup(ctx):
     async def history(_request):
         return {"items": assistant.journal.history()}
 
+    @ctx.on_api("/inspect", methods=["POST"])
+    async def inspect_recent(_request):
+        return await assistant.inspect_recent()
+
     @ctx.on_api("/status", methods=["GET"])
     async def status(_request):
         return {"lottery_enabled": _enabled(ctx.config.get("lottery_enabled", False)),
                 "ssd_click_mode": assistant.mode(), "bot_id": BOT_ID, "groups": list(GROUPS),
-                "history_count": len(assistant.journal.items)}
+                "history_count": len(assistant.journal.items),
+                "received": assistant.received, "last_check": assistant.last_check}
 
     ctx.log.info("SSD 助手已加载，抽奖=%s，转账确认=%s",
                  _enabled(ctx.config.get("lottery_enabled", False)), assistant.mode())

@@ -232,16 +232,22 @@ const _hoisted_28 = {
   class: "ssd-tip"
 };
 const _hoisted_29 = {
-  key: 3,
+  key: 0,
+  class: "ssd-diagnostics"
+};
+const _hoisted_30 = { class: "ssd-toolbar" };
+const _hoisted_31 = ["disabled"];
+const _hoisted_32 = {
+  key: 4,
   class: "ssd-records"
 };
-const _hoisted_30 = { class: "ssd-record-head" };
-const _hoisted_31 = {
+const _hoisted_33 = { class: "ssd-record-head" };
+const _hoisted_34 = {
   key: 0,
   class: "ssd-lottery-id"
 };
-const _hoisted_32 = { class: "ssd-record-detail" };
-const _hoisted_33 = { class: "ssd-record-meta" };
+const _hoisted_35 = { class: "ssd-record-detail" };
+const _hoisted_36 = { class: "ssd-record-meta" };
 
 const {computed,onMounted,reactive,ref,watch} = await importShared('vue');
 
@@ -282,6 +288,21 @@ const historyError = ref('');
 const history = ref([]);
 const historyFilter = ref('all');
 const runtime = ref(null);
+const inspecting = ref(false);
+const inspection = ref([]);
+async function inspectRecent() {
+  if (inspecting.value) return
+  inspecting.value = true;
+  try {
+    const result = await props.host.callApi('/inspect', { method: 'POST', body: {} });
+    inspection.value = result.results || [];
+  } catch (error) {
+    inspection.value = ['检查失败，' + errorText(error)];
+  } finally { inspecting.value = false; }
+}
+const checks = computed(() => Object.entries(runtime.value?.last_check || {})
+  .map(([kind, value]) => ({ ...value, kind, label: ({ lottery: '抽奖', transfer: '转账' })[kind] || '收件' }))
+  .sort((a, b) => b.at - a.at));
 const visibleHistory = computed(() => history.value.filter(item => historyFilter.value === 'all' || item.kind === historyFilter.value));
 const formError = computed(() => {
   const lotteryMin = Number(cfg.lottery_delay_min_seconds);
@@ -638,14 +659,50 @@ return (_ctx, _cache) => {
                   ? (_openBlock(), _createElementBlock("p", _hoisted_28, "运行中：抽奖" + _toDisplayString(runtime.value.lottery_enabled ? '开启' : '关闭') + " · 转账" + _toDisplayString(runtime.value.ssd_click_mode === 'off' ? '关闭' : MODES.find(item => item.value === runtime.value.ssd_click_mode)?.label || '未知'), 1))
                   : _createCommentVNode("", true)
               ]),
+              (runtime.value?.received)
+                ? (_openBlock(), _createElementBlock("div", _hoisted_29, [
+                    _createElementVNode("div", _hoisted_30, [
+                      _cache[25] || (_cache[25] = _createElementVNode("h3", null, "本次运行 · 官方消息", -1)),
+                      _createElementVNode("button", {
+                        type: "button",
+                        class: "ssd-button",
+                        disabled: inspecting.value,
+                        onClick: inspectRecent
+                      }, _toDisplayString(inspecting.value ? '检查中…' : '只读检查最近消息'), 9, _hoisted_31)
+                    ]),
+                    (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(runtime.value.received, (item, group) => {
+                      return (_openBlock(), _createElementBlock("p", {
+                        key: group,
+                        class: "ssd-tip"
+                      }, " 群 " + _toDisplayString(group) + " · " + _toDisplayString(item.count ? '最近收到 ' + formatTime(item.last_at) : '尚未收到'), 1))
+                    }), 128)),
+                    (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(checks.value, (item) => {
+                      return (_openBlock(), _createElementBlock("p", {
+                        key: item.kind,
+                        class: "ssd-tip"
+                      }, _toDisplayString(item.label) + " #" + _toDisplayString(item.message_id) + " · " + _toDisplayString(item.detail), 1))
+                    }), 128)),
+                    (inspection.value.length)
+                      ? (_openBlock(), _createElementBlock(_Fragment, { key: 0 }, [
+                          _cache[26] || (_cache[26] = _createElementVNode("h3", { class: "ssd-check-title" }, "每群最近 30 条 · 结果保留 1 分钟", -1)),
+                          (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(inspection.value, (result) => {
+                            return (_openBlock(), _createElementBlock("p", {
+                              key: result,
+                              class: "ssd-tip"
+                            }, _toDisplayString(result), 1))
+                          }), 128))
+                        ], 64))
+                      : _createCommentVNode("", true)
+                  ]))
+                : _createCommentVNode("", true),
               (historyLoading.value)
                 ? (_openBlock(), _createBlock(_unref(LoadingState), {
-                    key: 0,
+                    key: 1,
                     label: "正在读取执行记录…"
                   }))
                 : (historyError.value)
                   ? (_openBlock(), _createBlock(_unref(ErrorState), {
-                      key: 1,
+                      key: 2,
                       title: "记录读取失败",
                       message: historyError.value,
                       "retry-label": "刷新记录",
@@ -653,29 +710,29 @@ return (_ctx, _cache) => {
                     }, null, 8, ["message"]))
                   : (!visibleHistory.value.length)
                     ? (_openBlock(), _createBlock(_unref(EmptyState), {
-                        key: 2,
+                        key: 3,
                         title: history.value.length ? '此类型暂无记录' : '暂无执行记录',
                         description: history.value.length ? '可切换记录类型查看其他操作。' : '开启功能并收到符合条件的新消息后，执行过程会显示在这里。'
                       }, null, 8, ["title", "description"]))
-                    : (_openBlock(), _createElementBlock("ol", _hoisted_29, [
+                    : (_openBlock(), _createElementBlock("ol", _hoisted_32, [
                         (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(visibleHistory.value, (item, index) => {
                           return (_openBlock(), _createElementBlock("li", {
                             key: item.key || `${item.kind}-${item.chat_id}-${item.message_id}-${index}`,
                             class: "ssd-record"
                           }, [
-                            _createElementVNode("div", _hoisted_30, [
+                            _createElementVNode("div", _hoisted_33, [
                               _createElementVNode("strong", null, [
                                 _createTextVNode(_toDisplayString(item.kind === 'lottery' ? '自动参与抽奖' : '自动确认转账'), 1),
                                 (item.lottery_id)
-                                  ? (_openBlock(), _createElementBlock("span", _hoisted_31, " · " + _toDisplayString(item.lottery_id), 1))
+                                  ? (_openBlock(), _createElementBlock("span", _hoisted_34, " · " + _toDisplayString(item.lottery_id), 1))
                                   : _createCommentVNode("", true)
                               ]),
                               _createElementVNode("span", {
                                 class: _normalizeClass(['ssd-record-status', { 'ssd-status-warning': ['uncertain', 'failed'].includes(item.status) }])
                               }, _toDisplayString(statusText(item)), 3)
                             ]),
-                            _createElementVNode("p", _hoisted_32, _toDisplayString(item.detail || '暂无补充说明'), 1),
-                            _createElementVNode("div", _hoisted_33, [
+                            _createElementVNode("p", _hoisted_35, _toDisplayString(item.detail || '暂无补充说明'), 1),
+                            _createElementVNode("div", _hoisted_36, [
                               _createElementVNode("span", null, "群 " + _toDisplayString(item.chat_id) + " · 消息 " + _toDisplayString(item.message_id), 1),
                               _createElementVNode("time", null, _toDisplayString(formatTime(item.updated_at || item.created_at)), 1)
                             ])
@@ -691,6 +748,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-3a654862"]]);
+const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-5d69ce54"]]);
 
 export { Config as default };
