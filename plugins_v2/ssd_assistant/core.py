@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import math
 import random
 import time
@@ -113,7 +114,41 @@ class SSDAssistant:
         self.check_cache = None
 
     def checked(self, message, kind, detail):
-        self.last_check[kind] = {"message_id": message.id, "detail": detail, "at": time.time()}
+        self.last_check[kind] = {"message_id": message.id, "chat_id": getattr(message, "chat_id", None),
+                                 "detail": detail, "at": time.time()}
+
+    def show_action(self, key):
+        row = self.journal.items.get(key)
+        if row is None:
+            return
+        check = self.last_check.get(row["kind"])
+        if (check and check["message_id"] == row["message_id"]
+                and check["chat_id"] == row["chat_id"]):
+            check.update(detail=row.get("detail") or "已登记，详见执行记录",
+                         at=row.get("updated_at", row["created_at"]))
+
+    async def _complete_rich(self, client, message, group):
+        """普通 get_messages 仍可能只返回 part，保留原消息的客户端和回复关系。"""
+        from telethon.tl.functions.messages import GetRichMessageRequest
+
+        if self.closed or not self.trusted(message, group) or not _id(message.id):
+            return None
+        peer = getattr(message, "input_chat", None) or group
+        result = await asyncio.wait_for(client(GetRichMessageRequest(peer=peer, id=message.id)), timeout=5)
+        matches = [m for m in result.messages if getattr(m, "id", None) == message.id
+                   and getattr(m, "chat_id", None) == group and self.trusted(m, group)]
+        if self.closed or len(matches) != 1:
+            return None
+        full = matches[0]
+        if (_partial(full) or not getattr(getattr(full, "rich_message", None), "blocks", None)
+                or getattr(full, "reply_to_msg_id", None) != getattr(message, "reply_to_msg_id", None)
+                or not _local_reply(full, group) or not _local_reply(message, group)
+                or getattr(full, "edit_date", None) != getattr(message, "edit_date", None)
+                or getattr(full, "reply_markup", None) != getattr(message, "reply_markup", None)):
+            return None
+        complete = copy.copy(message)
+        complete.rich_message = full.rich_message
+        return complete
 
     async def inspect_recent(self):
         """只读检查当前实例的两个官方群，不调用 handle、join、confirm 或操作记录。"""
@@ -130,20 +165,51 @@ class SSDAssistant:
                         client.get_messages(group, limit=30, from_user=BOT_ID), timeout=12)
                     official = [m for m in messages if self.trusted(m, group)]
                     draws = matched = prompts = buttons = empty = rich = 0
+                    fragments = restored = media_only = 0
+                    fetch_error = None
+                    # 历史检查限制额外请求量，遇到网络错误或限流就停止补读。
+                    budget = 3
                     for msg in official:
-                        text = raw_text(msg).strip()
                         rich += int(bool(getattr(msg, "rich_message", None)))
-                        if not text or _partial(msg):
-                            empty += 1
-                        elif "的抽奖" in text and "进行中" in text:
-                            draws += 1
-                            matched += int(parse_lottery(msg) is not None)
+                        if _partial(msg):
+                            fragments += 1
+                            if not budget or self.closed:
+                                continue
+                            budget -= 1
+                            try:
+                                msg = await self._complete_rich(client, msg, group)
+                            except Exception as exc:
+                                fetch_error = type(exc).__name__
+                                budget = 0
+                                continue
+                            if msg is None:
+                                continue
+                            restored += 1
+                        text = raw_text(msg).strip()
+                        if not text:
+                            media = getattr(msg, "media", None)
+                            if (media and type(media).__name__ not in ("MessageMediaEmpty", "MessageMediaUnsupported")
+                                    and not getattr(msg, "rich_message", None)):
+                                media_only += 1
+                            else:
+                                empty += 1
+                        elif "的抽奖" in text:
+                            draw = parse_lottery(msg)
+                            if draw is not None or "进行中" in text:
+                                draws += 1
+                                matched += int(draw is not None)
                         elif "请确认转账" in text or "转出金额" in text:
                             prompts += 1
                             buttons += int(confirmation_pending(msg) and confirmation_amount(msg) is not None)
                     parts = [f"官方消息 {len(official)} 条", f"原生富文本 {rich} 条"]
+                    if fragments:
+                        parts.append(f"富文本片段 {fragments} 条，补全 {restored} 条")
+                    if fetch_error:
+                        parts.append(f"补读中止（{fetch_error}）")
+                    if media_only:
+                        parts.append(f"无文字媒体 {media_only} 条")
                     if empty:
-                        parts.append(f"正文缺失或不完整 {empty} 条")
+                        parts.append(f"无可读正文 {empty} 条")
                     parts.append(f"进行中抽奖识别 {matched}/{draws}" if draws else "未见进行中抽奖")
                     parts.append(f"确认卡识别 {buttons}/{prompts}" if prompts else "未见确认卡")
                     return f"群 {group} · " + " · ".join(parts)
@@ -251,6 +317,7 @@ class SSDAssistant:
     async def _finish(self, key, status, detail, **values):
         try:
             await self.journal.finish(key, status, detail, **values)
+            self.show_action(key)
         except Exception:
             self.ctx.log.exception("SSD 助手保存操作结果失败，保留防重占位，请核对群内结果")
 
@@ -260,7 +327,9 @@ class SSDAssistant:
             peer = getattr(message, "input_chat", None) or chat_id
             latest = await asyncio.wait_for(client.get_messages(peer, ids=message.id), timeout=10)
             if (latest is not None and getattr(latest, "id", None) == message.id
-                    and self.trusted(latest, chat_id) and not _partial(latest)):
+                    and self.trusted(latest, chat_id)):
+                if _partial(latest):
+                    return await self._complete_rich(client, latest, chat_id)
                 return latest
         except Exception as exc:
             self.ctx.log.warning("SSD 操作前无法复核最新消息（%s），本次跳过", type(exc).__name__)
@@ -273,6 +342,7 @@ class SSDAssistant:
             key, kind="lottery", chat_id=chat_id, message_id=message.id,
             lottery_id=lottery.lottery_id, detail="已登记，等待发送抽奖口令",
         ):
+            self.show_action(key)
             return
         try:
             await asyncio.sleep(delay)
@@ -387,6 +457,7 @@ class SSDAssistant:
             command_id=command_id, recipient_id=recipient, amount=amount,
             detail="已核实本人转账请求，等待点击确认",
         ):
+            self.show_action(key)
             return
         try:
             await asyncio.sleep(_delay(self.ctx.config.get("confirm_delay_seconds", 0.5), 0.5, 10))
