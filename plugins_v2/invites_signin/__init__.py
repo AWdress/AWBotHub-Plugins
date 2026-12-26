@@ -9,16 +9,60 @@ from datetime import datetime
 from typing import Any, Dict
 
 import requests
+from ._activity_stats import attempted as _activity_attempted, tracked as _tracked
 
 
 __plugin__ = {
+    'min_platform_version': '2.0.5.3',
+
     "name": "药丸签到",
     "id": "invites_signin",
-    "version": '0.0.8',
+    "version": '0.0.9',
     "author": "AWdress",
     "description": "invites.fun 药丸论坛自动签到，支持账号密码登录、Cookie 保活、定时签到和历史记录。",
     "icon": "https://raw.githubusercontent.com/thsrite/MoviePilot-Plugins/main/icons/invites.png",
-    "changelog": "v0.0.6 修复真实签到接口与 Cookie 回写\n- 改用药丸站官方 POST /api/checkin，禁止将用户资料更新响应误判为签到成功\n- 登录/保活建立新会话后自动合并并回写 Cookie 配置\n\nv0.0.5 适配平台正式调度规范\n- 签到与保活任务只使用平台正式 schedule_cron 和 schedule_interval 接口\n- 保持账号登录、令牌刷新和异步存储行为不变\n\nv0.0.4 修复令牌签到并适配敏感配置规范\n- 修复账号登录成功后被匿名首页 userId=0 覆盖、仍误报 Cookie 失效的问题\n- 访问令牌分支直接调用用户签到接口，不再混入匿名页面 CSRF\n- Cookie 和密码恢复为敏感字段，支持平台受控显示按钮\n\nv0.0.3 修复配置显示与自动登录反馈\n- Cookie、账号密码配置改为直接显示，避免平台掩码影响检查和保存\n- 首次启用自动写入 schema 默认值，配置页不再出现应有内容为空\n- Cookie 失效时明确记录账号登录、令牌保存和重新签到结果\n- 未填写完整账密时给出可操作提示，不再只显示 Cookie 已失效\n\nv0.0.2 新增账号密码自动登录\n- Cookie 未配置或已失效时，使用账号密码调用论坛原生登录接口\n- 登录令牌保存在插件专用 KV，后续签到和保活自动复用\n- 令牌失效时自动重新登录，不再要求手动更新 Cookie\n\nv0.0.1 首次发布\n- 移植药丸论坛签到、连续签到天数与药丸余额记录\n- 使用 AWBotHub 原生定时、异步存储、动作和生命周期接口\n- 保留每小时 Cookie 保活，并提供可见的最近运行状态\n- 签到结果统一使用平台富文本表格通知",
+    "changelog": (
+        'v0.0.9 适配业务操作统计\n'
+        '- 按实际业务提交结果上报，空检查、已完成和去重不计数，附带状态通知不重复计数。\n'
+        '- 需要 AWBotHub 2.0.5.3 或更新版本。\n'
+        '\n'
+        'v0.0.8 精简配置说明\n'
+        '- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n'
+        '- 配置项、默认值及业务行为保持不变\n'
+        '\n'
+        'v0.0.7 新增只读仪表盘卡片\n'
+        '- 新增仪表盘签到结果卡片，不触发签到、登录或保活，不显示登录令牌\n'
+        '\n'
+        'v0.0.6 修复真实签到接口与 Cookie 回写\n'
+        '- 改用药丸站官方 POST /api/checkin，禁止将用户资料更新响应误判为签到成功\n'
+        '- 登录/保活建立新会话后自动合并并回写 Cookie 配置\n'
+        '\n'
+        'v0.0.5 适配平台正式调度规范\n'
+        '- 签到与保活任务只使用平台正式 schedule_cron 和 schedule_interval 接口\n'
+        '- 保持账号登录、令牌刷新和异步存储行为不变\n'
+        '\n'
+        'v0.0.4 修复令牌签到并适配敏感配置规范\n'
+        '- 修复账号登录成功后被匿名首页 userId=0 覆盖、仍误报 Cookie 失效的问题\n'
+        '- 访问令牌分支直接调用用户签到接口，不再混入匿名页面 CSRF\n'
+        '- Cookie 和密码恢复为敏感字段，支持平台受控显示按钮\n'
+        '\n'
+        'v0.0.3 修复配置显示与自动登录反馈\n'
+        '- Cookie、账号密码配置改为直接显示，避免平台掩码影响检查和保存\n'
+        '- 首次启用自动写入 schema 默认值，配置页不再出现应有内容为空\n'
+        '- Cookie 失效时明确记录账号登录、令牌保存和重新签到结果\n'
+        '- 未填写完整账密时给出可操作提示，不再只显示 Cookie 已失效\n'
+        '\n'
+        'v0.0.2 新增账号密码自动登录\n'
+        '- Cookie 未配置或已失效时，使用账号密码调用论坛原生登录接口\n'
+        '- 登录令牌保存在插件专用 KV，后续签到和保活自动复用\n'
+        '- 令牌失效时自动重新登录，不再要求手动更新 Cookie\n'
+        '\n'
+        'v0.0.1 首次发布\n'
+        '- 移植药丸论坛签到、连续签到天数与药丸余额记录\n'
+        '- 使用 AWBotHub 原生定时、异步存储、动作和生命周期接口\n'
+        '- 保留每小时 Cookie 保活，并提供可见的最近运行状态\n'
+        '- 签到结果统一使用平台富文本表格通知'
+    ),
     "scope": "standalone",
     "plugin_api_version": 2,
     "tags": ["药丸论坛", "自动签到", "账号登录", "Cookie保活"],
@@ -185,7 +229,8 @@ def _login(username: str, password: str, timeout: int) -> Dict[str, Any]:
     }
 
 
-def _signin(cookie: str, timeout: int, access_token: str = "", known_user_id: str = "") -> Dict[str, Any]:
+@_tracked
+def _signin(cookie: str, timeout: int, access_token: str = "", known_user_id: str = "", *, activity=None) -> Dict[str, Any]:
     session = requests.Session()
     headers = _headers(cookie, access_token)
     # Flarum 签到扩展要求先访问首页建立会话并取得 CSRF，再调用
@@ -215,6 +260,7 @@ def _signin(cookie: str, timeout: int, access_token: str = "", known_user_id: st
     if csrf_token:
         request_headers["X-Csrf-Token"] = csrf_token
     try:
+        _activity_attempted()
         response = session.post(CHECKIN_API, headers=request_headers, timeout=timeout)
     except Exception as exc:
         return {"ok": False, "message": f"签到请求失败：{exc}"}
@@ -268,9 +314,7 @@ def _keepalive(cookie: str, timeout: int, access_token: str = "", user_id: str =
         return {"ok": False, "message": str(exc)}
 
 
-__plugin__["changelog"] = "v0.0.7 新增只读仪表盘卡片\n- 新增仪表盘签到结果卡片，不触发签到、登录或保活，不显示登录令牌\n\n" + __plugin__["changelog"]
 
-__plugin__["changelog"] = 'v0.0.8 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
 async def setup(ctx):
     global _run_lock
@@ -323,14 +367,14 @@ async def setup(ctx):
         user_id = str(await ctx.storage.get("user_id", "") or "").strip()
         result: Dict[str, Any] | None = None
         if token and user_id:
-            result = await asyncio.to_thread(_signin, "", timeout, token, user_id)
+            result = await asyncio.to_thread(_signin, "", timeout, token, user_id, activity=getattr(ctx, "record_activity", None))
             if result.get("ok") or not result.get("auth_failed"):
                 await persist_cookie(result.get("cookie"))
                 return result
             await ctx.storage.set("access_token", "")
             await ctx.storage.set("user_id", "")
         if cookie:
-            result = await asyncio.to_thread(_signin, cookie, timeout)
+            result = await asyncio.to_thread(_signin, cookie, timeout, activity=getattr(ctx, "record_activity", None))
             if result.get("ok") or not result.get("auth_failed"):
                 await persist_cookie(result.get("cookie"))
                 return result
@@ -344,7 +388,7 @@ async def setup(ctx):
             str(login.get("cookie") or ""),
             timeout,
             str(login["access_token"]),
-            str(login["user_id"]),
+            str(login["user_id"]), activity=getattr(ctx, "record_activity", None),
         )
         await persist_cookie(signed.get("cookie"))
         if signed.get("ok"):
@@ -405,7 +449,7 @@ async def setup(ctx):
                     "详情": result.get("message", ""),
                 }]
                 try:
-                    await asyncio.wait_for(ctx.notify(rows, category="药丸签到"), timeout=30)
+                    await asyncio.wait_for(ctx.notify(rows, category="药丸签到", count_activity=False), timeout=30)
                 except Exception as exc:
                     ctx.log.warning("[药丸签到] 通知发送失败：%r", exc)
             (ctx.log.info if result.get("ok") else ctx.log.error)("[药丸签到] %s", result.get("message"))

@@ -242,7 +242,7 @@ class Service:
             if self.cfg["notify_results"] and not self.closed:
                 try:
                     await self.ctx.notify("影视榜单更新完成：成功 %d，失败 %d，未配置 %d。详情见 VPS-Widget 榜单状态。"
-                                          % (success, failures, skipped), category="影视榜单")
+                                          % (success, failures, skipped), category="影视榜单", count_activity=False)
                 except Exception:
                     self.ctx.log.warning("榜单更新通知未送达，请检查平台通知渠道")
         except asyncio.CancelledError:

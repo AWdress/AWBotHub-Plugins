@@ -80,7 +80,7 @@ async def _groups(client, entity, cursor, cutoff, forward_album):
 
 async def run_history(
     client, rules, storage, log, resolve, sent, persist_sent, delivery_lock,
-    *, forward_album=True,
+    *, forward_album=True, activity_ctx=None,
 ):
     """逐目标转发并持久化游标，返回 sent/skipped/failed/completed 统计。
 
@@ -189,7 +189,7 @@ async def run_history(
                                                 await asyncio.sleep(delay)
                                             delivery = await _deliver_rule(
                                                 client, target, messages, rule, sent, log,
-                                                delivery_lock, persist_sent=persist_sent,
+                                                delivery_lock, persist_sent=persist_sent, activity_ctx=activity_ctx,
                                             )
                                             if delivery is None:
                                                 stats["skipped"] += 1

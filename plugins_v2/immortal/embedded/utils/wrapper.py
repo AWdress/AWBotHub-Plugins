@@ -330,7 +330,7 @@ def _handle_push(
         _format_push_message(meta, context, success, duration, result, error_msg),
     )
     message = _render_template(context.get('push_message_template'), template_context, default_message)
-    pushManager.send(message, title='📬 任务通知')
+    pushManager.send(message, title='📬 任务通知', count_activity=False)
 
 
 def task_monitor(func):

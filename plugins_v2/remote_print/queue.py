@@ -1095,7 +1095,7 @@ class PrintQueue:
             await self._commit(snapshot)
             return {"ok": True, "proceed": True}
 
-    async def result(self, job_id, token, status, spool_id="", message=None):
+    async def result(self, job_id, token, status, spool_id="", message=None, *, attempted=None):
         if status not in {"submitted", "failed", "unknown"}:
             raise ValueError("打印结果无效")
         async with self.lock:
@@ -1113,11 +1113,16 @@ class PrintQueue:
                 raise ValueError("任务当前不能接收打印结果")
             if job["status"] == "leased" and status == "submitted":
                 raise ValueError("未获得提交许可，不能标记打印已提交")
+            report = (attempted if attempted is not None else job["status"] in {"started", "unknown"}) and not job.get("activity_reported", False)
+            if report:
+                self._group_update(snapshot, job, activity_reported=True)
             message = message or {"submitted": "已提交到打印队列；实际出纸请查看打印机", "failed": "未能完成打印提交，请查看日志",
                        "unknown": "提交结果不确定，请核查打印机队列；不会自动重打"}[status]
             self._group_update(snapshot, job, status=status, message=message, spool_id=str(spool_id)[:64], updated=time.time())
             await self._commit(snapshot)
-            return self._copy_job(job)
+            result = self._copy_job(job)
+            result["_activity_result"] = bool(report)
+            return result
 
     async def archive_unknown(self):
         async with self.lock:

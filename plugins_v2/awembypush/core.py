@@ -32,13 +32,49 @@ from urllib.parse import quote, urlsplit
 import requests
 
 __plugin__ = {
+    'min_platform_version': '2.0.5.3',
+
     "name": "AWEmbyPush",
     "id": "awembypush",
-    "version": '2.0.6',
+    "version": '2.0.7',
     "scope": "standalone",
     "author": "AWdress",
     "description": "监听 Emby/Jellyfin 入库 Webhook，经 TMDB 增强/剧集合并/去重后，通过 Telegram/企业微信/Bark 推送精美媒体通知。（自 MoviePilot 插件移植）自带 Vue 配置界面 + 最近推送/测试推送。",
-    "changelog": "v2.0.3 iOS 风格配置页\n- 更新分组、控件与交互反馈，兼容平台透明主题与减少动态效果\n- 保留已有配置、默认值与业务接口\n\nv2.0.2 修复企业微信反代与 Webhook 地址\n- API 地址未填写协议时自动补全 https://，避免 gettoken 请求因 URL 无协议而失败\n- 配置页直接显示可复制的 Emby/Jellyfin Webhook 完整地址\n\nv1.5.8 标明独立运行\n- 插件不依赖用户账号或机器人，安装后会显示“独立运行”\n- Webhook 和原有通知功能保持不变\n\nv1.5.7 修复去重记录竞态\n- 发送去重记录的读写加锁，避免多线程并发读写竞态\n\nv1.5.6 移植到 AWBotHub 平台\n- 自 MoviePilot 插件 AWEmbyPush v1.5.5 移植\n- 使用平台 Webhook 机制和 Vue 配置界面\n- 支持 Telegram/企业微信/Bark 三种推送渠道\n- 自动走平台代理，支持 TMDB 元数据增强\n- 剧集合并、去重、测试推送功能完整保留",
+    "changelog": (
+        'v2.0.7 适配业务操作统计\n'
+        '- 按实际通知渠道投递结果统计，准备失败与重复通知不计数。\n'
+        '- 需要 AWBotHub 2.0.5.3 或更新版本。\n'
+        '\n'
+        'v2.0.6 修复推送目标名称对应\n'
+        '- 目标 ID 或推送凭据修改后不再显示原目标名称\n'
+        '- 忽略过期或不匹配的名称回执，保留原有配置与推送功能\n'
+        '\n'
+        'v2.0.5 接入平台 UI 工具箱\n'
+        '- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n'
+        '- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n'
+        '\n'
+        'v2.0.3 iOS 风格配置页\n'
+        '- 更新分组、控件与交互反馈，兼容平台透明主题与减少动态效果\n'
+        '- 保留已有配置、默认值与业务接口\n'
+        '\n'
+        'v2.0.2 修复企业微信反代与 Webhook 地址\n'
+        '- API 地址未填写协议时自动补全 https://，避免 gettoken 请求因 URL 无协议而失败\n'
+        '- 配置页直接显示可复制的 Emby/Jellyfin Webhook 完整地址\n'
+        '\n'
+        'v1.5.8 标明独立运行\n'
+        '- 插件不依赖用户账号或机器人，安装后会显示“独立运行”\n'
+        '- Webhook 和原有通知功能保持不变\n'
+        '\n'
+        'v1.5.7 修复去重记录竞态\n'
+        '- 发送去重记录的读写加锁，避免多线程并发读写竞态\n'
+        '\n'
+        'v1.5.6 移植到 AWBotHub 平台\n'
+        '- 自 MoviePilot 插件 AWEmbyPush v1.5.5 移植\n'
+        '- 使用平台 Webhook 机制和 Vue 配置界面\n'
+        '- 支持 Telegram/企业微信/Bark 三种推送渠道\n'
+        '- 自动走平台代理，支持 TMDB 元数据增强\n'
+        '- 剧集合并、去重、测试推送功能完整保留'
+    ),
     "icon": "https://raw.githubusercontent.com/AWdress/MoviePilot-Plugins/main/plugins/awembypush/logo.png",
     "default_enabled": False,
     "webhook": True,
@@ -46,8 +82,6 @@ __plugin__ = {
     "requirements": ["requests>=2.28"],
 }
 
-__plugin__["changelog"] = 'v2.0.5 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
-__plugin__["changelog"] = "v2.0.6 修复推送目标名称对应\n- 目标 ID 或推送凭据修改后不再显示原目标名称\n- 忽略过期或不匹配的名称回执，保留原有配置与推送功能\n\n" + __plugin__["changelog"]
 
 # vue 模式无 config_schema：配置默认值集中此处备查（后端 _load_config 里 c.get(k, 默认) 已带默认，
 # 前端 Config.vue 用同一套默认初始化表单）。
@@ -249,6 +283,9 @@ class _EpisodeCache:
                     pass
             self.timers.clear()
             self.cache.clear()
+
+
+from ._activity_stats import attempted as _activity_attempted, tracked as _tracked
 
 
 class AWEmbyPush:
@@ -812,6 +849,7 @@ class AWEmbyPush:
         return re.sub(r"\{\{\s*([a-zA-Z0-9_]+)\s*\}\}", _replace, template)
 
     # --------------------------- Telegram --------------------------- #
+    @_tracked(success=lambda value: value is True)
     def _send_telegram(self, media: dict):
         type_text = media.get("genres") or ("剧集" if media.get("is_ep") else "电影")
         date_label = "📺 首播" if media.get("is_ep") else "🎬 上映"
@@ -864,9 +902,11 @@ class AWEmbyPush:
             if photo:
                 payload["photo"] = photo
                 payload["caption"] = caption
+                _activity_attempted()
                 resp = requests.post(f"{api}/bot{token}/sendPhoto", json=payload, timeout=15)
             else:
                 payload["text"] = caption
+                _activity_attempted()
                 resp = requests.post(f"{api}/bot{token}/sendMessage", json=payload, timeout=15)
             if resp.status_code != 200:
                 self.ctx.log.error(f"AWEmbyPush Telegram HTTP {resp.status_code}：{resp.text[:500]}")
@@ -882,6 +922,7 @@ class AWEmbyPush:
                 self.ctx.log.info(
                     f"AWEmbyPush Telegram 发送成功 -> {title} ({chat_id})：{media['item_name']}"
                 )
+                return True
             else:
                 self.ctx.log.error(f"AWEmbyPush Telegram 发送失败：{result}")
         except Exception as e:
@@ -904,6 +945,7 @@ class AWEmbyPush:
             self.ctx.log.error(f"获取企业微信 token 异常：{e}")
         return None
 
+    @_tracked(success=lambda value: value is True)
     def _send_wechat(self, media: dict):
         token = self._get_wx_token()
         if not token:
@@ -985,10 +1027,12 @@ class AWEmbyPush:
                     "news": {"articles": [{"title": title_text, "description": "\n".join(desc_parts),
                                            "url": jump_url, "picurl": image_url}]},
                 }
+            _activity_attempted()
             res = self._wx_request("POST", url, json=payload, timeout=15)
             data = res.json()
-            if data.get("errcode", 0) == 0:
+            if res.status_code == 200 and data.get("errcode") == 0:
                 self.ctx.log.info(f"AWEmbyPush 企业微信发送成功：{media['item_name']}")
+                return True
             else:
                 self.ctx.log.error(f"AWEmbyPush 企业微信发送失败：{data}")
         except Exception as e:
@@ -1046,13 +1090,22 @@ class AWEmbyPush:
             if image_url:
                 payload["image"] = image_url
             try:
-                res = requests.post(f"{self._bark_server}/push", json=payload, timeout=15)
-                if res.status_code == 200:
-                    self.ctx.log.info(f"AWEmbyPush Bark ({key[:8]}...) 发送成功：{media['item_name']}")
-                else:
-                    self.ctx.log.error(f"AWEmbyPush Bark ({key[:8]}...) 发送失败：{res.status_code} {res.text}")
+                self._send_bark_request(payload, media, key)
             except Exception as e:
                 self.ctx.log.error(f"AWEmbyPush Bark ({key[:8]}...) 发送异常：{e}")
+
+    @_tracked(success=lambda value: value is True)
+    def _send_bark_request(self, payload, media, key):
+        try:
+            _activity_attempted()
+            res = requests.post(f"{self._bark_server}/push", json=payload, timeout=15)
+            if res.status_code == 200:
+                self.ctx.log.info(f"AWEmbyPush Bark ({key[:8]}...) 发送成功：{media['item_name']}")
+                return True
+            else:
+                self.ctx.log.error(f"AWEmbyPush Bark ({key[:8]}...) 发送失败：{res.status_code} {res.text}")
+        except Exception as e:
+            self.ctx.log.error(f"AWEmbyPush Bark ({key[:8]}...) 发送异常：{e}")
 
     def shutdown(self):
         self._episode_cache.cancel_all()

@@ -7,6 +7,10 @@ T = TypeVar('T')
 
 
 class BaseDownloader(ABC):
+    @property
+    def record_activity(self):
+        return getattr(get_runtime().ctx, 'record_activity', None)
+
     config: dict
     name: str
     DEFAULT_POLL_TIMEOUT = 60

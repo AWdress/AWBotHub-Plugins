@@ -16,10 +16,93 @@ from typing import Any, Dict, List, Optional, Tuple
 import requests
 
 __plugin__ = {
-    "name": "NodeSeek 签到", "id": "nodeseek_signin", "version": '0.1.1', "author": "AWdress",
+    'min_platform_version': '2.0.5.3',
+
+    "name": "NodeSeek 签到", "id": "nodeseek_signin", "version": '0.1.2', "author": "AWdress",
     "description": "NodeSeek 论坛自动签到，支持多 Cookie、账密自动登录、Cookie 刷新和定时执行。",
     "icon": "https://raw.githubusercontent.com/SAGIRIxr/MoviePilot-Plugins/main/icons/Nodeseek_A.png",
-    "changelog": "v0.0.14 iOS 风格配置页\n- 更新分组、控件与交互反馈，兼容平台透明主题与减少动态效果\n- 保留已有配置、默认值与业务接口\n\nv0.0.8 改进多账号账密配置\n- 账号密码改为逐账号添加和删除，不再填写整段分隔文本\n- 每个密码独立隐藏并可按需显示，旧格式启动时自动迁移且不丢失账号\n- 保留多 Cookie 按账号顺序对应和失效后自动登录逻辑\n\nv0.0.7 修复重复签到识别与通知\n- HTTP 400 但提示今天已签到或请勿重复操作时按成功处理\n- 通知发送增加开始、完成、跳过与失败日志，避免通知异常静默\n- 立即签到和后台任务异常均输出明确日志\n\nv0.0.6 修复 Docker Turnstile 超时\n- 使用登录页原生 Turnstile 控件及站点参数，不再额外创建缺少 action/cData 的验证控件\n- 原生令牌未签发时受控重置并刷新页面重试一次\n- Docker 检测到 Xvfb 显示器时自动改用虚拟有头 CloakBrowser，并固定持久指纹\n\nv0.0.5 适配平台敏感配置规范\n- Cookie 与账号密码改为受控显示的 password 字段，避免公开接口泄露\n- 多账号改用“ & ”分隔的单行格式，并自动迁移旧换行配置\n- 移除对平台 Settings 的直接修改，停用的打码配置通过隐藏兼容字段安全清空\n\nv0.0.4 改用浏览器原生验证\n- 移除 YesCaptcha、2Captcha、验证码 API 地址和 Client Key 配置\n- 使用真实 CloakBrowser 持久会话完成 Cloudflare 页面验证并获取 NodeSeek Turnstile 登录令牌\n- Cookie 失效后直接通过账密自动登录，不再依赖第三方打码服务\n- Cookie 与账号密码改为直接显示，首次启用自动补齐默认配置\n\nv0.0.3 修正独立运行与配置保存\n- 调整为独立插件，不再为每个 Telegram 用户重复创建签到实例\n- 按平台 schema 规范修正多行密钥和数值字段，解决账密被错误填充及保存失败\n\nv0.0.2 新增账密自动登录\n- Cookie 失效时通过 CloakBrowser 重新登录并完成签到\n- 登录成功后自动回写新 Cookie，多账号严格按顺序对应\n- 修正 NodeSeek 签到 API 地址和 Cloudflare 拦截识别\n\nv0.0.1 首次发布\n- 使用 AWBotHub 原生异步存储、生命周期、定时任务和动作接口\n- 支持多账号 Cookie、签到奖励解析、历史记录和立即签到",
+    "changelog": (
+        'v0.1.2 适配业务操作统计\n'
+        '- 按实际业务提交结果上报，空检查、已完成和去重不计数，附带状态通知不重复计数。\n'
+        '- 需要 AWBotHub 2.0.5.3 或更新版本。\n'
+        '\n'
+        'v0.1.1 精简配置说明\n'
+        '- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n'
+        '- 配置项、默认值及业务行为保持不变\n'
+        '\n'
+        'v0.1.0 接入平台 UI 工具箱\n'
+        '- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n'
+        '- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n'
+        '\n'
+        'v0.0.15 新增只读仪表盘卡片\n'
+        '- 新增仪表盘签到结果卡片，仅读取本实例已保存汇总，不访问站点或显示账号凭据\n'
+        '\n'
+        'v0.0.13 适配平台正式 Cron 规范\n'
+        '- Cron 配置声明为平台 cron 格式并复用统一 CronInput 组件\n'
+        '- 定时签到只使用平台正式 schedule_cron 接口\n'
+        '\n'
+        'v0.0.12 修复 Docker 账密登录 Turnstile 超时\n'
+        '- 账密登录改用全新临时 CloakBrowser 上下文，不再复用持久 profile 和旧 Cloudflare 状态\n'
+        '- 首次验证未签发令牌时，关闭会话并使用全新指纹受控重试一次\n'
+        '- 等待期内会重置原生控件，失败日志补充页面、脚本、控件和 iframe 诊断\n'
+        '\n'
+        'v0.0.11 适配平台 CloakBrowser 统一治理\n'
+        '- 代理、License Key、内核选择和免费会话排队改由平台统一处理\n'
+        '- GeoIP 指纹跟随平台最终选择的网络出口，不再读取平台内部代理配置\n'
+        '- 持久浏览器上下文在登录或签到结束后始终关闭并释放会话\n'
+        '\n'
+        'v0.0.10 复核 Cookie 与密码独立显隐\n'
+        '- NodeSeek Cookie 默认隐藏并提供独立眼睛按钮\n'
+        '- 多账号密码逐行默认隐藏，每行可单独显示平台受控读取的真实值\n'
+        '\n'
+        'v0.0.9 修复 Cloudflare Turnstile 完整流程\n'
+        '- 自动验证超时后识别真实 Managed iframe 并执行一次拟人点击\n'
+        '- Docker 自动启动 Xvfb，非 Docker 使用有头模式，代理 GeoIP 不再被固定中国时区覆盖\n'
+        '- 不再导入跨指纹 cf_clearance，补充实际 Chromium 版本和旧内核诊断\n'
+        '\n'
+        'v0.0.14 iOS 风格配置页\n'
+        '- 更新分组、控件与交互反馈，兼容平台透明主题与减少动态效果\n'
+        '- 保留已有配置、默认值与业务接口\n'
+        '\n'
+        'v0.0.8 改进多账号账密配置\n'
+        '- 账号密码改为逐账号添加和删除，不再填写整段分隔文本\n'
+        '- 每个密码独立隐藏并可按需显示，旧格式启动时自动迁移且不丢失账号\n'
+        '- 保留多 Cookie 按账号顺序对应和失效后自动登录逻辑\n'
+        '\n'
+        'v0.0.7 修复重复签到识别与通知\n'
+        '- HTTP 400 但提示今天已签到或请勿重复操作时按成功处理\n'
+        '- 通知发送增加开始、完成、跳过与失败日志，避免通知异常静默\n'
+        '- 立即签到和后台任务异常均输出明确日志\n'
+        '\n'
+        'v0.0.6 修复 Docker Turnstile 超时\n'
+        '- 使用登录页原生 Turnstile 控件及站点参数，不再额外创建缺少 action/cData 的验证控件\n'
+        '- 原生令牌未签发时受控重置并刷新页面重试一次\n'
+        '- Docker 检测到 Xvfb 显示器时自动改用虚拟有头 CloakBrowser，并固定持久指纹\n'
+        '\n'
+        'v0.0.5 适配平台敏感配置规范\n'
+        '- Cookie 与账号密码改为受控显示的 password 字段，避免公开接口泄露\n'
+        '- 多账号改用“ & ”分隔的单行格式，并自动迁移旧换行配置\n'
+        '- 移除对平台 Settings 的直接修改，停用的打码配置通过隐藏兼容字段安全清空\n'
+        '\n'
+        'v0.0.4 改用浏览器原生验证\n'
+        '- 移除 YesCaptcha、2Captcha、验证码 API 地址和 Client Key 配置\n'
+        '- 使用真实 CloakBrowser 持久会话完成 Cloudflare 页面验证并获取 NodeSeek Turnstile 登录令牌\n'
+        '- Cookie 失效后直接通过账密自动登录，不再依赖第三方打码服务\n'
+        '- Cookie 与账号密码改为直接显示，首次启用自动补齐默认配置\n'
+        '\n'
+        'v0.0.3 修正独立运行与配置保存\n'
+        '- 调整为独立插件，不再为每个 Telegram 用户重复创建签到实例\n'
+        '- 按平台 schema 规范修正多行密钥和数值字段，解决账密被错误填充及保存失败\n'
+        '\n'
+        'v0.0.2 新增账密自动登录\n'
+        '- Cookie 失效时通过 CloakBrowser 重新登录并完成签到\n'
+        '- 登录成功后自动回写新 Cookie，多账号严格按顺序对应\n'
+        '- 修正 NodeSeek 签到 API 地址和 Cloudflare 拦截识别\n'
+        '\n'
+        'v0.0.1 首次发布\n'
+        '- 使用 AWBotHub 原生异步存储、生命周期、定时任务和动作接口\n'
+        '- 支持多账号 Cookie、签到奖励解析、历史记录和立即签到'
+    ),
     "scope": "standalone", "plugin_api_version": 2, "tags": ["NodeSeek", "自动签到", "论坛工具"],
     "render_mode": "vue",
     "default_enabled": False,
@@ -52,43 +135,10 @@ __plugin__ = {
     },
 }
 
-__plugin__["changelog"] = (
-    "v0.0.9 修复 Cloudflare Turnstile 完整流程\n"
-    "- 自动验证超时后识别真实 Managed iframe 并执行一次拟人点击\n"
-    "- Docker 自动启动 Xvfb，非 Docker 使用有头模式，代理 GeoIP 不再被固定中国时区覆盖\n"
-    "- 不再导入跨指纹 cf_clearance，补充实际 Chromium 版本和旧内核诊断\n\n"
-    + __plugin__["changelog"]
-)
 
-__plugin__["changelog"] = (
-    "v0.0.10 复核 Cookie 与密码独立显隐\n"
-    "- NodeSeek Cookie 默认隐藏并提供独立眼睛按钮\n"
-    "- 多账号密码逐行默认隐藏，每行可单独显示平台受控读取的真实值\n\n"
-    + __plugin__["changelog"]
-)
 
-__plugin__["changelog"] = (
-    "v0.0.11 适配平台 CloakBrowser 统一治理\n"
-    "- 代理、License Key、内核选择和免费会话排队改由平台统一处理\n"
-    "- GeoIP 指纹跟随平台最终选择的网络出口，不再读取平台内部代理配置\n"
-    "- 持久浏览器上下文在登录或签到结束后始终关闭并释放会话\n\n"
-    + __plugin__["changelog"]
-)
 
-__plugin__["changelog"] = (
-    "v0.0.12 修复 Docker 账密登录 Turnstile 超时\n"
-    "- 账密登录改用全新临时 CloakBrowser 上下文，不再复用持久 profile 和旧 Cloudflare 状态\n"
-    "- 首次验证未签发令牌时，关闭会话并使用全新指纹受控重试一次\n"
-    "- 等待期内会重置原生控件，失败日志补充页面、脚本、控件和 iframe 诊断\n\n"
-    + __plugin__["changelog"]
-)
 
-__plugin__["changelog"] = (
-    "v0.0.13 适配平台正式 Cron 规范\n"
-    "- Cron 配置声明为平台 cron 格式并复用统一 CronInput 组件\n"
-    "- 定时签到只使用平台正式 schedule_cron 接口\n\n"
-    + __plugin__["changelog"]
-)
 
 SIGNIN_PAGE = "https://www.nodeseek.com/signIn.html"
 ATTENDANCE_API = "https://www.nodeseek.com/api/attendance"
@@ -147,11 +197,16 @@ def _signin_status(data: Dict[str, Any], message: str) -> Tuple[bool, bool]:
     return bool(data.get("success")) or already or "鸡腿" in lower, already
 
 
-def _signin_one(cookie: str, reward: bool, timeout: int) -> Dict[str, Any]:
+from ._activity_stats import attempted as _activity_attempted, tracked as _tracked
+
+
+@_tracked
+def _signin_one(cookie: str, reward: bool, timeout: int, *, activity=None) -> Dict[str, Any]:
     session = requests.Session()
     session.cookies.update(dict(COOKIE_RE.findall(cookie)))
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36", "Accept": "application/json, text/plain, */*", "Origin": "https://www.nodeseek.com", "Referer": "https://www.nodeseek.com/board"}
     try:
+        _activity_attempted()
         response = session.post(f"{ATTENDANCE_API}?random={'true' if reward else 'false'}", json={}, headers=headers, timeout=timeout)
         if _is_challenge(response):
             return {"ok": False, "refresh": True, "message": "Cookie 已失效或请求被 Cloudflare 拦截", "status": response.status_code}
@@ -572,6 +627,12 @@ def _cloakbrowser_run(ctx, action, profile_name: str, timeout: int, cookie: str 
             context.add_cookies(_cookie_items(cookie))
         pages = list(getattr(context, "pages", []) or [])
         page = pages[0] if pages else context.new_page()
+        def attendance_request(request):
+            from urllib.parse import urlsplit
+            parsed = urlsplit(request.url)
+            if request.method == "POST" and parsed.hostname == "www.nodeseek.com" and parsed.path == "/api/attendance":
+                _activity_attempted()
+        page.on("request", attendance_request)
         page.set_default_timeout(timeout * 1000)
         page.goto(SIGNIN_PAGE, wait_until="domcontentloaded", timeout=timeout * 1000)
         return action(page)
@@ -615,6 +676,7 @@ def _browser_cookie_action(reward: bool):
     return action
 
 
+@_tracked
 async def _signin_with_browser_cookie(ctx, cookie: str, reward: bool, index: int, timeout: int) -> Dict[str, Any]:
     try:
         raw = await asyncio.to_thread(
@@ -636,6 +698,7 @@ async def _signin_with_browser_cookie(ctx, cookie: str, reward: bool, index: int
     return {"ok": ok, "already": already, "refresh": refresh, "message": message}
 
 
+@_tracked
 async def _login_and_signin(ctx, account: Dict[str, str], config: Dict[str, Any], reward: bool, index: int) -> Dict[str, Any]:
     captcha_timeout = max(30, min(300, int(config.get("captcha_timeout", 90) or 90)))
     browser_timeout = max(90, min(360, captcha_timeout + 90))
@@ -689,11 +752,8 @@ async def _login_and_signin(ctx, account: Dict[str, str], config: Dict[str, Any]
     return {"ok": ok, "already": already, "message": message, "cookie": str(raw.get("cookie") or "")}
 
 
-__plugin__["changelog"] = "v0.0.15 新增只读仪表盘卡片\n- 新增仪表盘签到结果卡片，仅读取本实例已保存汇总，不访问站点或显示账号凭据\n\n" + __plugin__["changelog"]
 
-__plugin__["changelog"] = 'v0.1.0 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
 
-__plugin__["changelog"] = 'v0.1.1 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
 async def setup(ctx):
     if hasattr(ctx, "dashboard"):
@@ -759,7 +819,7 @@ async def setup(ctx):
                 ctx.log.info("[NodeSeek签到] 开始执行，来源=%s，账号=%d", source, count)
                 for index in range(count):
                     cookie = cookie_list[index]; account = account_list[index]; label = account.get("user") or f"账号 {index + 1}"
-                    result = await asyncio.to_thread(_signin_one, cookie, reward, timeout) if cookie else {"ok": False, "refresh": True, "message": "未配置 Cookie"}
+                    result = await asyncio.to_thread(_signin_one, cookie, reward, timeout, activity=getattr(ctx, "record_activity", None)) if cookie else {"ok": False, "refresh": True, "message": "未配置 Cookie"}
                     if not result["ok"] and result.get("refresh") and cookie:
                         ctx.log.info(f"[NodeSeek签到] {label} HTTP 请求被拦截，使用 CloakBrowser 复核 Cookie 并签到")
                         result = await _signin_with_browser_cookie(ctx, cookie, reward, index, max(90, timeout + 60))
@@ -789,7 +849,7 @@ async def setup(ctx):
                 if config.get("notify", True):
                     ctx.log.info("[NodeSeek签到] 正在发送签到通知：成功 %d/%d", success, len(rows))
                     try:
-                        await ctx.notify(rows, category="NodeSeek签到")
+                        await ctx.notify(rows, category="NodeSeek签到", count_activity=False)
                         ctx.log.info("[NodeSeek签到] 签到通知发送完成")
                     except Exception as exc:
                         ctx.log.error("[NodeSeek签到] 签到通知发送失败：%r", exc)
@@ -804,7 +864,7 @@ async def setup(ctx):
             finally:
                 active = None
 
-        active = ctx.create_task(worker(), name="NodeSeek签到"); return {"ok": True, "message": "已开始 NodeSeek 签到"}
+        active = ctx.create_task(ctx.execute("checkin_run", worker), name="NodeSeek签到"); return {"ok": True, "message": "已开始 NodeSeek 签到"}
 
     @ctx.action("run_now")
     async def run_now(): return await run_once("手动")

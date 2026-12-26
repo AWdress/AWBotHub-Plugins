@@ -22,6 +22,7 @@ from starlette.formparsers import MultiPartException, MultiPartParser
 from starlette.responses import JSONResponse
 
 from ._nextfind import NextFindClient, NextFindError
+from ._activity_stats import attempted as _activity_attempted, tracked as _tracked
 
 
 _BODY_LIMIT = 32 * 1024
@@ -328,6 +329,7 @@ class MoviePilotCompat:
                               "user_id": 1, "user_name": LOGIN_USER, "super_user": False,
                               "level": 1, "avatar": None, "permissions": {}, "wizard": False})
 
+    @_tracked(success=lambda value: NextFindClient("", "")._mutation_result(value, "")[0])
     async def _nf(self, cfg, method, path, body=None):
         base, key = cfg.get("api_url"), cfg.get("api_key")
         if not isinstance(base, str) or not isinstance(key, str) or not key.strip():
@@ -339,6 +341,8 @@ class MoviePilotCompat:
         options = {"headers": {"X-API-Key": key}, "timeout": 20, "follow_redirects": False}
         if body is not None:
             options["json"] = body
+        if method.upper() == "POST" and path in {"/subscriptions/add", "/subscriptions/remove"}:
+            _activity_attempted()
         async with self.ctx.http.stream(method, base.rstrip("/") + path, **options) as response:
             NextFindClient._check(response, path)
             content = bytearray()

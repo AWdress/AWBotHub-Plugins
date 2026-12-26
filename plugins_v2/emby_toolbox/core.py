@@ -18,6 +18,7 @@
 # =============================================================================
 
 import asyncio
+from ._activity_stats import attempted as _activity_attempted, tracked as _tracked
 import base64
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
@@ -37,14 +38,83 @@ from .lock_repair import LockRepair, locked_fields, whole_locked
 __plugin__ = {
     "name": "Emby 工具箱",
     "id": "emby_toolbox",
-    "version": '2.2.1',
+    "version": '2.2.2',
     "author": "AWdress",
     "description": "集成 Emby 剧集校验、Genre 清理/映射、季名刮削、国家语言 Tag、别名写入、STRM 刷新、元数据缺失检查等维护功能。支持定时执行与完整日志。",
     "icon": "https://cdn.simpleicons.org/emby",
-    "changelog": "v2.1.8 iOS 风格配置页\n- 更新分组、控件与交互反馈，兼容平台透明主题与减少动态效果\n- 保留已有配置、默认值与业务接口\n\nv2.0.4 优化 Genre 扫描速度与进度日志\n- 先使用媒体库批量结果筛选候选条目，仅对确需修改的条目读取完整详情\n- 增加扫描数量、更新数量和每 50 条进度日志，避免长时间无反馈\n\nv2.0.3 增强别名缓存与 Genre 中文化\n- 别名写入成功后持久化记录，后续扫描命中缓存直接跳过，避免重复请求和更新\n- Genre 映射内置常见英文到中文映射，同时保留自定义 JSON 覆盖\n- 增加 Genre 中文化命中、跳过和更新日志，更新 GenreItems 名称并保留已有 ID\n\nv2.0.2 统一富文本表格通知\n- 定时维护和任务结果改为平台结构化表格\n\nv2.0.1 修复 Emby API 客户端逻辑\n- 使用 VirtualFolders 正确解析媒体库 ID，并兼容旧版 Views 接口\n- 递归展开媒体库文件夹，补齐维护功能所需的元数据字段\n- 统一更新与 PlaybackInfo 请求路径，修复多项功能失败\n- 图标替换为 Emby Logo\n\nv2.0.0 原生 AWBotHub 迁移\n- 使用 Telethon 原生事件、调度、存储与生命周期接口\n- 保留原有功能、配置项和运行数据\n- 移除旧版兼容运行层",
+    "changelog": (
+        'v2.2.2 适配业务操作统计\n'
+        '- 按实际业务提交结果上报，空检查、已完成和去重不计数，附带状态通知不重复计数。\n'
+        '- 需要 AWBotHub 2.0.5.3 或更新版本。\n'
+        '\n'
+        'v2.2.1 精简配置说明\n'
+        '- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n'
+        '- 配置项、默认值及业务行为保持不变\n'
+        '\n'
+        'v2.2.0 接入平台 UI 工具箱\n'
+        '- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n'
+        '- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n'
+        '\n'
+        'v2.1.7 修复字段维护误设整体锁\n'
+        '- 六条维护路径不再新增整体锁，字段保护与原有整体锁状态分开处理\n'
+        '- 旧锁定开关仅迁移为字段锁；增加手动误锁预览、备份与确认修复\n'
+        '- 修复保留 LockedFields，不自动全库解锁、不直接改 NFO 或触发刮削\n'
+        '\n'
+        'v2.1.6 修复别名与分类封面实际写入\n'
+        '- 别名写入改用 Emby 实际持久化的 ForcedSortName，并在完整条目上回读确认\n'
+        '- 别名缓存升级后自动失效，避免旧缓存跳过修复\n'
+        '- 分类封面上传后回读 ImageTags/ImageInfos，HTTP 204 但未落库时计为失败\n'
+        '\n'
+        'v2.1.5 新增本地模板分类封面\n'
+        '- 使用 Pillow 固定模板生成 Genre/Tag 封面，不调用 AI\n'
+        '- 支持仅 Genre、仅 Tag 或两类一起生成，并通过原配置反代上传 Emby\n'
+        '\n'
+        'v2.1.4 补齐 Anime/Cartoon Genre 中文映射\n'
+        '- Anime、Cartoon 统一映射为动画，避免中英文 Genre 混杂\n'
+        '\n'
+        'v2.1.3 修复条目路径 GET 404 导致写入校验失败\n'
+        '- GET /Items/{id} 返回 404 时改用管理员 Items?Ids 查询回读\n'
+        '- 更新失败不再误用用户接口，避免返回 200 但 Genre/别名未改变\n'
+        '\n'
+        'v2.1.2 优化媒体库读取与 Emby 兼容回读\n'
+        '- 使用 Recursive 分页读取媒体库，避免逐文件夹请求导致数小时运行\n'
+        '- 管理员条目接口返回 404 时兼容用户接口回读，并保留实际生效校验\n'
+        '\n'
+        'v2.1.1 修复 Emby Genre 更新 DTO\n'
+        '- 仅提交官方支持的 Genres 字段，由 Emby 自动重建 Genre 关联\n'
+        '- 补充常见 Genre 中文映射，并为季名、Tag、别名写入增加生效校验\n'
+        '- 删除单集 Genre 改为递归分页查询，避免逐季逐集串行耗时\n'
+        '\n'
+        'v2.1.8 iOS 风格配置页\n'
+        '- 更新分组、控件与交互反馈，兼容平台透明主题与减少动态效果\n'
+        '- 保留已有配置、默认值与业务接口\n'
+        '\n'
+        'v2.0.4 优化 Genre 扫描速度与进度日志\n'
+        '- 先使用媒体库批量结果筛选候选条目，仅对确需修改的条目读取完整详情\n'
+        '- 增加扫描数量、更新数量和每 50 条进度日志，避免长时间无反馈\n'
+        '\n'
+        'v2.0.3 增强别名缓存与 Genre 中文化\n'
+        '- 别名写入成功后持久化记录，后续扫描命中缓存直接跳过，避免重复请求和更新\n'
+        '- Genre 映射内置常见英文到中文映射，同时保留自定义 JSON 覆盖\n'
+        '- 增加 Genre 中文化命中、跳过和更新日志，更新 GenreItems 名称并保留已有 ID\n'
+        '\n'
+        'v2.0.2 统一富文本表格通知\n'
+        '- 定时维护和任务结果改为平台结构化表格\n'
+        '\n'
+        'v2.0.1 修复 Emby API 客户端逻辑\n'
+        '- 使用 VirtualFolders 正确解析媒体库 ID，并兼容旧版 Views 接口\n'
+        '- 递归展开媒体库文件夹，补齐维护功能所需的元数据字段\n'
+        '- 统一更新与 PlaybackInfo 请求路径，修复多项功能失败\n'
+        '- 图标替换为 Emby Logo\n'
+        '\n'
+        'v2.0.0 原生 AWBotHub 迁移\n'
+        '- 使用 Telethon 原生事件、调度、存储与生命周期接口\n'
+        '- 保留原有功能、配置项和运行数据\n'
+        '- 移除旧版兼容运行层'
+    ),
     "scope": "standalone",
     "render_mode": "vue",
-    "min_platform_version": "1.1.4.0",
+    "min_platform_version": '2.0.5.3',
     "plugin_api_version": 2,
     "default_enabled": False,
     "requirements": ["requests>=2.28", "Pillow>=10.0"],
@@ -89,37 +159,8 @@ DEFAULTS: Dict[str, Any] = {
 
 # Keep the module metadata and the marketplace manifest in sync without
 # duplicating the historical release notes below.
-__plugin__["changelog"] = (
-    "v2.1.7 修复字段维护误设整体锁\n"
-    "- 六条维护路径不再新增整体锁，字段保护与原有整体锁状态分开处理\n"
-    "- 旧锁定开关仅迁移为字段锁；增加手动误锁预览、备份与确认修复\n"
-    "- 修复保留 LockedFields，不自动全库解锁、不直接改 NFO 或触发刮削\n\n"
-    "v2.1.6 修复别名与分类封面实际写入\n"
-    "- 别名写入改用 Emby 实际持久化的 ForcedSortName，并在完整条目上回读确认\n"
-    "- 别名缓存升级后自动失效，避免旧缓存跳过修复\n"
-    "- 分类封面上传后回读 ImageTags/ImageInfos，HTTP 204 但未落库时计为失败\n\n"
-    "v2.1.5 新增本地模板分类封面\n"
-    "- 使用 Pillow 固定模板生成 Genre/Tag 封面，不调用 AI\n"
-    "- 支持仅 Genre、仅 Tag 或两类一起生成，并通过原配置反代上传 Emby\n\n"
-    "v2.1.4 补齐 Anime/Cartoon Genre 中文映射\n"
-    "- Anime、Cartoon 统一映射为动画，避免中英文 Genre 混杂\n\n"
-    "v2.1.3 修复条目路径 GET 404 导致写入校验失败\n"
-    "- GET /Items/{id} 返回 404 时改用管理员 Items?Ids 查询回读\n"
-    "- 更新失败不再误用用户接口，避免返回 200 但 Genre/别名未改变\n\n"
-    "v2.1.2 优化媒体库读取与 Emby 兼容回读\n"
-    "- 使用 Recursive 分页读取媒体库，避免逐文件夹请求导致数小时运行\n"
-    "- 管理员条目接口返回 404 时兼容用户接口回读，并保留实际生效校验\n"
-    "\n"
-    "v2.1.1 修复 Emby Genre 更新 DTO\n"
-    "- 仅提交官方支持的 Genres 字段，由 Emby 自动重建 Genre 关联\n"
-    "- 补充常见 Genre 中文映射，并为季名、Tag、别名写入增加生效校验\n"
-    "- 删除单集 Genre 改为递归分页查询，避免逐季逐集串行耗时\n\n"
-    + __plugin__["changelog"]
-)
 
-__plugin__["changelog"] = 'v2.2.0 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
 
-__plugin__["changelog"] = 'v2.2.1 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
 # Emby 的 Genre 通常来自 TMDB，返回值以英文为主。原项目提供了显式
 # Genre 映射，这里保留自定义 JSON 的覆盖能力，并内置常用英文 Genre，
@@ -175,6 +216,7 @@ def _cfg(ctx) -> Dict[str, Any]:
     saved = dict(ctx.config or {})
     c = {**DEFAULTS, **saved}
     return {
+        '_activity': getattr(ctx, 'record_activity', None),
         'emby_server': str(c.get('emby_server', '') or '').strip(),
         'api_key': str(c.get('api_key', '') or '').strip(),
         'user_id': str(c.get('user_id', '') or '').strip(),
@@ -404,6 +446,7 @@ def _get_system_item(cfg: Dict[str, Any], item_id: str, user_id: str = "") -> Di
     raise RuntimeError(f'无法读取 Emby 条目：{item_id}')
 
 
+@_tracked
 def _update_item(cfg: Dict[str, Any], item: Dict[str, Any]) -> None:
     item_id = str(item['Id'])
     # reqformat=json is required by some Emby versions/reverse proxies.  Keep
@@ -414,6 +457,7 @@ def _update_item(cfg: Dict[str, Any], item: Dict[str, Any]) -> None:
     for base in candidates:
         url = f"{base}/emby/Items/{item_id}"
         try:
+            _activity_attempted()
             r = requests.post(url, params=params, headers=_post_headers(cfg['api_key']), json=item, timeout=60)
             r.raise_for_status()
             cfg['_active_server'] = base
@@ -451,6 +495,7 @@ def _update_item(cfg: Dict[str, Any], item: Dict[str, Any]) -> None:
     raise RuntimeError('未配置可用的 Emby 地址')
 
 
+@_tracked(success=lambda value: value is True)
 def _update_item_verified(
     cfg: Dict[str, Any],
     item: Dict[str, Any],
@@ -566,6 +611,7 @@ def _get_lock_repair_children(cfg: Dict[str, Any], parent_id: str) -> List[Dict[
     return result
 
 
+@_tracked
 def _refresh_item(cfg: Dict[str, Any], item_id: str) -> None:
     url = f"{_base_url(cfg['emby_server'])}/emby/Items/{item_id}/Refresh"
     params = {
@@ -576,6 +622,7 @@ def _refresh_item(cfg: Dict[str, Any], item_id: str) -> None:
         'ReplaceAllMetadata': 'false',
         'ReplaceAllImages': 'false',
     }
+    _activity_attempted()
     r = requests.post(url, params=params, timeout=30)
     r.raise_for_status()
 
@@ -1325,7 +1372,7 @@ def _alt_renamer(cfg: Dict[str, Any], ctx=None) -> str:
     skip_cached = 0
     if ctx:
         ctx.log.info(f'[emby_toolbox] 开始别名写入，媒体库: {libs}')
-    
+
     # 批量获取条目以减少 API 调用
     cache = _EMBY_STATE.setdefault(_ALT_CACHE_KEY, {})
     if not isinstance(cache, dict):
@@ -1490,7 +1537,14 @@ def _strm_mediainfo(cfg: Dict[str, Any], ctx=None) -> str:
                     'UserId': user_id,
                 }
                 try:
-                    r = requests.post(url, params=params, headers=_headers(cfg['api_key']), timeout=60)
+                    try:
+                        r = requests.post(url, params=params, headers=_headers(cfg['api_key']), timeout=60)
+                    except Exception:
+                        if callable(cfg.get('_activity')):
+                            cfg['_activity'](success=False)
+                        raise
+                    if callable(cfg.get('_activity')):
+                        cfg['_activity'](success=r.status_code in (200, 204))
                     if r.status_code in (200, 204):
                         count += 1
                     elif ctx:
@@ -1657,6 +1711,7 @@ def _category_image_state(
     raise RuntimeError(f'读取分类封面状态失败（{item.get("Name", item_id)}）')
 
 
+@_tracked(success=lambda result: isinstance(result, dict))
 def _upload_category_cover(cfg: Dict[str, Any], item: Dict[str, Any], kind: str, ctx=None) -> Dict[str, Any]:
     """Upload one deterministic PNG and verify Emby persisted Primary image."""
     item_id = str(item.get('Id') or '').strip()
@@ -1692,6 +1747,7 @@ def _upload_category_cover(cfg: Dict[str, Any], item: Dict[str, Any], kind: str,
         )
         for path in paths:
             try:
+                _activity_attempted()
                 response = requests.post(
                     f'{base}{path}', params={'api_key': cfg['api_key']},
                     headers=headers, data=payload, timeout=60,
@@ -1816,12 +1872,12 @@ async def _previous_setup(ctx):
     if ctx.config.get('enable_auto_schedule', False):
         schedule_cron = ctx.config.get('schedule_cron', '0 3 * * *')
         schedule_funcs = ctx.config.get('schedule_functions', [])
-        
+
         async def scheduled_task():
             ctx.log.info('[emby_toolbox] 定时任务开始执行')
             cfg = _cfg(ctx)
             results = []
-            
+
             for func_name in schedule_funcs:
                 try:
                     ctx.log.info(f'[emby_toolbox] 执行定时任务: {func_name}')
@@ -1850,18 +1906,18 @@ async def _previous_setup(ctx):
                 except Exception as e:
                     ctx.log.error(f'[emby_toolbox] {func_name} 失败: {e}')
                     results.append(f'{func_name}: 失败 - {e}')
-            
+
             summary = '\n'.join(results)
             ctx.log.info(f'[emby_toolbox] 定时任务全部完成')
             _set_last_summary(ctx, f'定时任务完成\n{summary}')
             try:
                 await ctx.notify(
                     {'任务': '定时维护', '状态': '完成', '结果': summary},
-                    category='Emby工具箱',
+                    category='Emby工具箱', count_activity=False,
                 )
             except Exception:
                 pass
-        
+
         try:
             cron_parts = schedule_cron.split()
             if len(cron_parts) == 5:
@@ -1877,11 +1933,11 @@ async def _previous_setup(ctx):
         ok, msg = _validate_basic(cfg)
         if not ok:
             return {'ok': False, 'message': msg}
-        
+
         schedule_funcs = cfg.get('schedule_functions', [])
         if not schedule_funcs:
             return {'ok': False, 'message': '未配置定时执行功能'}
-        
+
         ctx.log.info('[emby_toolbox] 手动执行所有定时功能')
         results = []
         for func_name in schedule_funcs:
@@ -1911,7 +1967,7 @@ async def _previous_setup(ctx):
             except Exception as e:
                 ctx.log.error(f'[emby_toolbox] {func_name} 失败: {e}')
                 results.append(f'{func_name}: 失败 - {e}')
-        
+
         summary = '\n'.join(results)
         _set_last_summary(ctx, summary)
         return {'ok': True, 'message': summary}
@@ -2120,7 +2176,7 @@ async def setup(ctx):
                     for block in results:
                         parts = block.split('\n', 1)
                         rows.append({'项目': parts[0], '内容': parts[1] if len(parts) > 1 else ''})
-                    await asyncio.wait_for(ctx.notify(rows, category='Emby工具箱'), timeout=30)
+                    await asyncio.wait_for(ctx.notify(rows, category='Emby工具箱', count_activity=False), timeout=30)
                 except Exception:
                     ctx.log.warning('[emby_toolbox] 结果通知发送失败', exc_info=True)
         except asyncio.CancelledError:

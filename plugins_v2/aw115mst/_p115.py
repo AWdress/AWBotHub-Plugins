@@ -25,6 +25,7 @@ import time
 from urllib.parse import urlsplit
 
 from . import _files
+from ._activity_stats import attempted as _activity_attempted, tracked as _tracked
 
 
 P115_VERSION = "0.0.9.3.7"
@@ -371,7 +372,7 @@ class P115Adapter:
                     continue
                 cid = await self._find_directory(current, name)
                 if cid is None:
-                    response = await self._call("创建目录", "fs_mkdir", {"cname": name, "pid": current})
+                    response = await self._create_remote_directory(name, current)
                     data = response.get("data") if isinstance(response.get("data"), Mapping) else {}
                     if response.get("state") and data.get("cid") is not None:
                         cid = _pid(data["cid"])
@@ -383,6 +384,12 @@ class P115Adapter:
                 self._directories[cache_key] = cid
                 current = cid
             return current
+
+    @_tracked(success=lambda value: bool(value.get("state") and isinstance(value.get("data"), Mapping) and value["data"].get("cid") is not None))
+    async def _create_remote_directory(self, name, parent):
+        await self._ensure_sdk()
+        _activity_attempted()
+        return await self._call("创建目录", "fs_mkdir", {"cname": name, "pid": parent})
 
     async def _local_snapshot(self, path: Path, root, expected, *, size=None, sha1=None):
         if root is None or expected is None:
@@ -433,6 +440,7 @@ class P115Adapter:
         payload = {"filename": filename, "filesize": size, "fileid": sha1.upper(),
                    "target": f"U_1_{_pid(pid)}", "userid": self._user_id(),
                    "userkey": await self._upload_key()}
+        _activity_attempted()
         response = await self._call("秒传初始化", "upload_init", payload)
         if response.get("status") == 2:
             return response
@@ -463,6 +471,7 @@ class P115Adapter:
                 "pickcode": str(pickcode) if status == 2 else "",
                 "message": "秒传成功" if status == 2 else "需要完整上传"}
 
+    @_tracked(success=lambda result: result.get("status") == 2, skip=lambda result: result.get("status") == 1)
     async def check_rapid_upload(self, filename: str, size: int, sha1: str,
                                  path: str | Path | None = None, pid: int = 0, *,
                                  expected=None, root=None, range_reader=None) -> dict:
@@ -485,6 +494,7 @@ class P115Adapter:
             filename, size, sha1, path, pid, expected=expected, root=root, range_reader=range_reader,
         )
 
+    @_tracked(success=lambda result: result.get("success") is True)
     async def full_upload(self, path: str | Path, pid: int = 0, *,
                           expected=None, root=None, range_reader=None) -> dict:
         """Upload local bytes in bounded OSS parts; never follow a source URL."""

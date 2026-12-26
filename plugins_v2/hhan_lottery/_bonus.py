@@ -220,9 +220,11 @@ async def _gift(ctx, username: str, amount: int, note: str) -> tuple[bool, str]:
         "message": note,
         "bonusgift": str(amount),
     }
+    attempted, succeeded = False, False
     try:
         headers = _headers(cookie)
         async with httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=20.0)) as client:
+            attempted = True
             resp = await client.post(
                 _POST_URL, headers=headers, data=data, follow_redirects=False
             )
@@ -231,10 +233,18 @@ async def _gift(ctx, username: str, amount: int, note: str) -> tuple[bool, str]:
             )
         if redirect_error:
             return False, redirect_error
-        return _feedback(resp, redirected=redirected)
+        outcome = _feedback(resp, redirected=redirected)
+        succeeded = outcome[0]
+        return outcome
+    except asyncio.CancelledError:
+        attempted = False
+        raise
     except Exception as exc:  # noqa: BLE001
         ctx.log.error("[憨憨赠豆] 请求失败：%r", exc)
         return False, f"请求失败：{exc}"
+    finally:
+        if attempted and callable(getattr(ctx, "record_activity", None)):
+            ctx.record_activity(success=succeeded)
 
 
 def _amount(value: str) -> int | None:
@@ -381,6 +391,9 @@ async def _show_result(client, chat_id, status, rich, plain, *, cleanup, delay, 
     except Exception as error:  # noqa: BLE001 - result is already delivered
         log.warning("[憨憨赠豆] 结果已发送，执行提示清理失败（%s）", type(error).__name__)
         cleanup(status, delay)
+
+
+from ._activity_stats import operation as _activity_operation
 
 
 async def setup(ctx):
@@ -543,7 +556,7 @@ async def setup(ctx):
             ctx.log.warning("[憨憨赠豆] 收到官方转赠确认消息，但未找到精确的“确认赠送”按钮")
             return
         try:
-            result = await message.click(x=confirm_position[1], y=confirm_position[0], timeout=10)
+            result = await _activity_operation(ctx, lambda: message.click(x=confirm_position[1], y=confirm_position[0], timeout=10), success=lambda result: result is not None)
             detail = getattr(result, "message", None) or getattr(result, "text", None) or str(result or "已提交")
             ctx.log.info("[憨憨赠豆] 已自动确认转赠：msg=%s result=%s", message.id, detail)
         except Exception as exc:  # noqa: BLE001

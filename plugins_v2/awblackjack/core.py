@@ -15,16 +15,42 @@ import aiomqtt
 
 
 __plugin__ = {
+    'min_platform_version': '2.0.5.3',
+
     "name": "AWBlackJack",
     "id": "awblackjack",
-    "version": '2.0.3',
+    "version": '2.0.4',
     "author": "AWdress",
     "description": "SpringSunday 21 点单账号自动挂机插件，通过 MQTT 与其他实例同步对局状态并协助处理平局。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/awblackjack.png",
     "scope": "standalone",
     "default_enabled": False,
     "requirements": ["aiomqtt>=2.0", "aiohttp>=3.9", "beautifulsoup4>=4.12"],
-    "changelog": "v2.0.2 修复缺少 HTML 解析器时运行失败\n- 页面解析改用 Python 内置 html.parser，不再依赖 lxml\n\nv1.0.1 完整性审查与稳定性修复\n- 修复跨零点挂机时段永远不生效\n- 切换站点账号时不再恢复上一账号的等待局和队友状态\n- 工作任务异常时限速重连，避免空转与日志刷屏\n- 加强 MQTT 地址、端口和数值配置校验\n- 停止进程时等待日志读取任务完整回收\n\nv1.0.0 初始迁移\n- 完整迁移 AWBlackJack 单账号挂机、自动抓牌、对战和平局协助逻辑\n- 保留 MQTT 跨实例状态同步，每个插件实例仅运行一个站点账号\n- 配置、日志、运行目录与生命周期接入 AWBotHub 平台\n- 支持连接测试、后台重启、崩溃自动拉起和平台错误通知",
+    "changelog": (
+        'v2.0.4 适配业务操作统计\n'
+        '- 按实际业务提交结果上报，空检查、已完成和去重不计数，附带状态通知不重复计数。\n'
+        '- 需要 AWBotHub 2.0.5.3 或更新版本。\n'
+        '\n'
+        'v2.0.3 精简配置说明\n'
+        '- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n'
+        '- 配置项、默认值及业务行为保持不变\n'
+        '\n'
+        'v2.0.2 修复缺少 HTML 解析器时运行失败\n'
+        '- 页面解析改用 Python 内置 html.parser，不再依赖 lxml\n'
+        '\n'
+        'v1.0.1 完整性审查与稳定性修复\n'
+        '- 修复跨零点挂机时段永远不生效\n'
+        '- 切换站点账号时不再恢复上一账号的等待局和队友状态\n'
+        '- 工作任务异常时限速重连，避免空转与日志刷屏\n'
+        '- 加强 MQTT 地址、端口和数值配置校验\n'
+        '- 停止进程时等待日志读取任务完整回收\n'
+        '\n'
+        'v1.0.0 初始迁移\n'
+        '- 完整迁移 AWBlackJack 单账号挂机、自动抓牌、对战和平局协助逻辑\n'
+        '- 保留 MQTT 跨实例状态同步，每个插件实例仅运行一个站点账号\n'
+        '- 配置、日志、运行目录与生命周期接入 AWBotHub 平台\n'
+        '- 支持连接测试、后台重启、崩溃自动拉起和平台错误通知'
+    ),
     "config_schema": {
         "enabled": {
             "type": "boolean", "default": False, "label": "启用自动挂机",
@@ -159,7 +185,6 @@ __plugin__ = {
     },
 }
 
-__plugin__["changelog"] = 'v2.0.3 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
 
 _process: asyncio.subprocess.Process | None = None
@@ -339,12 +364,26 @@ def _validate_config(cfg: dict) -> list[str]:
 
 
 async def _read_stream(ctx, stream, level: str):
+    last_activity = 0
     while True:
         line = await stream.readline()
         if not line:
             return
         text = line.decode("utf-8", errors="replace").strip()
         if not text:
+            continue
+        if level == "info" and text.startswith("AWB_ACTIVITY_V1 "):
+            try:
+                event = json.loads(text[len("AWB_ACTIVITY_V1 "):])
+                sequence = event.get("seq")
+                success = event.get("success")
+                if type(sequence) is int and sequence > last_activity and type(success) is bool:
+                    last_activity = sequence
+                    recorder = getattr(ctx, "record_activity", None)
+                    if callable(recorder):
+                        recorder(success=success)
+            except (ValueError, TypeError, AttributeError):
+                ctx.log.warning("AWBlackJack 收到无效统计事件，已忽略")
             continue
         history = _state.get("recent_logs", [])
         if not isinstance(history, list):
@@ -425,7 +464,7 @@ async def _supervise(ctx):
             try:
                 await ctx.notify(
                     {"状态": "挂机进程异常退出", "退出代码": code},
-                    level="error", category="运行状态",
+                    level="error", category="运行状态", count_activity=False,
                 )
             except Exception as exc:
                 ctx.log.warning("AWBlackJack 异常通知失败：%r", exc)
@@ -454,7 +493,7 @@ async def _handle_alert(ctx, cfg: dict, payload: dict) -> None:
             await ctx.notify(
                 {"协助结果": str(payload.get("message") or "平局协助失败")},
                 level="warning",
-                category="平局协同",
+                category="平局协同", count_activity=False,
             )
         except Exception as exc:
             ctx.log.warning("AWBlackJack 平局协助通知失败：%r", exc)

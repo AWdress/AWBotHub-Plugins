@@ -2,6 +2,7 @@
 from ...core.runtime import get_runtime
 from ...enums import DownloadClientEnum
 from .base import BaseDownloader
+from ...._activity_stats import attempted as _activity_attempted, tracked as _tracked
 
 
 class QBitTorrentClient(BaseDownloader):
@@ -33,10 +34,12 @@ class QBitTorrentClient(BaseDownloader):
         self.cookies = dict(response.cookies)
         return True
 
+    @_tracked
     def download(self, magnet, save_path):
         get_runtime().require_download()
         if not self.login_qb():
             return False, 'qBittorrent 认证失败'
+        _activity_attempted()
         response = self._request('POST', '/api/v2/torrents/add', data={
             'urls': magnet, 'savepath': save_path,
         })

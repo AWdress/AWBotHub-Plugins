@@ -18,6 +18,7 @@ import asyncio
 from typing import Optional, Tuple
 
 import httpx
+from ._activity_stats import attempted as _activity_attempted, tracked as _tracked
 
 BASE = "https://zhuque.in"
 
@@ -69,10 +70,11 @@ def _headers(cookie: str, xcsrf: str) -> dict:
 class ZhuqueAPI:
     """朱雀站点 HTTP 封装。每次实例化读取一次 cookie/xcsrf（调用方传入）。"""
 
-    def __init__(self, cookie: str, xcsrf: str, log=None):
+    def __init__(self, cookie: str, xcsrf: str, log=None, *, activity=None):
         self._cookie = cookie
         self._xcsrf = xcsrf
         self._log = log
+        self.record_activity = activity
 
     def _warn(self, *a):
         if self._log:
@@ -107,9 +109,11 @@ class ZhuqueAPI:
         return None
 
     # ── 大转盘单抽 ────────────────────────────────────────────────────────
+    @_tracked(success=lambda value: type(value) is int)
     async def spin_once(self, client: httpx.AsyncClient) -> Optional[int]:
         """转一次大转盘，返回奖品索引（int）或 None。复用传入的 client 以提速。"""
         try:
+            _activity_attempted()
             resp = await client.post(URL_SPIN, headers=_headers(self._cookie, self._xcsrf))
             if resp.status_code != 200:
                 self._warn("转盘请求失败 status=%s", resp.status_code)
@@ -121,11 +125,13 @@ class ZhuqueAPI:
             return None
 
     # ── 魔法卡释放（原神角色技能）────────────────────────────────────────
+    @_tracked(success=lambda value: isinstance(value, tuple) and "SUCCESS" in value[0])
     async def fire_genshin(self) -> Optional[Tuple[str, float]]:
         """释放魔法卡，返回 (code, bonus) 或 None。code 含 'SUCCESS' 表示成功。"""
         headers = _headers(self._cookie, self._xcsrf)
         try:
             async with httpx.AsyncClient(timeout=20) as client:
+                _activity_attempted()
                 resp = await client.post(URL_FIRE, headers=headers, json={"all": 1})
             if resp.status_code != 200:
                 self._warn("魔法卡释放失败 status=%s", resp.status_code)
@@ -165,9 +171,14 @@ class ZhuqueAPI:
         try:
             async with httpx.AsyncClient(timeout=20) as client:
                 for _ in range(number):
-                    resp = await client.post(URL_RECYCLE, headers=headers, json={"id": card_id})
-                    if resp.status_code == 200 and resp.json().get("code"):
+                    if await self._recycle_once(client, headers, card_id):
                         success += 1
         except (httpx.HTTPError, ValueError, TypeError) as e:
             self._warn("道具回收异常: %s", e)
         return success
+
+    @_tracked
+    async def _recycle_once(self, client, headers, card_id):
+        _activity_attempted()
+        resp = await client.post(URL_RECYCLE, headers=headers, json={"id": card_id})
+        return bool(resp.status_code == 200 and resp.json().get("code"))

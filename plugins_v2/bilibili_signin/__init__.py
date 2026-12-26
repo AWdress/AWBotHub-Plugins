@@ -12,40 +12,77 @@ import requests
 
 
 __plugin__ = {
+    'min_platform_version': '2.0.5.3',
+
     "name": "B站每日综合签到",
     "id": "bilibili_signin",
-    "version": '0.1.7',
+    "version": '0.1.8',
     "author": "AWdress",
     "description": "使用 B 站 Cookie 完成分享、观看心跳、直播、漫画等每日签到，逐项显示结果和失败原因并推送账号状态。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/bilibili_signin/logo.png",
     "changelog": (
-        "v0.1.2 精简签到通知\n"
-        "- 通知仅显示失败项目、简短错误码和完成/跳过数量，避免长错误日志撑开表格\n"
-        "- 限制通知详情长度，完整原因继续保留在运行日志、最近结果和历史记录中\n\n"
-        "v0.1.1 显示具体失败项目\n"
-        "- 通知、立即执行、最近结果和历史逐项显示签到状态、HTTP 状态及业务错误码\n"
-        "- 分享、观看、直播和漫画独立处理，单项异常或缺少 bili_jct 不再中断其他项目\n"
-        "- 漫读券查询失败仅提示查询异常，不再覆盖已完成的签到结果\n"
-        "- 修复历史时间和明细丢失，收紧成功、已签到及活动下线判定\n\n"
-        "v0.1.0 修复 B 站综合签到\n"
-        "- 动态视频接口为空时使用公开视频详情兜底，补齐 cid 与观看心跳参数\n"
-        "- 直播签到活动下线时标记为跳过，不再导致整轮失败\n\n"
-        "v0.0.9 修复保存后账号列表恢复\n"
-        "- 不再对整个账号列表做脱敏，避免平台读取时变成 ******** 导致账号行消失\n"
-        "- 每行 Cookie 继续使用 password 字段默认隐藏并支持眼睛查看\n\n"
-        "v0.0.8 修复残留 Cookie 导致保存失败\n"
-        "- 兼容清理旧配置中的顶层 Cookie 键，避免平台提示包含未声明配置项\n"
-        "- 旧 Cookie 启动时自动转入首个账号并清空隐藏旧字段，界面仍保持逐账号配置\n\n"
-        "v0.0.7 修复原生配置保存\n"
-        "- 显式声明使用平台原生 schema 渲染，确保保存按钮绑定标准配置提交流程\n"
-        "- 保持逐账号名称与 Cookie 字段及独立显隐功能\n\n"
-        "v0.0.6 修复账号配置界面\n"
-        "- 使用平台原生逐账号列表配置，账号名称与 Cookie 分开填写\n"
-        "- Cookie 默认隐藏，每个账号独立支持眼睛显示/隐藏、添加与删除\n\n"
-        "v0.0.1 首次发布\n"
-        "- 接入分享、观看心跳、直播签到和漫画签到接口\n"
-        "- 支持多账号 Cookie、定时 Cron、立即执行、硬币/等级/漫读券信息和富文本通知\n"
-        "- 仅依据 B 站接口 code 与明确重复签到提示判断结果"
+        (
+        'v0.1.8 适配业务操作统计\n'
+        '- 按实际业务提交结果上报，空检查、已完成和去重不计数，附带状态通知不重复计数。\n'
+        '- 需要 AWBotHub 2.0.5.3 或更新版本。\n'
+        '\n'
+        'v0.1.7 精简配置说明\n'
+        '- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n'
+        '- 配置项、默认值及业务行为保持不变\n'
+        '\n'
+        'v0.1.6 自动使用同账号的同步登录信息\n'
+        '- 每轮优先读取平台已同步的同账号 Cookie，不再一直使用旧手填凭据\n'
+        '- 按 DedeUserID 匹配并校验官网实际登录账号，不串号、不混用新旧认证字段\n'
+        '- 同步不可用或未匹配时保留手填 Cookie，不覆盖配置、不重复提交分享\n'
+        '\n'
+        'v0.1.5 修复分享与观看的视频候选隔离\n'
+        '- 分享和观看分别选取有效 aid/cid，首个视频缺字段时继续检查后续候选\n'
+        '- 分享不再依赖观看的 cid，保留各自视频来源与单次提交保护\n'
+        '- 配置和失败详情补充 -403 排查说明，官网拒绝或未完成不记为成功\n'
+        '\n'
+        'v0.1.4 修复分享签到请求与完成核验\n'
+        '- 分享前检查今日任务，已完成不重复提交\n'
+        '- 使用视频 aid 与视频页来源提交，失败后只读复核今日状态\n'
+        '- 保留账号异常等业务失败，不重试分享且不影响其他签到\n'
+        '\n'
+        'v0.1.3 新增只读仪表盘卡片\n'
+        '- 新增仪表盘签到结果卡片，展示最近成功与未成功账号数量，不包含账号信息\n'
+        '\n'
+        'v0.1.2 精简签到通知\n'
+        '- 通知仅显示失败项目、简短错误码和完成/跳过数量，避免长错误日志撑开表格\n'
+        '- 限制通知详情长度，完整原因继续保留在运行日志、最近结果和历史记录中\n'
+        '\n'
+        'v0.1.1 显示具体失败项目\n'
+        '- 通知、立即执行、最近结果和历史逐项显示签到状态、HTTP 状态及业务错误码\n'
+        '- 分享、观看、直播和漫画独立处理，单项异常或缺少 bili_jct 不再中断其他项目\n'
+        '- 漫读券查询失败仅提示查询异常，不再覆盖已完成的签到结果\n'
+        '- 修复历史时间和明细丢失，收紧成功、已签到及活动下线判定\n'
+        '\n'
+        'v0.1.0 修复 B 站综合签到\n'
+        '- 动态视频接口为空时使用公开视频详情兜底，补齐 cid 与观看心跳参数\n'
+        '- 直播签到活动下线时标记为跳过，不再导致整轮失败\n'
+        '\n'
+        'v0.0.9 修复保存后账号列表恢复\n'
+        '- 不再对整个账号列表做脱敏，避免平台读取时变成 ******** 导致账号行消失\n'
+        '- 每行 Cookie 继续使用 password 字段默认隐藏并支持眼睛查看\n'
+        '\n'
+        'v0.0.8 修复残留 Cookie 导致保存失败\n'
+        '- 兼容清理旧配置中的顶层 Cookie 键，避免平台提示包含未声明配置项\n'
+        '- 旧 Cookie 启动时自动转入首个账号并清空隐藏旧字段，界面仍保持逐账号配置\n'
+        '\n'
+        'v0.0.7 修复原生配置保存\n'
+        '- 显式声明使用平台原生 schema 渲染，确保保存按钮绑定标准配置提交流程\n'
+        '- 保持逐账号名称与 Cookie 字段及独立显隐功能\n'
+        '\n'
+        'v0.0.6 修复账号配置界面\n'
+        '- 使用平台原生逐账号列表配置，账号名称与 Cookie 分开填写\n'
+        '- Cookie 默认隐藏，每个账号独立支持眼睛显示/隐藏、添加与删除\n'
+        '\n'
+        'v0.0.1 首次发布\n'
+        '- 接入分享、观看心跳、直播签到和漫画签到接口\n'
+        '- 支持多账号 Cookie、定时 Cron、立即执行、硬币/等级/漫读券信息和富文本通知\n'
+        '- 仅依据 B 站接口 code 与明确重复签到提示判断结果'
+    )
     ),
     "scope": "standalone",
     "plugin_api_version": 2,
@@ -354,9 +391,10 @@ def _daily_share_completed(session, timeout: int) -> bool | None:
         return None
 
 
-def _signin_one(account: Dict[str, str], enabled: Dict[str, bool], delay: int, timeout: int, log=None) -> Dict[str, Any]:
+def _signin_one(account: Dict[str, str], enabled: Dict[str, bool], delay: int, timeout: int, log=None, *, activity=None) -> Dict[str, Any]:
     name = account.get("name") or "默认账号"
     result: Dict[str, Any] = {"name": name, "ok": False, "actions": [], "warnings": []}
+    activities: list[bool] = []
     if not any(enabled.get(key) for key in ("share", "heartbeat", "live", "manga")):
         return _finish_result(result)
     session = requests.Session()
@@ -386,7 +424,9 @@ def _signin_one(account: Dict[str, str], enabled: Dict[str, bool], delay: int, t
                        "exp": level_exp.get("current_exp", "-")})
         csrf = next((c.value for c in session.cookies if c.name == "bili_jct"), "")
 
-        def record(label: str, status: str, message: str):
+        def record(label: str, status: str, message: str, *, attempted=False):
+            if attempted and status not in {"已签到", "跳过"} and callable(activity):
+                activities.append(status == "已完成")
             result["actions"].append({"项目": label, "状态": status, "详情": message})
             if log:
                 (log.warning if status == "失败" else log.info)(
@@ -404,11 +444,11 @@ def _signin_one(account: Dict[str, str], enabled: Dict[str, bool], delay: int, t
                 if live_offline:
                     record(label, "跳过", message)
                 elif _api_ok(body, http_status=response.status_code):
-                    record(label, "已签到" if _already_done(body) else "已完成", _response_detail(response, body))
+                    record(label, "已签到" if _already_done(body) else "已完成", _response_detail(response, body), attempted=True)
                 else:
-                    record(label, "失败", _response_detail(response, body))
+                    record(label, "失败", _response_detail(response, body), attempted=True)
             except Exception as exc:  # One task must not prevent other independent check-ins.
-                record(label, "失败", _request_error(exc))
+                record(label, "失败", _request_error(exc), attempted=True)
             if delay:
                 time.sleep(delay)
 
@@ -467,19 +507,19 @@ def _signin_one(account: Dict[str, str], enabled: Dict[str, bool], delay: int, t
                     }, headers={"Referer": f"https://www.bilibili.com/video/{share_bvid}/"}, timeout=timeout)
                     body = _json(response)
                     if _api_ok(body, http_status=response.status_code):
-                        record("分享签到", "已签到" if _already_done(body) else "已完成", _response_detail(response, body))
+                        record("分享签到", "已签到" if _already_done(body) else "已完成", _response_detail(response, body), attempted=True)
                     elif _daily_share_completed(session, timeout) is True:
                         record("分享签到", "已签到", "B站今日任务已确认分享完成；本次请求返回：" + _response_detail(response, body))
                     else:
                         detail = _response_detail(response, body)
                         if str(body.get("code")) == "-403":
                             detail += "；B站拒绝本次分享，请先在官网检查账号提示与分享功能；登录有效不代表分享可用，今日任务未确认完成，不重复提交"
-                        record("分享签到", "失败", detail)
+                        record("分享签到", "失败", detail, attempted=True)
                 except Exception as exc:
                     if _daily_share_completed(session, timeout) is True:
                         record("分享签到", "已签到", "B站今日任务已确认分享完成；本次请求异常：" + _request_error(exc))
                     else:
-                        record("分享签到", "失败", _request_error(exc))
+                        record("分享签到", "失败", _request_error(exc), attempted=True)
                 if delay:
                     time.sleep(delay)
             else:
@@ -516,29 +556,13 @@ def _signin_one(account: Dict[str, str], enabled: Dict[str, bool], delay: int, t
         return {**result, "ok": False, "message": f"账号信息处理失败（{type(exc).__name__}）"}
     finally:
         session.close()
+        # Keep reporting outside business exception handlers: a stopped context
+        # must not be converted into a second failed operation.
+        for success in activities:
+            activity(success=success)
 
 
-__plugin__["changelog"] = "v0.1.3 新增只读仪表盘卡片\n- 新增仪表盘签到结果卡片，展示最近成功与未成功账号数量，不包含账号信息\n\n" + __plugin__["changelog"]
-__plugin__["changelog"] = (
-    "v0.1.4 修复分享签到请求与完成核验\n"
-    "- 分享前检查今日任务，已完成不重复提交\n"
-    "- 使用视频 aid 与视频页来源提交，失败后只读复核今日状态\n"
-    "- 保留账号异常等业务失败，不重试分享且不影响其他签到\n\n"
-) + __plugin__["changelog"]
-__plugin__["changelog"] = (
-    "v0.1.5 修复分享与观看的视频候选隔离\n"
-    "- 分享和观看分别选取有效 aid/cid，首个视频缺字段时继续检查后续候选\n"
-    "- 分享不再依赖观看的 cid，保留各自视频来源与单次提交保护\n"
-    "- 配置和失败详情补充 -403 排查说明，官网拒绝或未完成不记为成功\n\n"
-) + __plugin__["changelog"]
-__plugin__["changelog"] = (
-    "v0.1.6 自动使用同账号的同步登录信息\n"
-    "- 每轮优先读取平台已同步的同账号 Cookie，不再一直使用旧手填凭据\n"
-    "- 按 DedeUserID 匹配并校验官网实际登录账号，不串号、不混用新旧认证字段\n"
-    "- 同步不可用或未匹配时保留手填 Cookie，不覆盖配置、不重复提交分享\n\n"
-) + __plugin__["changelog"]
 
-__plugin__["changelog"] = 'v0.1.7 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
 async def setup(ctx):
     global _run_lock
@@ -616,13 +640,13 @@ async def setup(ctx):
             ctx.log.info("[B站每日综合签到] 开始执行，来源=%s，账号=%d", source, len(accounts))
             if any(enabled.values()):
                 accounts = await _accounts_with_synced_cookies(ctx, accounts)
-            results = await asyncio.gather(*(asyncio.to_thread(_signin_one, account, enabled, delay, timeout, ctx.log) for account in accounts))
+            results = await asyncio.gather(*(asyncio.to_thread(_signin_one, account, enabled, delay, timeout, ctx.log, activity=getattr(ctx, "record_activity", None)) for account in accounts))
             await save_results(results, source)
             if ctx.config.get("notify", True):
                 rows = []
                 for item in results:
                     rows.append({"账号": item.get("name", "-"), "状态": "成功" if item.get("ok") else "失败", "等级": item.get("level", "-"), "硬币": item.get("coin", "-"), "漫读券": item.get("manga", "-"), "详情": _notification_details(item)})
-                try: await asyncio.wait_for(ctx.notify(rows, category="B站每日综合签到"), timeout=30)
+                try: await asyncio.wait_for(ctx.notify(rows, category="B站每日综合签到", count_activity=False), timeout=30)
                 except Exception as exc: ctx.log.warning("[B站每日综合签到] 通知发送失败：%r", exc)
             ok_count = sum(bool(item.get("ok")) for item in results)
             (ctx.log.info if ok_count == len(results) else ctx.log.warning)("[B站每日综合签到] 完成：成功 %d/%d", ok_count, len(results))

@@ -26,12 +26,68 @@ from collections import deque
 from datetime import datetime
 
 __plugin__ = {
+    'min_platform_version': '2.0.5.3',
+
     "name": "AWPulse 色花堂助手",
     "id": "awpulse",
-    "version": '2.1.2',
+    "version": '2.1.3',
     "author": "AWdress",
     "description": "色花堂论坛自动化：登录/每日签到/智能回复/平台AI回复与帖子过滤/自动发帖/消息统计。基于平台内置浏览器(headless)，定时运行+结果推送，自带 Vue 管理界面。",
-    "changelog": "v2.0.10 修复缺少 HTML 解析器时运行失败\n- 页面解析改用 Python 内置 html.parser，不再依赖 lxml\n\nv1.2.1 修复验证码结束后未提交签到\n- 签到状态只读取真实按钮，避免页面统计文字干扰判断\n- 状态确认加入防缓存参数，确保读取服务端最新结果\n- 验证结束后仍明确未签到时仅受控重试一次\n\nv1.2.0 修复定时任务结束后仍显示运行中\n- 定时触发只负责投递平台托管后台任务，计划任务状态会立即正常结束\n- 通知增加 30 秒超时，任务取消时强制复位 Vue 运行状态\n\nv1.1.9 优化计划任务名称\n- 计划任务明确显示“色花堂自动化”，便于在平台任务列表中辨认\n\nv1.1.8 修复 Docker 定时任务时区\n- Cron 与每日时刻统一绑定平台的 Asia/Shanghai 时区，不再随容器 UTC 时区偏移 8 小时\n- 过滤重复时刻并严格校验小时、分钟，注册日志输出实际下次运行时间\n\nv1.1.7 提升点选验证码识别率\n- 连续中文提示按实际点击顺序拆分，不再把整句误当成一个目标\n- DOM 取不到提示时自动 OCR 验证码提示小图\n- 任一目标无法可靠匹配时放弃本轮等待新题，不再乱点全部候选消耗次数\n\nv1.1.6 加固验证码成功判定\n- 监听验证码 XHR/fetch 响应，优先采用服务端明确的验证成功或失败结果\n- 不再仅凭验证码弹窗消失判定通过，未知结果交由签到页最终状态确认\n- 验证窗口关闭但响应不可读时使用中性日志，避免误报识别成功\n\nv1.1.5 修复签到结果确认\n- 验证码通过后使用退避轮询刷新签到状态，不再盲目重复点击触发频率限制\n- 签到失败会正确向上返回，整轮运行和通知不再误报成功\n- 修复签到失败调试文件目录未定义的问题",
+    "changelog": (
+        'v2.1.3 适配业务操作统计\n'
+        '- 按实际业务提交结果上报，空检查、已完成和去重不计数，附带状态通知不重复计数。\n'
+        '- 需要 AWBotHub 2.0.5.3 或更新版本。\n'
+        '\n'
+        'v2.1.2 精简配置说明\n'
+        '- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n'
+        '- 配置项、默认值及业务行为保持不变\n'
+        '\n'
+        'v2.1.1 接入平台 UI 工具箱\n'
+        '- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n'
+        '- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n'
+        '\n'
+        'v2.1.0 适配官方访问确认页\n'
+        '- 支持“确认访问 / Continue”入口，保留原有登录和签到流程\n'
+        '- 确认后返回原登录或资料页面，兼容已保存登录状态\n'
+        '- 仅点击明确可见的确认控件，失败不误报成功或反复点击\n'
+        '\n'
+        'v2.0.11 适配仪表盘与独立功能页\n'
+        '- 新增论坛工作台和本地统计卡片；显式隔离实例数据路径与日志，不再使用进程共享路径环境变量\n'
+        '\n'
+        'v2.0.10 修复缺少 HTML 解析器时运行失败\n'
+        '- 页面解析改用 Python 内置 html.parser，不再依赖 lxml\n'
+        '\n'
+        'v1.2.1 修复验证码结束后未提交签到\n'
+        '- 签到状态只读取真实按钮，避免页面统计文字干扰判断\n'
+        '- 状态确认加入防缓存参数，确保读取服务端最新结果\n'
+        '- 验证结束后仍明确未签到时仅受控重试一次\n'
+        '\n'
+        'v1.2.0 修复定时任务结束后仍显示运行中\n'
+        '- 定时触发只负责投递平台托管后台任务，计划任务状态会立即正常结束\n'
+        '- 通知增加 30 秒超时，任务取消时强制复位 Vue 运行状态\n'
+        '\n'
+        'v1.1.9 优化计划任务名称\n'
+        '- 计划任务明确显示“色花堂自动化”，便于在平台任务列表中辨认\n'
+        '\n'
+        'v1.1.8 修复 Docker 定时任务时区\n'
+        '- Cron 与每日时刻统一绑定平台的 Asia/Shanghai 时区，不再随容器 UTC 时区偏移 8 小时\n'
+        '- 过滤重复时刻并严格校验小时、分钟，注册日志输出实际下次运行时间\n'
+        '\n'
+        'v1.1.7 提升点选验证码识别率\n'
+        '- 连续中文提示按实际点击顺序拆分，不再把整句误当成一个目标\n'
+        '- DOM 取不到提示时自动 OCR 验证码提示小图\n'
+        '- 任一目标无法可靠匹配时放弃本轮等待新题，不再乱点全部候选消耗次数\n'
+        '\n'
+        'v1.1.6 加固验证码成功判定\n'
+        '- 监听验证码 XHR/fetch 响应，优先采用服务端明确的验证成功或失败结果\n'
+        '- 不再仅凭验证码弹窗消失判定通过，未知结果交由签到页最终状态确认\n'
+        '- 验证窗口关闭但响应不可读时使用中性日志，避免误报识别成功\n'
+        '\n'
+        'v1.1.5 修复签到结果确认\n'
+        '- 验证码通过后使用退避轮询刷新签到状态，不再盲目重复点击触发频率限制\n'
+        '- 签到失败会正确向上返回，整轮运行和通知不再误报成功\n'
+        '- 修复签到失败调试文件目录未定义的问题'
+    ),
     "scope": "standalone",
     "default_enabled": False,
     "render_mode": "vue",
@@ -205,6 +261,7 @@ def _effective_cfg(ctx) -> dict:
     if isinstance(cfg.get("proxy"), dict):
         cfg["proxy"] = {key: value for key, value in cfg["proxy"].items() if key != "use_for_ai"}
     # 容器内无显示器：无论用户如何配置，强制 headless。
+    cfg["_activity"] = getattr(ctx, "record_activity", None)
     cfg["headless"] = True
     return cfg
 
@@ -251,7 +308,7 @@ async def _run(ctx, label: str) -> str:
         if cfg.get("notify", True):
             try:
                 await asyncio.wait_for(
-                    ctx.notify({"任务": label, "状态": "已跳过", "详情": msg}, level="warning", category="AWPulse"),
+                    ctx.notify({"任务": label, "状态": "已跳过", "详情": msg}, level="warning", category="AWPulse", count_activity=False),
                     timeout=30,
                 )
             except Exception as e:  # noqa: BLE001
@@ -274,7 +331,7 @@ async def _run(ctx, label: str) -> str:
         if cfg.get("notify", True):
             try:
                 await asyncio.wait_for(
-                    ctx.notify({"状态": "运行异常", "详情": str(e)}, level="error", category="AWPulse"),
+                    ctx.notify({"状态": "运行异常", "详情": str(e)}, level="error", category="AWPulse", count_activity=False),
                     timeout=30,
                 )
             except Exception:
@@ -309,7 +366,7 @@ async def _run(ctx, label: str) -> str:
                 ctx.notify(
                     rows or [{"项目": "详情", "内容": "暂无内容"}],
                     level="success" if ok else "error",
-                    category="AWPulse",
+                    category="AWPulse", count_activity=False,
                 ),
                 timeout=30,
             )
@@ -416,19 +473,9 @@ def _cron_specs(cfg: dict):
     return specs
 
 
-__plugin__["changelog"] = "v2.0.11 适配仪表盘与独立功能页\n- 新增论坛工作台和本地统计卡片；显式隔离实例数据路径与日志，不再使用进程共享路径环境变量\n\n" + __plugin__["changelog"]
 
-__plugin__["changelog"] = (
-    "v2.1.0 适配官方访问确认页\n"
-    "- 支持“确认访问 / Continue”入口，保留原有登录和签到流程\n"
-    "- 确认后返回原登录或资料页面，兼容已保存登录状态\n"
-    "- 仅点击明确可见的确认控件，失败不误报成功或反复点击\n\n"
-    + __plugin__["changelog"]
-)
 
-__plugin__["changelog"] = 'v2.1.1 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
 
-__plugin__["changelog"] = 'v2.1.2 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
 async def setup(ctx):
     global _log_handler

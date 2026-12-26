@@ -24,6 +24,8 @@ from telethon import Button
 import httpx
 from bs4 import BeautifulSoup
 
+from ._activity_stats import attempted as _activity_attempted, tracked as _tracked
+
 
 _CHANGELOG_V2_0_13 = (
     "v2.0.13 修复 Cloudflare Turnstile 完整流程\n"
@@ -164,13 +166,245 @@ _CHANGELOG_V2_0_12 = (
 __plugin__ = {
     "name": "PT站自动签到",
     "id": "pt_multi_checkin",
-    "version": '2.8.8',
+    "version": '2.8.9',
     "author": "AWdress",
     "description": "多 PT 站自动签到中心，统一使用平台 Cookie 与 CloakBrowser，提供 Vue 管理界面。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/pt_checkin_v2.svg",
-    "changelog": "v2.7.17 iOS 风格配置页\n- 更新分组、控件与交互反馈，兼容平台透明主题与减少动态效果\n- 保留已有配置、默认值与业务接口\n\nv2.0.11 对齐 CloakBrowser 官方 Turnstile 流程\n- Audiences 与 OurBits 使用 Preview 持久会话、代理 GeoIP 和原生验证流程\n- 移除固定语言与代理出口不一致、显式重建控件和高频 CDP 等待\n- 清理前端隐藏文件，修复插件路径安全检查失败\n\nv2.0.10 修复签到参数显示不完整\n- 数字输入框保留稳定宽度，避免浏览器步进控件遮挡数值\n- 重试间隔单位改为独立布局，窄窗口自动换行且不再与数值重叠\n\nv2.0.9 修复 Audiences Docker 自动验证\n- 改用真正的 CloakBrowser 持久 profile 与固定指纹，避免 Cloudflare Cookie 和随机指纹错配\n- Audiences 只等待托管验证自动签发令牌，不再误点空的 Turnstile 外层容器\n- 控件未初始化时重新加载官方 API 并显式渲染，超时日志补充脚本、指纹和控件状态\n\nv2.0.8 修复 OurBits 与 TJUPT CloakBrowser 签到\n- OurBits 适配新的 form#attendance Turnstile，并只接受真实提交回执\n- TJUPT 保留 CloakBrowser 会话，改由已解析 DOM 元素提交表单，避免拟人层重复解析链式选择器\n\nv2.0.7 修复 OurBits、U2 与 Audiences 实际签到\n- OurBits 删除普通首页导航的成功推断，只接受站点明确签到状态或回执\n- U2 不再调用 AI 识图，直接任选一项提交；答错获得 1 UCoin 仍计为签到成功\n- Audiences 浏览器整轮限制为 30 秒，无结果立即跳过并关闭当前上下文\n\nv2.0.6 修复 Audiences 与 U2 签到\n- Audiences 改用真实 CloakBrowser 指纹与持久 storage_state，复用 Cloudflare 验证会话\n- CookieCloud 最新 Cookie 覆盖同名旧值，未同步的 Cloudflare 通行状态由持久上下文保留\n- U2 正确识别“回答错误但获得 1 UCoin”为已完成签到，不再误报失败\n\nv2.0.5 恢复 OurBits 首页签到确认\n- 将旧版已验证的首页回执判定迁入平台原生核心\n- 签到后跳回站点根页且签到入口消失时确认已完成\n- HTTP、CloakBrowser 和结果回查使用同一严格条件，不把登录页或未签到首页误报成功\n\nv2.0.4 TJUPT AI 完全自动化\n- 启用 tjupt_ai_assist 时，AI 识别后直接自动提交答案\n- AI 识别失败时自动回退到 Telegram 手动选择模式\n- 优化 AI prompt，要求直接返回选项序号\n- 增强日志输出，记录 AI 识别过程和结果\n\nv2.0.3 修复 U2 签到提交\n- U2 跳过会被安全策略拒绝的轻量 HTTP 提交，直接使用 CloakBrowser\n- 改用真实浏览器表单按钮提交验证答案，并绕过缓存回查首页状态\n- 补充错误答案与过期验证识别，避免未确认状态重复误报",
+    "changelog": (
+        'v2.8.9 适配业务操作统计\n'
+        '- 按实际业务提交结果上报，空检查、已完成和去重不计数，附带状态通知不重复计数。\n'
+        '- 需要 AWBotHub 2.0.5.3 或更新版本。\n'
+        '\n'
+        'v2.8.8 修复北洋园浏览器签到流程\n'
+        '- Cookie 写入站点根路径，确保新版 /api/v2 请求保持登录态\n'
+        '- 北洋园不再强制依赖 GeoIP 数据库，内部浏览器包也可启动\n'
+        '- 精确选择提交按钮，避免误点“换题”控件\n'
+        '\n'
+        'v2.8.7 修复北洋园选项重复识别\n'
+        '- 新版页面优先读取可见 role=radio，跳过同一选项对应的隐藏 input\n'
+        '- 保留旧版原生 radio 回退和提交前题目变化校验\n'
+        '\n'
+        'v2.8.6 修复北洋园未签到被误判成功\n'
+        '- 忽略页面常驻的“今日签到排名”等统计文案，只接受明确当天已签到或本次回执\n'
+        '\n'
+        'v2.8.5 适配北洋园新版签到页与海报识别\n'
+        '- 北洋园改用 /v2/attendance 单页签到页，等待异步状态和题目加载后再提交\n'
+        '- 兼容新版 role=radio 选项控件，使用真实点击更新页面状态后提交\n'
+        '- 优先读取题目专用海报，避免误取 Logo、头像或其他页面图片\n'
+        '- 保留候选项校验、题目变化保护、AI 重试和严格签到结果确认\n'
+        '\n'
+        'v2.8.4 精简配置说明\n'
+        '- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n'
+        '- 配置项、默认值及业务行为保持不变\n'
+        '\n'
+        'v2.8.3 接入平台 UI 工具箱\n'
+        '- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n'
+        '- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n'
+        '\n'
+        'v2.8.2 恢复猪猪 Cloudflare 验证流程\n'
+        '- 撤回阿里云拼图适配，恢复 Cloudflare 原生控件检测与结果等待\n'
+        '- 验证窗口加载中不再被旧互锁永久停用，保留居中弹窗与隐藏节点判断\n'
+        '- 保留账号密码登录、规则阅读确认、断线请求保护和可配置失败补签\n'
+        '- 不识图解题或代点验证；官网要求人工交互时提示处理，验证未完成不记为成功\n'
+        '\n'
+        'v2.8.1 适配仪表盘与独立功能页\n'
+        '- 新增签到中心和只读结果卡片；独立页按任务、结果和日志分组，保留原配置入口\n'
+        '\n'
+        'v2.8.0 适配猪猪新版阿里云拼图验证\n'
+        '- 加载后立即识别当前可见题图，原生按住、连续移动、松开；失败换题后重新识别，本轮最多 3 次\n'
+        '- 本地识别不调用外部 AI；同题不重复，题图不明确、换图、超时或配置变更时安全停止\n'
+        '- 区分阿里云与 Cloudflare；断线重连不丢验证请求记录，换题不延长原生时限，不追加签到请求\n'
+        '- 保留官网验证与请求重放，只以当天可见签到标记确认成功\n'
+        '- 修复登录验证遮罩、阅读确认和账号变更时的状态判定\n'
+        '\n'
+        'v2.7.16 修复有 Cookie 站点的表单与回执兼容\n'
+        '- 彩虹岛与 U2 HTTP 提交保留各自签到表单的全部隐藏字段和实际提交地址，不混用其他表单令牌\n'
+        '- 天空和猫站使用顶层 JSON 状态判定；错误码或普通失败不再误报已签到\n'
+        '- U2 未知回执只读回查当天状态，不再把普通 HTTP 200、脚本模板、嵌套状态或历史答题记录当作签到成功\n'
+        '\n'
+        'v2.7.15 修复皇后签到表单与验证码识别\n'
+        '- HTTP 与浏览器提交保留官网 CSRF 等隐藏字段，验证码与表单来自同一会话\n'
+        '- 放大小尺寸验证码后调用平台 AI，校验图片响应并兼容 JSON 回执格式\n'
+        '- 识别皇后当天签到入口，未知回执只读核对首页，避免误报与重复提交\n'
+        '\n'
+        'v2.7.14 修复猪猪验证失败恢复与可配置补签\n'
+        '- 兼容官网嵌套的人机验证回执，验证期间不提前刷新\n'
+        '- 官网验证失败并自行退出后，连续等待确认无新请求，仅允许一次受限签到恢复\n'
+        '- 失败站点每隔 30 分钟补签，默认最多 3 次，可配置 0～10 次，成功即停止\n'
+        '- 补签尊重站点选择与次数调整，跨日停止，避免并发和重复补签\n'
+        '\n'
+        'v2.7.13 修复猪猪原生验证等待与重复提交\n'
+        '- 验证窗口出现后先等待官网原生处理 30 秒，保留自动验证与签到重放\n'
+        '- 已发出的验证配置请求未返回或本轮已出现验证窗口时，不追加签到\n'
+        '- 区分配置未返回、窗口未显示与验证未完成，仍只以当天签到标记确认成功\n'
+        '\n'
+        'v2.7.12 加固猪猪居中验证窗口识别\n'
+        '- 等待原生居中遮罩与验证控件加载，窗口未关闭时不重复提交签到\n'
+        '- 只选择唯一可见控件及其官方 iframe，跳过隐藏旧节点和不明确的目标\n'
+        '- 操作前重新核对位置，弹窗移动或缩放时等待，保留当天签到记录的严格判定\n'
+        '\n'
+        'v2.7.11 自动处理猪猪规则阅读确认\n'
+        '- 登录后遇站点规则阅读页，仅对已识别的原生“确认已阅读”按钮点击一次，再继续进入日历\n'
+        '- 确认前核对站点、账号、提示与按钮，控件禁用或页面未加载时等待，不误点其他协议\n'
+        '- 阅读确认不等于签到成功，仍严格核对日历与当天签到记录\n'
+        '\n'
+        'v2.7.10 增加猪猪服务器登录超时诊断\n'
+        '- 超时时自动记录页面类别、表单/日历可见性、会话和账号匹配状态，无需查看浏览器窗口\n'
+        '- 汇总关键请求的固定网络错误分类，不记录网址、响应正文、密码或 Token\n'
+        '- 仅增强排查信息，不增加登录/签到点击，不改变成功判定与等待时限\n'
+        '\n'
+        'v2.7.9 修复猪猪账号密码签到流程\n'
+        '- 每轮通过官网表单以账号密码登录，不复用旧 Token、Cookie 或空闲锁定会话\n'
+        '- 猪猪上下文沿用 CloakBrowser 默认地区、语言和窗口设置，避免重复覆盖\n'
+        '- 日历加载完成并稳定后才提交，遇明确拒绝且无验证窗口时最多再点击一次\n'
+        '- 保留官网原生验证与请求重放，严格核对今天的签到标记，不把 HTTP 200 或历史记录当作成功\n'
+        '- 配置页移除旧 Token 输入，改进登录、公告加载和验证失败诊断，不记录凭据\n'
+        '\n'
+        'v2.7.8 修复猪猪自动登录兼容性\n'
+        '- 登录表单改用拟人浏览器支持的单一 CSS 定位，避免填写或提交失败\n'
+        '- 等待官网完成 Token 会话恢复，避免用户资料异步加载时重复登录\n'
+        '- 登录恢复失败时记录官网接口 HTTP 状态，不记录响应正文、密码或 Token\n'
+        '\n'
+        'v2.7.7 适配新版猪猪签到与自动登录\n'
+        '- 猪猪改用新版日历当天签到按钮，严格核对当天记录，不点击补签\n'
+        '- 支持用户名和密码自动登录，复用登录 Token，失效后自动获取新凭证\n'
+        '- 密码与 Token 按敏感配置保存；遇验证码或二次验证停止并提示\n'
+        '\n'
+        'v2.7.6 移除观众签到\n'
+        '- 观众已关闭官方签到，移除站点选项、默认勾选和 Cookie 域名声明\n'
+        '- 自动清理旧配置中的观众勾选，通用签到及失败补签不再访问观众站点\n'
+        '- 保留其他站点设置与历史签到记录\n'
+        '\n'
+        'v2.7.5 修复定时签到被正在运行的任务跳过\n'
+        '- 每日签到与 U2 签到遇到运行中的任务时排队，上一轮结束后自动执行\n'
+        '- 定时回调返回真实签到结果，等待超时不再取消已排队的签到\n'
+        '- 同类未完成的定时任务不重复创建，停用或重载时统一取消\n'
+        '\n'
+        'v2.7.4 增加失败站点延迟补签\n'
+        '- 单站失败后立即记录并继续处理下一站，不中断整轮签到\n'
+        '- 首轮结束 30 分钟后仅重试失败站点一次，补签完成后结束且不循环重试\n'
+        '\n'
+        '- U2 自动签到留言统一填写‘一切随缘~’\n'
+        '\n'
+        'v2.7.3 修复 U2 视觉验证识别\n'
+        '- U2 签到验证题改为交给视觉模型判断半透明圆点标出的作品，不再用文字模型猜选项\n'
+        '- 恢复并增强圆点定位高亮，OpenCV 不可用时安全回退原图\n'
+        '- 验证图片按站点模板多种特征定位，日志记录实际使用的来源与图片大小\n'
+        '- 视觉模型不可用或识别失败时仍保留随机兜底，不影响签到流程\n'
+        '\n'
+        'v2.7.2 增加大青虫签到\n'
+        '- 新增 CyanBug（cyanbug.net）通用 PT 签到适配\n'
+        '\n'
+        'v2.7.1 增加红豆饭、织梦、麒麟签到\n'
+        '- 新增 HDFans、ZMPT、HDKYL 三个通用 PT 站点适配\n'
+        '- Cookie 继续由平台按站点域名读取，使用通用签到结果确认流程\n'
+        '\n'
+        'v2.7.0 增加通用站点签到与中文站点分组\n'
+        '- 固定适配站点按 12 大站点、其他站点分组并统一显示中文名称\n'
+        '- 移除不支持签到的 M-Team\n'
+        '- 新增可添加任意 PT 站点的通用签到配置，Cookie 继续由平台按域名读取\n'
+        '\n'
+        'v2.6.4 优化 AI 识别日志\n'
+        '- TJUPT 和 U2 日志明确显示 AI 识别出的候选名称，便于核对实际提交答案\n'
+        '\n'
+        'v2.6.3 强化 TJUPT 全自动海报识别\n'
+        '- 视觉模型同时接收完整页面和海报裁剪图，避免遗漏左侧影视海报\n'
+        '- AI 识别失败不再回退 Telegram 手动模式，改为重试后明确失败并跳过提交\n'
+        '\n'
+        'v2.6.2 固定启用 U2 AI 识别\n'
+        '- 移除配置页中的 U2 AI 识别开关，U2 自动优先使用平台 AI\n'
+        '- AI 服务不可用时保留随机答案兜底，不影响签到流程\n'
+        '\n'
+        'v2.6.1 支持 U2 独立定时\n'
+        '- U2 可单独设置签到小时和分钟，默认北京时间 09:00\n'
+        '- 其他站点继续使用原有全局定时，避免 U2 站点 9 点前被误触发\n'
+        '\n'
+        'v2.6.0 增强 TJUPT 与 U2 AI 答题\n'
+        '- TJUPT AI 输入改为完整验证区域截图，同时识别左侧影视海报与右侧候选项\n'
+        '- TJUPT 识别出答案后自动勾选并提交，提交前重新确认题目未变化\n'
+        '- U2 优先调用平台 AI 识别正确选项；AI 不可用时保留随机答案兜底并记录原因\n'
+        '\n'
+        'v2.5.55 修复版本号倒退并统一插件元数据\n'
+        '- 恢复高于历史 v2.5.54 的连续版本号，避免市场把新版本误判为旧版本\n'
+        '- 同步入口、核心模块、manifest、README 和前端包版本\n'
+        '\n'
+        'v2.0.16 修复 Docker Turnstile 会话复用\n'
+        '- Audiences 与 OurBits 改用全新临时 CloakBrowser 上下文，不再复用持久 profile 和旧 Cloudflare 状态\n'
+        '- 原生验证长时间未响应时重置官方控件，保留真实 Managed iframe 点击支持\n'
+        '- Turnstile 或页面验证超时会按重试配置关闭会话并更换新指纹，不再被误判为不可重试\n'
+        '\n'
+        'v2.0.15 等待依赖就绪后再签到\n'
+        '- 每轮签到先核对全部 Python 依赖版本，再准备所需 CloakBrowser 内核\n'
+        '- 浏览器准备完成并关闭预检会话后，才开始读取 Cookie 和访问签到站点\n'
+        '- 依赖或内核准备失败时直接停止本轮，并在插件状态和日志中显示原因\n'
+        '\n'
+        'v2.0.14 适配平台 CloakBrowser 统一治理\n'
+        '- 移除插件内核预装、独立缓存和代理环境变量修改\n'
+        '- 代理、License Key、内核更新及免费会话排队交由平台统一处理\n'
+        '- 浏览器上下文继续在每站结束后关闭，避免占用后续插件会话\n'
+        '\n'
+        'v2.0.13 修复 Cloudflare Turnstile 完整流程\n'
+        '- 区分自动验证与 Managed 验证，Audiences、OurBits 均可对真实 iframe 执行一次拟人点击\n'
+        '- Turnstile 使用有头浏览器、独立 90 秒验证窗口和第三方挑战 Cookie 支持\n'
+        '- 记录实际 Chromium 内核版本与授权层级，旧版内核给出明确升级提示\n'
+        '- 代理模式完全交给 GeoIP，同步 Cookie 不再覆盖持久 profile 的 Cloudflare 通行状态\n'
+        '\n'
+        'v2.0.12 修复 CloakBrowser 首次安装超时\n'
+        '- 启用插件后在后台预装 CloakBrowser 内核，签到时仍会自动补检\n'
+        '- 内核下载自动使用平台代理，放宽连接与大文件读取超时并对短暂网络错误重试\n'
+        '- 内核缓存改存插件持久数据目录，Docker 更新或重启后无需重新下载\n'
+        '- 下载失败改为可操作的站点级提示，不再由子任务输出整段后台异常堆栈\n'
+        '\n'
+        'v2.7.17 iOS 风格配置页\n'
+        '- 更新分组、控件与交互反馈，兼容平台透明主题与减少动态效果\n'
+        '- 保留已有配置、默认值与业务接口\n'
+        '\n'
+        'v2.0.11 对齐 CloakBrowser 官方 Turnstile 流程\n'
+        '- Audiences 与 OurBits 使用 Preview 持久会话、代理 GeoIP 和原生验证流程\n'
+        '- 移除固定语言与代理出口不一致、显式重建控件和高频 CDP 等待\n'
+        '- 清理前端隐藏文件，修复插件路径安全检查失败\n'
+        '\n'
+        'v2.0.10 修复签到参数显示不完整\n'
+        '- 数字输入框保留稳定宽度，避免浏览器步进控件遮挡数值\n'
+        '- 重试间隔单位改为独立布局，窄窗口自动换行且不再与数值重叠\n'
+        '\n'
+        'v2.0.9 修复 Audiences Docker 自动验证\n'
+        '- 改用真正的 CloakBrowser 持久 profile 与固定指纹，避免 Cloudflare Cookie 和随机指纹错配\n'
+        '- Audiences 只等待托管验证自动签发令牌，不再误点空的 Turnstile 外层容器\n'
+        '- 控件未初始化时重新加载官方 API 并显式渲染，超时日志补充脚本、指纹和控件状态\n'
+        '\n'
+        'v2.0.8 修复 OurBits 与 TJUPT CloakBrowser 签到\n'
+        '- OurBits 适配新的 form#attendance Turnstile，并只接受真实提交回执\n'
+        '- TJUPT 保留 CloakBrowser 会话，改由已解析 DOM 元素提交表单，避免拟人层重复解析链式选择器\n'
+        '\n'
+        'v2.0.7 修复 OurBits、U2 与 Audiences 实际签到\n'
+        '- OurBits 删除普通首页导航的成功推断，只接受站点明确签到状态或回执\n'
+        '- U2 不再调用 AI 识图，直接任选一项提交；答错获得 1 UCoin 仍计为签到成功\n'
+        '- Audiences 浏览器整轮限制为 30 秒，无结果立即跳过并关闭当前上下文\n'
+        '\n'
+        'v2.0.6 修复 Audiences 与 U2 签到\n'
+        '- Audiences 改用真实 CloakBrowser 指纹与持久 storage_state，复用 Cloudflare 验证会话\n'
+        '- CookieCloud 最新 Cookie 覆盖同名旧值，未同步的 Cloudflare 通行状态由持久上下文保留\n'
+        '- U2 正确识别“回答错误但获得 1 UCoin”为已完成签到，不再误报失败\n'
+        '\n'
+        'v2.0.5 恢复 OurBits 首页签到确认\n'
+        '- 将旧版已验证的首页回执判定迁入平台原生核心\n'
+        '- 签到后跳回站点根页且签到入口消失时确认已完成\n'
+        '- HTTP、CloakBrowser 和结果回查使用同一严格条件，不把登录页或未签到首页误报成功\n'
+        '\n'
+        'v2.0.4 TJUPT AI 完全自动化\n'
+        '- 启用 tjupt_ai_assist 时，AI 识别后直接自动提交答案\n'
+        '- AI 识别失败时自动回退到 Telegram 手动选择模式\n'
+        '- 优化 AI prompt，要求直接返回选项序号\n'
+        '- 增强日志输出，记录 AI 识别过程和结果\n'
+        '\n'
+        'v2.0.3 修复 U2 签到提交\n'
+        '- U2 跳过会被安全策略拒绝的轻量 HTTP 提交，直接使用 CloakBrowser\n'
+        '- 改用真实浏览器表单按钮提交验证答案，并绕过缓存回查首页状态\n'
+        '- 补充错误答案与过期验证识别，避免未确认状态重复误报'
+    ),
     "scope": "standalone",
-    "min_platform_version": "1.1.4.0",
+    "min_platform_version": '2.0.5.3',
     "plugin_api_version": 2,
     "requirements": ["httpx>=0.27", "beautifulsoup4>=4.12", "cloakbrowser>=0.5.10", "geoip2>=4.8", "socksio>=1.0", "packaging>=24.0", "Pillow>=10.0"],
     "cookie_domains": [
@@ -208,46 +442,8 @@ __plugin__ = {
         "failure_threshold": 3, "recovery_seconds": 120,
     },
 }
-__plugin__["changelog"] = "v2.7.10 增加猪猪服务器登录超时诊断\n- 超时时自动记录页面类别、表单/日历可见性、会话和账号匹配状态，无需查看浏览器窗口\n- 汇总关键请求的固定网络错误分类，不记录网址、响应正文、密码或 Token\n- 仅增强排查信息，不增加登录/签到点击，不改变成功判定与等待时限\n\nv2.7.9 修复猪猪账号密码签到流程\n- 每轮通过官网表单以账号密码登录，不复用旧 Token、Cookie 或空闲锁定会话\n- 猪猪上下文沿用 CloakBrowser 默认地区、语言和窗口设置，避免重复覆盖\n- 日历加载完成并稳定后才提交，遇明确拒绝且无验证窗口时最多再点击一次\n- 保留官网原生验证与请求重放，严格核对今天的签到标记，不把 HTTP 200 或历史记录当作成功\n- 配置页移除旧 Token 输入，改进登录、公告加载和验证失败诊断，不记录凭据\n\nv2.7.8 修复猪猪自动登录兼容性\n- 登录表单改用拟人浏览器支持的单一 CSS 定位，避免填写或提交失败\n- 等待官网完成 Token 会话恢复，避免用户资料异步加载时重复登录\n- 登录恢复失败时记录官网接口 HTTP 状态，不记录响应正文、密码或 Token\n\nv2.7.7 适配新版猪猪签到与自动登录\n- 猪猪改用新版日历当天签到按钮，严格核对当天记录，不点击补签\n- 支持用户名和密码自动登录，复用登录 Token，失效后自动获取新凭证\n- 密码与 Token 按敏感配置保存；遇验证码或二次验证停止并提示\n\n" + _CHANGELOG_V2_7_6 + _CHANGELOG_V2_7_5 + _CHANGELOG_V2_7_4 + _CHANGELOG_V2_7_3 + _CHANGELOG_V2_7_2 + _CHANGELOG_V2_7_1 + _CHANGELOG_V2_7_0 + _CHANGELOG_V2_6_4 + _CHANGELOG_V2_6_3 + _CHANGELOG_V2_6_2 + _CHANGELOG_V2_6_1 + _CHANGELOG_V2_6_0 + _CHANGELOG_V2_5_55 + _CHANGELOG_V2_0_16 + _CHANGELOG_V2_0_15 + _CHANGELOG_V2_0_14 + _CHANGELOG_V2_0_13 + _CHANGELOG_V2_0_12 + __plugin__["changelog"]
 
-__plugin__["changelog"] = (
-    "v2.7.16 修复有 Cookie 站点的表单与回执兼容\n"
-    "- 彩虹岛与 U2 HTTP 提交保留各自签到表单的全部隐藏字段和实际提交地址，不混用其他表单令牌\n"
-    "- 天空和猫站使用顶层 JSON 状态判定；错误码或普通失败不再误报已签到\n"
-    "- U2 未知回执只读回查当天状态，不再把普通 HTTP 200、脚本模板、嵌套状态或历史答题记录当作签到成功\n\n"
-    "v2.7.15 修复皇后签到表单与验证码识别\n"
-    "- HTTP 与浏览器提交保留官网 CSRF 等隐藏字段，验证码与表单来自同一会话\n"
-    "- 放大小尺寸验证码后调用平台 AI，校验图片响应并兼容 JSON 回执格式\n"
-    "- 识别皇后当天签到入口，未知回执只读核对首页，避免误报与重复提交\n\n"
-    "v2.7.14 修复猪猪验证失败恢复与可配置补签\n"
-    "- 兼容官网嵌套的人机验证回执，验证期间不提前刷新\n"
-    "- 官网验证失败并自行退出后，连续等待确认无新请求，仅允许一次受限签到恢复\n"
-    "- 失败站点每隔 30 分钟补签，默认最多 3 次，可配置 0～10 次，成功即停止\n"
-    "- 补签尊重站点选择与次数调整，跨日停止，避免并发和重复补签\n\n"
-    "v2.7.13 修复猪猪原生验证等待与重复提交\n"
-    "- 验证窗口出现后先等待官网原生处理 30 秒，保留自动验证与签到重放\n"
-    "- 已发出的验证配置请求未返回或本轮已出现验证窗口时，不追加签到\n"
-    "- 区分配置未返回、窗口未显示与验证未完成，仍只以当天签到标记确认成功\n\n"
-    "v2.7.12 加固猪猪居中验证窗口识别\n"
-    "- 等待原生居中遮罩与验证控件加载，窗口未关闭时不重复提交签到\n"
-    "- 只选择唯一可见控件及其官方 iframe，跳过隐藏旧节点和不明确的目标\n"
-    "- 操作前重新核对位置，弹窗移动或缩放时等待，保留当天签到记录的严格判定\n\n"
-    "v2.7.11 自动处理猪猪规则阅读确认\n"
-    "- 登录后遇站点规则阅读页，仅对已识别的原生“确认已阅读”按钮点击一次，再继续进入日历\n"
-    "- 确认前核对站点、账号、提示与按钮，控件禁用或页面未加载时等待，不误点其他协议\n"
-    "- 阅读确认不等于签到成功，仍严格核对日历与当天签到记录\n\n"
-    + __plugin__["changelog"]
-)
 
-__plugin__["changelog"] = (
-    "v2.8.0 适配猪猪新版阿里云拼图验证\n"
-    "- 加载后立即识别当前可见题图，原生按住、连续移动、松开；失败换题后重新识别，本轮最多 3 次\n"
-    "- 本地识别不调用外部 AI；同题不重复，题图不明确、换图、超时或配置变更时安全停止\n"
-    "- 区分阿里云与 Cloudflare；断线重连不丢验证请求记录，换题不延长原生时限，不追加签到请求\n"
-    "- 保留官网验证与请求重放，只以当天可见签到标记确认成功\n"
-    "- 修复登录验证遮罩、阅读确认和账号变更时的状态判定\n\n"
-    + __plugin__["changelog"]
-)
 
 SITES = {
     # PT 社区常用的 12 个站点置于第一组；其余已有适配站点置于第二组。
@@ -1100,7 +1296,7 @@ async def _run_scheduled(ctx, source: str, selected: list[str]) -> dict:
     if task is None or task.done():
         try:
             task = ctx.create_task(
-                _run(ctx, source, list(selected), wait_for_lock=True),
+                ctx.execute("checkin_run", lambda: _run(ctx, source, list(selected), wait_for_lock=True)),
                 name=f"PT站{source}签到",
             )
         except Exception as exc:  # noqa: BLE001
@@ -1189,7 +1385,7 @@ def _schedule_failed_retry(ctx, failed_keys: list[str]) -> bool:
             label = "、".join(names) or "、".join(pending)
             _runtime_log(ctx, f"开始第 {attempt}/{current_limit} 次失败站点补签，仅处理：{label}")
             try:
-                result = await _run(
+                result = await ctx.execute("checkin_retry", lambda: _run(
                     ctx,
                     "失败站点补签",
                     pending,
@@ -1197,7 +1393,7 @@ def _schedule_failed_retry(ctx, failed_keys: list[str]) -> bool:
                     wait_for_lock=True,
                     retry_count_override=0,
                     failed_retry_guard=(day, attempt),
-                )
+                ))
             except Exception as exc:  # noqa: BLE001
                 # A failed pass must not accidentally end the remaining delayed
                 # attempts. Cancellation still propagates for plugin shutdown.
@@ -1503,6 +1699,7 @@ def _u2_result_state(text: str, *, submitted: bool = False) -> tuple[str, str] |
 
 def _u2_submit_with_browser(page, submit) -> str:
     """使用真实浏览器表单提交 U2 验证，避免 fetch/XHR 被站点 WAF 拒绝。"""
+    _activity_attempted(confirmed=True)
     submit.evaluate("""element => {
         const form = element.form;
         if (!form) throw new Error('submit control has no form');
@@ -1589,6 +1786,16 @@ def _refreshed_cookie_header(page, expected_domain: str) -> str:
     return "; ".join(pairs)
 
 
+def _activity_submission(url, method="GET"):
+    """仅站点的已知提交端点；登录、验证码获取、表单读取不计数。"""
+    path = urlparse(str(url)).path.lower()
+    query = parse_qs(urlparse(str(url)).query)
+    if (method.upper() == "POST" and not path.endswith("/image_code_ajax.php")
+            or path.endswith(("/attendance-ajax.php", "/sign", "/checkin"))
+            or query.get("action") in (["addbonus"], ["qiandao"], ["sign"])):
+        _activity_attempted()
+
+
 def _seed_browser_cookie_jar(page, cookie_header: str, url: str) -> None:
     """把平台 Cookie Header 写入浏览器 Cookie Jar，确保安全验证跳转后仍保留登录态。"""
     items = []
@@ -1603,6 +1810,7 @@ def _seed_browser_cookie_jar(page, cookie_header: str, url: str) -> None:
     if not items:
         return
     page.context.add_cookies(items)
+    _activity_submission(url)
     page.goto(url, wait_until="domcontentloaded", timeout=60_000)
 
 
@@ -1800,7 +2008,7 @@ def _tjupt_challenge(ctx, page, loop) -> dict:
             _runtime_log(ctx, "AI 首次识别未返回有效答案，正在用完整海报重试", level="warning", site="TJUPT")
     if choice is None:
         raise RuntimeError(f"TJUPT AI 未能识别左侧海报，未提交签到：{last_error or '未知错误'}")
-    
+
     # 提交选择的答案
     try:
         current = _tjupt_choices(page)
@@ -1827,6 +2035,7 @@ def _tjupt_challenge(ctx, page, loop) -> dict:
         ).first
         if submit.count() < 1:
             raise RuntimeError("没有找到 TJUPT 验证题提交按钮")
+        _activity_attempted(confirmed=True)
         submit.evaluate("""element => {
             const form = element.form || element.closest('form');
             if (!form) throw new Error('TJUPT submit control has no form');
@@ -1938,6 +2147,7 @@ def _confirm_result(page, *, attempts: int = 3, expected_domain: str = "") -> di
 
 def _fetch_same_origin(page, url: str, *, method: str = "GET", data: dict | None = None,
                        json_data: dict | None = None, headers: dict | None = None) -> dict:
+    _activity_submission(url, method)
     return page.evaluate("""async payload => {
         const options = {method: payload.method, credentials: 'include', headers: payload.headers || {}};
         if (payload.jsonData !== null) {
@@ -2466,6 +2676,7 @@ def _special_checkin(page, key: str, site: dict, ctx, loop) -> dict:
     if mode == "btschool":
         if "每日签到" not in text:
             return {"status": "already", "message": "今天已经签到"}
+        _activity_attempted()
         page.goto("https://pt.btschool.club/index.php?action=addbonus", wait_until="domcontentloaded", timeout=60_000)
         if "每日签到" not in _page_text(page):
             return {"status": "success", "message": "签到成功"}
@@ -2490,6 +2701,7 @@ def _special_checkin(page, key: str, site: dict, ctx, loop) -> dict:
     if mode == "hdupt":
         if "yiqiandao" in html:
             return {"status": "already", "message": "今天已经签到"}
+        _activity_attempted()
         page.goto("https://pt.hdupt.com/added.php?action=qiandao", wait_until="domcontentloaded", timeout=60_000)
         if any(ch.isdigit() for ch in _page_text(page)):
             return {"status": "success", "message": "签到成功"}
@@ -2625,6 +2837,7 @@ def _turnstile_checkin(page, expected_domain: str, ctx=None, *, timeout_seconds:
                     site=site_name,
                 )
                 token_logged = True
+            _activity_attempted(confirmed=True)
             page.evaluate(f"""() => {{
                 const form = document.querySelector('{form_selector}');
                 if (!form || form.dataset.awSubmitted === '1') return;
@@ -2759,6 +2972,7 @@ def _turnstile_site_cloak_checkin(ctx, key: str, site: dict, cookie: str, headle
             context.add_cookies(items)
 
         try:
+            _activity_submission(site_url)
             page.goto(
                 site_url,
                 wait_until="domcontentloaded",
@@ -2971,7 +3185,17 @@ class _PiggoRealtime:
         self._listeners.clear()
 
 
+@_tracked
 def _site_cloak_checkin(ctx, key: str, site: dict, cookie: str, headless: bool, loop) -> dict:
+    result = _site_cloak_checkin_impl(ctx, key, site, cookie, headless, loop)
+    # Some legacy sites submit on GET. A form/challenge page is only a read;
+    # count such navigation only after the existing result check confirms it.
+    if result.get("status") == "success" and site.get("mode") != "visit":
+        _activity_attempted()
+    return result
+
+
+def _site_cloak_checkin_impl(ctx, key: str, site: dict, cookie: str, headless: bool, loop) -> dict:
     """所有 PT 站浏览器降级统一使用真实 CloakBrowser。"""
     if key in {"audiences", "ourbits"}:
         return _turnstile_site_cloak_checkin(ctx, key, site, cookie, headless)
@@ -3062,6 +3286,7 @@ def _site_cloak_checkin(ctx, key: str, site: dict, cookie: str, headless: bool, 
             parsed = urlparse(target_url)
             if parsed.path in {"", "/"}:
                 target_url = target_url.rstrip("/") + "/attendance.php"
+            _activity_submission(target_url)
             page.goto(target_url, wait_until="domcontentloaded", timeout=60_000)
             return _browser_checkin(page, site["domain"], ctx, loop)
         if key in {"ourbits", "hhan", "tjupt"}:
@@ -3410,6 +3635,7 @@ def _piggo_calendar_checkin(page, ctx=None, *, expected_session=None, realtime=N
             raise RuntimeError("猪猪官网实时验证通道已断开，本轮跳过，未提交签到")
         _runtime_log(ctx, "正在点击当天签到按钮（首次）", site="猪猪")
         submission_attempted = True
+        _activity_attempted(confirmed=True)
         first_click_confirmed = False
         try:
             submit.click(timeout=10_000)
@@ -3655,6 +3881,7 @@ def _browser_checkin(page, expected_domain: str, ctx=None, loop=None, *,
             normalized = "".join(label.split()).lower()
             if normalized not in {"签到", "立即签到", "点击签到", "今日未签到", "attend", "checkin", "check-in"}:
                 continue
+            _activity_attempted(confirmed=True)
             item.click()
             page.wait_for_timeout(3_000)
             return _confirm_result(page, expected_domain=expected_domain)
@@ -3760,7 +3987,15 @@ def _soup_value(soup: BeautifulSoup, name: str) -> str:
     return str(node.get("value") or "") if node else ""
 
 
+@_tracked
 async def _http_checkin(ctx, key: str, site: dict, cookie: str) -> dict:
+    result = await _http_checkin_impl(ctx, key, site, cookie)
+    if result.get("status") == "success" and site.get("mode") != "visit":
+        _activity_attempted()
+    return result
+
+
+async def _http_checkin_impl(ctx, key: str, site: dict, cookie: str) -> dict:
     """轻量签到；只有安全挑战或必须执行动态脚本时才请求浏览器降级。"""
     if key == "piggo" or _same_site_domain(site["domain"], "piggo.me"):
         raise _NeedsBrowser("猪猪新版日历需要浏览器原生签到，切换 CloakBrowser")
@@ -3772,10 +4007,12 @@ async def _http_checkin(ctx, key: str, site: dict, cookie: str) -> dict:
     timeout = httpx.Timeout(35.0, connect=12.0)
     async with httpx.AsyncClient(headers=headers, timeout=timeout, follow_redirects=True) as client:
         async def get(url: str) -> tuple[httpx.Response, str]:
+            _activity_submission(url)
             response = await client.get(url)
             return response, _http_guard(response)
 
         async def post(url: str, *, data=None, json_data=None, extra_headers=None) -> tuple[httpx.Response, str]:
+            _activity_submission(url, "POST")
             response = await client.post(url, data=data, json=json_data, headers=extra_headers)
             return response, _http_guard(response)
 
@@ -4301,7 +4538,7 @@ async def _run(
                 for item in results
             ]
             try:
-                await ctx.notify(rows, level="success" if success == len(results) else "warning", category="PT站签到")
+                await ctx.notify(rows, level="success" if success == len(results) else "warning", category="PT站签到", count_activity=False)
             except Exception as exc:  # noqa: BLE001
                 ctx.log.warning("签到结果推送失败：%r", exc)
         failed_keys = [str(item["key"]) for item in results if not item["ok"]]
@@ -4332,24 +4569,11 @@ async def _run(
         }
 
 
-__plugin__["changelog"] = "v2.8.1 适配仪表盘与独立功能页\n- 新增签到中心和只读结果卡片；独立页按任务、结果和日志分组，保留原配置入口\n\n" + __plugin__["changelog"]
-__plugin__["changelog"] = (
-    "v2.8.2 恢复猪猪 Cloudflare 验证流程\n"
-    "- 撤回阿里云拼图适配，恢复 Cloudflare 原生控件检测与结果等待\n"
-    "- 验证窗口加载中不再被旧互锁永久停用，保留居中弹窗与隐藏节点判断\n"
-    "- 保留账号密码登录、规则阅读确认、断线请求保护和可配置失败补签\n"
-    "- 不识图解题或代点验证；官网要求人工交互时提示处理，验证未完成不记为成功\n\n"
-    + __plugin__["changelog"]
-)
 
-__plugin__["changelog"] = 'v2.8.3 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
 
-__plugin__["changelog"] = 'v2.8.4 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
-__plugin__["version"] = '2.8.8'
-__plugin__["changelog"] = 'v2.8.7 修复北洋园选项重复识别\n- 新版页面优先读取可见 role=radio，跳过同一选项对应的隐藏 input\n- 保留旧版原生 radio 回退和提交前题目变化校验\n\nv2.8.6 修复北洋园未签到被误判成功\n- 忽略页面常驻的“今日签到排名”等统计文案，只接受明确当天已签到或本次回执\n\nv2.8.5 适配北洋园新版签到页与海报识别\n- 北洋园改用 /v2/attendance 单页签到页，等待异步状态和题目加载后再提交\n- 兼容新版 role=radio 选项控件，使用真实点击更新页面状态后提交\n- 优先读取题目专用海报，避免误取 Logo、头像或其他页面图片\n- 保留候选项校验、题目变化保护、AI 重试和严格签到结果确认\n\n' + __plugin__["changelog"]
+__plugin__["version"] = '2.8.9'
 
-__plugin__["changelog"] = 'v2.8.8 修复北洋园浏览器签到流程\n- Cookie 写入站点根路径，确保新版 /api/v2 请求保持登录态\n- 北洋园不再强制依赖 GeoIP 数据库，内部浏览器包也可启动\n- 精确选择提交按钮，避免误点“换题”控件\n\n' + __plugin__["changelog"]
 
 async def setup(ctx):
     global _run_lock, _active_run_task
@@ -4398,7 +4622,7 @@ async def setup(ctx):
     async def api_run(req):
         if _run_lock and _run_lock.locked():
             return {"ok": False, "message": "签到任务已经在运行"}
-        task = ctx.create_task(_run(ctx, "手动"), name="PT站手动签到")
+        task = ctx.create_task(ctx.execute("checkin_run", lambda: _run(ctx, "手动")), name="PT站手动签到")
         _tasks.add(task)
         task.add_done_callback(_task_done)
         return {"ok": True, "message": "签到任务已开始"}
@@ -4469,7 +4693,7 @@ async def setup(ctx):
     async def run_now():
         if _run_lock and _run_lock.locked():
             return {"ok": True, "message": "签到任务已经在后台运行"}
-        task = ctx.create_task(_run(ctx, "手动"), name="PT站手动签到")
+        task = ctx.create_task(ctx.execute("checkin_run", lambda: _run(ctx, "手动")), name="PT站手动签到")
         _tasks.add(task)
         task.add_done_callback(_task_done)
         return {"ok": True, "message": "签到任务已开始，完成后会推送汇总结果"}

@@ -242,7 +242,10 @@ async def _history_entity(client,value):
         except Exception:pass
     return await client.get_entity(value)
 
-async def _server_forward(client,target,messages,*,drop_author,top_msg_id=None):
+from ..._activity_stats import operation as _activity_operation
+
+
+async def _server_forward(client,target,messages,*,drop_author,top_msg_id=None,activity_ctx=None):
     """复刻 旧版 copy/forward：由 Telegram 服务端按消息 ID 复制或转发。"""
     from telethon.helpers import generate_random_long
     from telethon.tl.functions.messages import ForwardMessagesRequest
@@ -263,24 +266,24 @@ async def _server_forward(client,target,messages,*,drop_author,top_msg_id=None):
     if callable(get_input_entity):
         source=await get_input_entity(source)
         target=await get_input_entity(target)
-    result=await client(ForwardMessagesRequest(
+    result=await _activity_operation(activity_ctx,lambda:client(ForwardMessagesRequest(
         from_peer=source,
         id=ids,
         random_id=[generate_random_long() for _ in ids],
         to_peer=target,
         top_msg_id=int(top_msg_id) if top_msg_id else None,
         drop_author=bool(drop_author),
-    ))
+    )),success=lambda value:bool(_delivery_ids(value)))
     if not _delivery_ids(result):
         mode="复制搬运" if drop_author else "原样转发"
         raise RuntimeError(f"{mode}未返回目标消息 ID")
     return result
 
-async def _native_forward(client,target,messages,top_msg_id=None):
+async def _native_forward(client,target,messages,top_msg_id=None,*,activity_ctx=None):
     """恢复合并前的 Telethon 高级转发；论坛话题才使用底层请求。"""
     if top_msg_id:
         return await _server_forward(
-            client,target,messages,drop_author=False,top_msg_id=top_msg_id,
+            client,target,messages,drop_author=False,top_msg_id=top_msg_id,activity_ctx=activity_ctx,
         )
     ids=[getattr(message,"id",None) for message in messages]
     if not ids or not all(isinstance(value,int) and value>0 for value in ids):
@@ -307,10 +310,10 @@ async def _forward(client,target,messages,log=None,delivery=None):
         delivery["message_ids"]=_delivery_ids(result)
     return result
 
-async def _copy(client,target,messages,reply_to=None,log=None,delivery=None):
+async def _copy(client,target,messages,reply_to=None,log=None,delivery=None,*,activity_ctx=None):
     """严格执行 Telegram 服务端无署名复制，不下载媒体且不降级。"""
     result=await _server_forward(
-        client,target,messages,drop_author=True,top_msg_id=reply_to,
+        client,target,messages,drop_author=True,top_msg_id=reply_to,activity_ctx=activity_ctx,
     )
     if delivery is not None:
         delivery["mode"]="复制搬运"
@@ -345,7 +348,7 @@ async def _canonical_peer(client,value):
     except asyncio.CancelledError:raise
     except Exception:return value
 
-async def _deliver_rule(client,target,messages,rule,sent,log,delivery_lock=None,persist_sent=None):
+async def _deliver_rule(client,target,messages,rule,sent,log,delivery_lock=None,persist_sent=None,*,activity_ctx=None):
     """实时、遗漏和全量共用投递锁，成功投递与置顶分开处理。"""
     source=_peer(rule.get("source"))
     ids=",".join(str(getattr(message,"id",0)) for message in messages)
@@ -363,7 +366,7 @@ async def _deliver_rule(client,target,messages,rule,sent,log,delivery_lock=None,
         if not pending:return None
         delivery={}
         if rule.get("copy"):
-            await _copy(client,target,pending,log=log,delivery=delivery)
+            await _copy(client,target,pending,log=log,delivery=delivery,activity_ctx=activity_ctx)
         else:
             await _forward(client,target,pending,log,delivery)
         sent.add(key)
@@ -388,9 +391,9 @@ def _repeat_topic(event,source):
             if value:return value
     return None
 
-async def _repeat_forward(client,chat_id,source,topic_id=None):
+async def _repeat_forward(client,chat_id,source,topic_id=None,*,activity_ctx=None):
     """原样转发回复消息，并保持论坛话题位置。"""
-    return await _native_forward(client,chat_id,[source],top_msg_id=topic_id)
+    return await _native_forward(client,chat_id,[source],top_msg_id=topic_id,activity_ctx=activity_ctx)
 
 
 class _RepeatSource:
@@ -573,7 +576,7 @@ def _latest_legacy_copy_keys(rules,sent):
             if candidates:selected.add(max(candidates)[2])
     return selected
 
-async def _backfill(client, rules, limit, sent, log, resolve, forward_album=True, delivery_lock=None, persist_sent=None):
+async def _backfill(client, rules, limit, sent, log, resolve, forward_album=True, delivery_lock=None, persist_sent=None, *, activity_ctx=None):
     """回查来源历史并补发遗漏消息，返回 (sent_count, skipped_count)。"""
     sent_count = skipped = 0
     limit = max(1, min(int(limit or 100), 500))
@@ -608,7 +611,7 @@ async def _backfill(client, rules, limit, sent, log, resolve, forward_album=True
                         skipped += 1
                         continue
                     try:
-                        delivery=await _deliver_rule(client,target,messages,rule,sent,log,delivery_lock,persist_sent)
+                        delivery=await _deliver_rule(client,target,messages,rule,sent,log,delivery_lock,persist_sent,activity_ctx=activity_ctx)
                         if delivery is None:
                             skipped += 1
                             continue
@@ -680,7 +683,7 @@ async def setup(ctx):
             count,skipped=await _backfill(
                 ctx.user,rules,cfg.get("backfill_limit",100),sent,
                 ctx.log,resolve,bool(cfg.get("forward_album",True)),
-                delivery_lock,persist_sent,
+                delivery_lock,persist_sent,activity_ctx=ctx,
             )
             await persist_sent()
             from datetime import datetime, timezone
@@ -719,7 +722,7 @@ async def setup(ctx):
             if source is None or not _source_matches(event.chat_id,chat,source) or not _passes(rule,messages,text,sender):continue
             for target in filter(lambda x:x is not None,(_peer(x) for x in _split(rule.get("targets")))):
                 try:
-                    delivery=await _deliver_rule(event.client,target,messages,rule,sent,ctx.log,delivery_lock,persist_sent)
+                    delivery=await _deliver_rule(event.client,target,messages,rule,sent,ctx.log,delivery_lock,persist_sent,activity_ctx=ctx)
                     if delivery is None:continue
                     delivery_mode=delivery.get("mode","未知")
                     ctx.log.info("[消息转发助手] %s (%s) -> %s (%s)，目标消息=%s，模式=%s",_label(chat,event.chat_id),event.chat_id,await resolve(event.client,target),target,",".join(map(str,delivery.get("message_ids") or [])),delivery_mode)
@@ -782,9 +785,9 @@ async def setup(ctx):
             send_started=time.perf_counter()
             try:
                 if mode=="copy":
-                    await _copy(event.client,event.chat_id,[source],reply_to=topic,log=ctx.log)
+                    await _copy(event.client,event.chat_id,[source],reply_to=topic,log=ctx.log,activity_ctx=ctx)
                 else:
-                    await _repeat_forward(event.client,event.chat_id,source,topic)
+                    await _repeat_forward(event.client,event.chat_id,source,topic,activity_ctx=ctx)
             except asyncio.CancelledError:
                 delivery_seconds+=time.perf_counter()-send_started
                 report("发送取消")
@@ -901,7 +904,7 @@ async def setup(ctx):
             cfg=ctx.config
             result=await run_history(
                 ctx.user,cfg.get("rules") or [],ctx.storage,ctx.log,resolve,sent,
-                persist_sent,delivery_lock,forward_album=bool(cfg.get("forward_album",True)),
+                persist_sent,delivery_lock,forward_album=bool(cfg.get("forward_album",True)),activity_ctx=ctx,
             )
             from datetime import datetime, timezone
             try:

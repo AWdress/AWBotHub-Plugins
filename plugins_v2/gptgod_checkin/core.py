@@ -7,17 +7,79 @@ from datetime import datetime
 import re
 import time
 
+from ._activity_stats import attempted as _activity_attempted, tracked as _tracked
+
 
 __plugin__ = {
     "name": "GPT-GOD 自动签到",
     "id": "gptgod_checkin",
-    "version": '2.1.6',
+    "version": '2.1.7',
     "author": "AWdress",
     "description": "使用平台托管浏览器为多个 GPT-GOD 账号定时自动签到，支持每日时分、Cron、独立会话复用、立即签到和汇总通知，通知附带各账号剩余积分。",
-    "changelog": "v2.1.2 iOS 风格配置页\n- 更新分组、控件与交互反馈，兼容平台透明主题与减少动态效果\n- 保留已有配置、默认值与业务接口\n\nv2.1.1 修复英文界面下积分读取失败\n- 平台托管浏览器默认 en-US，站点渲染英文界面导致中文正则全部落空\n- 首选站点接口 /api/user/info 的 data.tokens，与界面语言无关\n- 兜底按积分卡片结构读取，并补充 Available/Current/Remaining Credits 等英文文案\n- 本地使用真实账号验证 zh-CN 与 en-US 均可正确读取\n\nv2.1.0 恢复剩余积分读取与通知\n- 签到完成后重新读取各账号“当前可用积分”，并写入签到结果与历史记录\n- 汇总通知新增“剩余积分”列，未读取到时明确显示未读取\n- 兼容全角标点与 万/K/W 单位，Docker 下积分卡片拆分节点时定向拼接读取\n- 积分读取失败不影响签到结果，仅记录日志\n\nv2.0.4 恢复多账号列表配置\n- 恢复逐个添加、删除 GPT-GOD 账号的配置方式\n- 整个账号列表按敏感字段受控读取，每个密码默认隐藏并可单独显示\n- 自动将 2.0.3 单行账号配置还原为列表，不丢失已保存账号\n\nv2.0.3 适配平台敏感配置规范\n- 多账号凭据整体脱敏，避免嵌套列表密码经配置接口泄露\n\nv2.0.2 新增双定时方式\n- 可选择每天指定时分或标准五段 Cron 表达式\n- 非法 Cron 会记录明确错误且不影响插件启用和手动签到\n\nv1.1.9 修复定时签到完成后仍显示运行中\n- 定时触发改为投递平台托管后台任务，避免浏览器或通知收尾占住计划任务状态\n- 签到结果通知增加 30 秒超时，不再无限等待\n\nv1.1.8 修复新版福利页误点快捷入口\n- 严格匹配‘签到 领取 N 积分’按钮，不再误点‘签到 / 兑换码’快捷入口\n- 本地使用真实账号完成首次签到并取得服务端 success 回执\n- 二次运行正确识别今天已签到，不会重复提交\n\nv1.1.7 适配 GPT-GOD 新版签到回执\n- 兼容空 2xx、纯文本与 JSON 三类响应\n- 修复 JSON 解析失败时丢弃成功 HTTP 状态导致的误报失败",
+    "changelog": (
+        'v2.1.7 适配业务操作统计\n'
+        '- 按实际业务提交结果上报，空检查、已完成和去重不计数，附带状态通知不重复计数。\n'
+        '- 需要 AWBotHub 2.0.5.3 或更新版本。\n'
+        '\n'
+        'v2.1.6 适配新版免费积分页\n'
+        '- 识别中英文签到控件，处理可选的两步验证引导，遇到身份验证时提示手动完成\n'
+        '- 缩短点击等待，修复过期会话清理和签到回执误判\n'
+        '\n'
+        'v2.1.5 精简配置说明\n'
+        '- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n'
+        '- 配置项、默认值及业务行为保持不变\n'
+        '\n'
+        'v2.1.4 接入平台 UI 工具箱\n'
+        '- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n'
+        '- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n'
+        '\n'
+        'v2.1.3 新增只读仪表盘卡片\n'
+        '- 新增仪表盘签到结果卡片，仅读取本实例已保存汇总，不访问站点或显示账号凭据\n'
+        '\n'
+        'v2.1.2 iOS 风格配置页\n'
+        '- 更新分组、控件与交互反馈，兼容平台透明主题与减少动态效果\n'
+        '- 保留已有配置、默认值与业务接口\n'
+        '\n'
+        'v2.1.1 修复英文界面下积分读取失败\n'
+        '- 平台托管浏览器默认 en-US，站点渲染英文界面导致中文正则全部落空\n'
+        '- 首选站点接口 /api/user/info 的 data.tokens，与界面语言无关\n'
+        '- 兜底按积分卡片结构读取，并补充 Available/Current/Remaining Credits 等英文文案\n'
+        '- 本地使用真实账号验证 zh-CN 与 en-US 均可正确读取\n'
+        '\n'
+        'v2.1.0 恢复剩余积分读取与通知\n'
+        '- 签到完成后重新读取各账号“当前可用积分”，并写入签到结果与历史记录\n'
+        '- 汇总通知新增“剩余积分”列，未读取到时明确显示未读取\n'
+        '- 兼容全角标点与 万/K/W 单位，Docker 下积分卡片拆分节点时定向拼接读取\n'
+        '- 积分读取失败不影响签到结果，仅记录日志\n'
+        '\n'
+        'v2.0.4 恢复多账号列表配置\n'
+        '- 恢复逐个添加、删除 GPT-GOD 账号的配置方式\n'
+        '- 整个账号列表按敏感字段受控读取，每个密码默认隐藏并可单独显示\n'
+        '- 自动将 2.0.3 单行账号配置还原为列表，不丢失已保存账号\n'
+        '\n'
+        'v2.0.3 适配平台敏感配置规范\n'
+        '- 多账号凭据整体脱敏，避免嵌套列表密码经配置接口泄露\n'
+        '\n'
+        'v2.0.2 新增双定时方式\n'
+        '- 可选择每天指定时分或标准五段 Cron 表达式\n'
+        '- 非法 Cron 会记录明确错误且不影响插件启用和手动签到\n'
+        '\n'
+        'v1.1.9 修复定时签到完成后仍显示运行中\n'
+        '- 定时触发改为投递平台托管后台任务，避免浏览器或通知收尾占住计划任务状态\n'
+        '- 签到结果通知增加 30 秒超时，不再无限等待\n'
+        '\n'
+        'v1.1.8 修复新版福利页误点快捷入口\n'
+        '- 严格匹配‘签到 领取 N 积分’按钮，不再误点‘签到 / 兑换码’快捷入口\n'
+        '- 本地使用真实账号完成首次签到并取得服务端 success 回执\n'
+        '- 二次运行正确识别今天已签到，不会重复提交\n'
+        '\n'
+        'v1.1.7 适配 GPT-GOD 新版签到回执\n'
+        '- 兼容空 2xx、纯文本与 JSON 三类响应\n'
+        '- 修复 JSON 解析失败时丢弃成功 HTTP 状态导致的误报失败'
+    ),
     "icon": "https://gptgod.online/favicon.ico",
     "scope": "standalone",
-    "min_platform_version": "1.1.4.0",
+    "min_platform_version": '2.0.5.3',
     "plugin_api_version": 2,
     "default_enabled": False,
     "resources": {
@@ -502,6 +564,7 @@ def _click_checkin(page, email, trace):
         if not _displayed_account_matches(page, email):
             raise RuntimeError("网站实际登录账号与插件当前配置邮箱不一致，已停止签到以防串号")
         try:
+            _activity_attempted(confirmed=True)
             target.click(timeout=3000, no_wait_after=True)
         except Exception:
             trace("点击结果不确定，等待回执并复核签到状态")
@@ -868,6 +931,7 @@ async def _run(ctx, source: str) -> dict:
                 def trace(message: str, label=masked) -> None:
                     ctx.log.info("[签到流程][%s] %s", label, message)
 
+                @_tracked(ctx=ctx)
                 def browser_action(page):
                     try:
                         return _browser_checkin(
@@ -987,7 +1051,7 @@ async def _run(ctx, source: str) -> dict:
                 await asyncio.wait_for(
                     ctx.notify(
                         rows or [{"运行结果": result["message"]}],
-                        level=level, category="GPT-GOD 签到",
+                        level=level, category="GPT-GOD 签到", count_activity=False,
                     ),
                     timeout=30,
                 )
@@ -997,13 +1061,9 @@ async def _run(ctx, source: str) -> dict:
         return result
 
 
-__plugin__["changelog"] = "v2.1.3 新增只读仪表盘卡片\n- 新增仪表盘签到结果卡片，仅读取本实例已保存汇总，不访问站点或显示账号凭据\n\n" + __plugin__["changelog"]
 
-__plugin__["changelog"] = 'v2.1.4 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
 
-__plugin__["changelog"] = 'v2.1.5 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
-__plugin__["changelog"] = 'v2.1.6 适配新版免费积分页\n- 识别中英文签到控件，处理可选的两步验证引导，遇到身份验证时提示手动完成\n- 缩短点击等待，修复过期会话清理和签到回执误判\n\n' + __plugin__["changelog"]
 
 async def setup(ctx):
     global _run_lock
@@ -1041,7 +1101,7 @@ async def setup(ctx):
             return {"ok": False, "message": "请先添加至少一个 GPT-GOD 签到账号"}
         if _run_lock and _run_lock.locked():
             return {"ok": True, "message": "签到任务已在后台运行，请查看运行日志"}
-        task = ctx.create_task(_run(ctx, "手动"), name="GPT-GOD 手动签到")
+        task = ctx.create_task(ctx.execute("checkin_run", lambda: _run(ctx, "手动")), name="GPT-GOD 手动签到")
         _background_tasks.add(task)
         task.add_done_callback(_background_tasks.discard)
         return {"ok": True, "message": "多账号签到已在后台开始，请查看运行日志"}
@@ -1068,7 +1128,7 @@ async def setup(ctx):
             if _run_lock and _run_lock.locked():
                 ctx.log.warning("已有签到任务运行，跳过本次定时触发")
                 return
-            ctx.create_task(_run(ctx, "定时"), name="GPT-GOD 定时签到")
+            ctx.create_task(ctx.execute("checkin_run", lambda: _run(ctx, "定时")), name="GPT-GOD 定时签到")
             ctx.log.info("定时签到已投递后台执行")
 
         if schedule_mode == "cron":

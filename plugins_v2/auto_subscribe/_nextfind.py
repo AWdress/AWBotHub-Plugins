@@ -12,6 +12,9 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
+
+_mutation_attempt = contextvars.ContextVar("nextfind_mutation", default=None)
 import math
 import time
 from typing import List, Optional, Tuple
@@ -78,7 +81,7 @@ class NextFindClient:
     """NextFind OpenAPI 轻客户端（同步，直连不走代理）。"""
 
     def __init__(self, base_url: str, api_key: str, timeout: float = 30, *,
-                 cancel_event=None, deadline: Optional[float] = None):
+                 cancel_event=None, deadline: Optional[float] = None, activity=None):
         self.base_url = str(base_url or "").strip().rstrip("/")
         self.api_key = str(api_key or "").strip()
         try:
@@ -90,6 +93,7 @@ class NextFindClient:
                 or (self.deadline is not None and not math.isfinite(self.deadline))):
             raise NextFindError("NextFind 请求超时或截止时间设置无效")
         self.cancel_event = cancel_event
+        self.activity = activity
 
     def _client(self) -> httpx.AsyncClient:
         # 自建服务：trust_env=False 直连，绕过平台注入的境外代理。
@@ -119,6 +123,9 @@ class NextFindClient:
                 # Client initialization may consume time too. Do not send a
                 # mutation if its deadline expired while preparing the client.
                 self._check_running(request_deadline, path)
+                marker = _mutation_attempt.get()
+                if marker is not None:
+                    marker["attempted"] = True
                 async with client.stream(method, f"{self.base_url}{path}", **kwargs) as response:
                     self._check_running(request_deadline, path)
                     self._check(response, path)
@@ -185,10 +192,32 @@ class NextFindClient:
     def _get(self, path: str, params: dict) -> dict:
         return self._request("GET", path, params=params)
 
+    def _mutate(self, method: str, path: str, **kwargs):
+        # POST 查询（预览、入库进度）不经此入口；只统计明确的写操作。
+        marker = {"attempted": False}
+        token = _mutation_attempt.set(marker)
+        succeeded, skipped = False, False
+        try:
+            self._check_running(time.monotonic() + self.timeout, path)
+            payload = self._request(method, path, **kwargs)
+            succeeded, _ = self._mutation_result(payload, path)
+            skipped = isinstance(payload, dict) and any(
+                payload.get(key) is True for key in ("already", "skipped", "duplicate"))
+            return payload
+        except (NextFindCancelledError, asyncio.CancelledError):
+            skipped = True
+            raise
+        finally:
+            _mutation_attempt.reset(token)
+            if marker["attempted"] and not skipped and callable(self.activity):
+                self.activity(success=succeeded)
+
     def _post(self, path: str, body: dict) -> dict:
         # Never retry a mutation: after a timeout its server-side outcome may
         # already be committed, even though no response reached the client.
-        return self._request("POST", path, json=body)
+        if path in {"/subscriptions/info", "/preview"}:
+            return self._request("POST", path, json=body)
+        return self._mutate("POST", path, json=body)
 
     @staticmethod
     def _true_flag(value) -> bool:
@@ -306,7 +335,7 @@ class NextFindClient:
         return self._request_delete(path, params)
 
     def _request_delete(self, path: str, params: dict):
-        return self._request("DELETE", path, params=params)
+        return self._mutate("DELETE", path, params=params)
 
     def settings(self, name: str):
         return self._get(f"/settings/{name}", {})

@@ -19,14 +19,62 @@ from ._auth import cookie_header
 __plugin__ = {
     "name": "憨憨小助手",
     "id": "hhan_lottery",
-    "version": '2.1.3',
+    "version": '2.1.4',
     "author": "AWdress",
     "description": "HHanClub 综合助手：赠豆、官方红包与抽奖自动参与、幸运转盘及消息管理。",
     "icon": "https://hhanclub.net/favicon.ico",
-    "changelog": "v2.0.7 平台扩展接口适配\n- 新增当前实例的只读仪表盘统计，不联网、不启动业务任务、不展示敏感内容\n- 新增独立业务功能页，保留原配置和业务操作，支持宿主主题及实例命名空间\n\n"
-              "v2.0.6 修复 HHCLUB 缺少解析器导致访问失败\n- 转盘余额、赠豆回执及消息管理统一使用 Python 内置 HTML 解析器，不再依赖 lxml\n- 保留原有 Cookie 检查、站内跳转限制与操作次数，不自动重发赠豆或抽奖请求\n\nv2.0.5 iOS 风格配置页\n- 更新分组、控件与交互反馈，兼容平台透明主题与减少动态效果\n- 保留已有配置、默认值与业务接口\n\nv2.0.4 新增官方抽奖自动参与并完善红包识别\n- 自动提取进行中抽奖的参与口令并发送\n- 普通红包兼容“每份金额”文案，不再要求正文包含总额\n- 同时支持官方机器人直接消息和 Telegram 原生转发消息\n- 抢红包与抽奖独立为配置分类，两个开关默认关闭",
+    "changelog": (
+        'v2.1.4 适配业务操作统计\n'
+        '- 按实际业务提交结果上报，空检查、已完成和去重不计数，附带状态通知不重复计数。\n'
+        '- 需要 AWBotHub 2.0.5.3 或更新版本。\n'
+        '\n'
+        'v2.1.3 修复新版官方抽奖漏识别\n'
+        '- 支持省略发起人首行的编号抽奖，通过奖品、人数、状态和口令识别\n'
+        '- 兼容旧版消息，保留官方来源校验、随机等待及编辑防重复，拒绝已结束或多口令消息\n'
+        '\n'
+        'v2.1.2 精简配置说明\n'
+        '- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n'
+        '- 配置项、默认值及业务行为保持不变\n'
+        '\n'
+        'v2.1.1 单条海报图文\n'
+        '- 单人和批量赠豆的最终结果使用绿色海报，保留预计到账和逐人结果。\n'
+        '- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n'
+        '- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n'
+        '- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n'
+        '\n'
+        'v2.1.0 赠豆富文本结果\n'
+        '- 单人及批量赠豆结果使用原生富文本表格，普通账号自动降级\n'
+        '- 保留执行提示、冷却与赠送次数；分段结果可清理，展示异常不重复赠豆\n'
+        '\n'
+        'v2.0.9 人形命令优先响应\n'
+        '- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n'
+        '- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n'
+        '- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n'
+        '\n'
+        'v2.0.8 接入平台 UI 工具箱\n'
+        '- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n'
+        '- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n'
+        '\n'
+        'v2.0.7 平台扩展接口适配\n'
+        '- 新增当前实例的只读仪表盘统计，不联网、不启动业务任务、不展示敏感内容\n'
+        '- 新增独立业务功能页，保留原配置和业务操作，支持宿主主题及实例命名空间\n'
+        '\n'
+        'v2.0.6 修复 HHCLUB 缺少解析器导致访问失败\n'
+        '- 转盘余额、赠豆回执及消息管理统一使用 Python 内置 HTML 解析器，不再依赖 lxml\n'
+        '- 保留原有 Cookie 检查、站内跳转限制与操作次数，不自动重发赠豆或抽奖请求\n'
+        '\n'
+        'v2.0.5 iOS 风格配置页\n'
+        '- 更新分组、控件与交互反馈，兼容平台透明主题与减少动态效果\n'
+        '- 保留已有配置、默认值与业务接口\n'
+        '\n'
+        'v2.0.4 新增官方抽奖自动参与并完善红包识别\n'
+        '- 自动提取进行中抽奖的参与口令并发送\n'
+        '- 普通红包兼容“每份金额”文案，不再要求正文包含总额\n'
+        '- 同时支持官方机器人直接消息和 Telegram 原生转发消息\n'
+        '- 抢红包与抽奖独立为配置分类，两个开关默认关闭'
+    ),
     "scope": "user",
-    "min_platform_version": "2.0.4.3",
+    "min_platform_version": '2.0.5.3',
     "plugin_api_version": 1,
     "cookie_domains": ["hhanclub.net", "*.hhanclub.net"],
     "default_enabled": False,
@@ -41,10 +89,7 @@ __plugin__ = {
     "requirements": ["httpx>=0.27", "beautifulsoup4>=4.12", "Pillow>=10.0"],
 }
 
-__plugin__["changelog"] = 'v2.0.8 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
 
-__plugin__["changelog"] = "v2.0.9 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
-__plugin__["changelog"] = "v2.1.0 赠豆富文本结果\n- 单人及批量赠豆结果使用原生富文本表格，普通账号自动降级\n- 保留执行提示、冷却与赠送次数；分段结果可清理，展示异常不重复赠豆\n\n" + __plugin__.get("changelog", "")
 
 
 DEFAULTS = {
@@ -305,6 +350,20 @@ async def _check_cookie(ctx) -> dict:
         return {"ok": False, "message": f"访问 HHanClub 失败：{exc}"}
 
 
+from ._activity_stats import attempted as _activity_attempted, tracked as _tracked
+
+
+@_tracked
+async def _write_messages(ctx, client, action, headers, fields):
+    _activity_attempted()
+    result, redirect_error = await _request(
+        client, "POST", action, headers, content=urlencode(fields).encode("utf-8"))
+    error = redirect_error or _validate_page(result)
+    if error:
+        raise RuntimeError(error)
+    return True
+
+
 async def _run(ctx):
     global _task
     cfg = _cfg(ctx)
@@ -371,13 +430,7 @@ async def _run(ctx):
                 post_headers = _headers(cookie, str(resp.url))
                 post_headers["Origin"] = "https://hhanclub.net"
                 post_headers["Content-Type"] = "application/x-www-form-urlencoded"
-                result, redirect_error = await _request(
-                    client, "POST", action, post_headers,
-                    content=urlencode(fields).encode("utf-8"),
-                )
-                error = redirect_error or _validate_page(result)
-                if error:
-                    raise RuntimeError(f"第 {index} 页提交失败：{error}")
+                await _write_messages(ctx, client, action, post_headers, fields)
                 processed += len(unread_ids)
                 _state["processed"] = processed
                 ctx.log.info("[憨憨一键已读] page=%s marked=%s total=%s", index, len(unread_ids), processed)
@@ -403,7 +456,7 @@ async def _run(ctx):
                         "任务": "憨憨一键已读", "处理消息": f"{processed} 条",
                         "检查页面": f"{pages_checked} 页", "结果": detail,
                     },
-                    level=level, category="憨憨一键已读",
+                    level=level, category="憨憨一键已读", count_activity=False,
                 )
             except Exception as exc:  # noqa: BLE001
                 ctx.log.warning("[憨憨一键已读] 结果通知失败：%r", exc)
@@ -458,13 +511,7 @@ async def _run_delete(ctx):
                 })
                 post_headers = _headers(cookie, str(resp.url))
                 post_headers.update({"Origin": "https://hhanclub.net", "Content-Type": "application/x-www-form-urlencoded"})
-                result, redirect_error = await _request(
-                    client, "POST", action, post_headers,
-                    content=urlencode(fields).encode("utf-8"),
-                )
-                error = redirect_error or _validate_page(result)
-                if error:
-                    raise RuntimeError(f"第 {batches} 批删除失败：{error}")
+                await _write_messages(ctx, client, action, post_headers, fields)
                 processed += len(message_ids)
                 _state["processed"] = processed
                 await asyncio.sleep(delay)
@@ -490,7 +537,7 @@ async def _run_delete(ctx):
                         "任务": "憨憨消息删除", "删除消息": f"{processed} 条",
                         "处理批次": f"{batches} 批", "结果": detail,
                     },
-                    level=level, category="憨憨消息管理",
+                    level=level, category="憨憨消息管理", count_activity=False,
                 )
             except Exception as exc:  # noqa: BLE001
                 ctx.log.warning("[憨憨消息删除] 结果通知失败：%r", exc)
@@ -612,9 +659,3 @@ async def self_check(ctx):
         "id": "cookie_sync", "name": "平台 Cookie 同步", "ok": bool(cookie),
         "detail": "已读取 hhanclub.net Cookie" if cookie else error,
     }
-
-__plugin__["changelog"] = "v2.1.1 单条海报图文\n- 单人和批量赠豆的最终结果使用绿色海报，保留预计到账和逐人结果。\n- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n\n" + __plugin__.get("changelog", "")
-
-__plugin__["changelog"] = 'v2.1.2 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
-
-__plugin__["changelog"] = 'v2.1.3 修复新版官方抽奖漏识别\n- 支持省略发起人首行的编号抽奖，通过奖品、人数、状态和口令识别\n- 兼容旧版消息，保留官方来源校验、随机等待及编辑防重复，拒绝已结束或多口令消息\n\n' + __plugin__["changelog"]

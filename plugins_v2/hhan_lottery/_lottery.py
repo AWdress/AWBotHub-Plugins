@@ -223,9 +223,14 @@ async def _page_info(ctx) -> tuple[bool, str, int, int]:
         return False, f"访问 HHCLUB 失败：{exc}", 0, 0
 
 
-async def _draw(client: httpx.AsyncClient, cookie: str) -> tuple[bool, str, bool]:
+from ._activity_stats import attempted as _activity_attempted, tracked as _tracked
+
+
+@_tracked
+async def _draw(client: httpx.AsyncClient, cookie: str, *, activity=None) -> tuple[bool, str, bool]:
     """返回 (成功, 奖品或错误, 是否可重试)。"""
     try:
+        _activity_attempted()
         resp, redirect_error = await _same_site_request(
             client, "POST", _API_URL, _headers(cookie, ajax=True)
         )
@@ -338,14 +343,19 @@ async def _clean_lottery_mail(ctx, *, max_rounds: int = 20) -> int:
             fields.append((str(button.get("name") or "delete"), str(button.get("value") or "删除")))
             headers = _headers(cookie, referer=_MAILBOX_URL)
             headers["Content-Type"] = "application/x-www-form-urlencoded; charset=UTF-8"
-            deleted, redirect_error = await _same_site_request(
-                client, "POST", action, headers,
-                content=urlencode(fields, doseq=True).encode("utf-8"),
-            )
-            if redirect_error or deleted.status_code >= 400:
-                raise RuntimeError(redirect_error or f"删除转盘通知失败：HTTP {deleted.status_code}")
+            await _delete_lottery_mail(ctx, client, action, headers, fields)
             removed += len(targets)
     return removed
+
+
+@_tracked
+async def _delete_lottery_mail(ctx, client, action, headers, fields):
+    _activity_attempted()
+    deleted, redirect_error = await _same_site_request(
+        client, "POST", action, headers, content=urlencode(fields, doseq=True).encode("utf-8"))
+    if redirect_error or deleted.status_code >= 400:
+        raise RuntimeError(redirect_error or f"删除转盘通知失败：HTTP {deleted.status_code}")
+    return True
 
 
 def _load_stats(ctx) -> dict:
@@ -480,7 +490,7 @@ async def setup(ctx):
     async def _notify_cookie(detail: str):
         if ctx.config.get("notify_cookie_error", True) and "Cookie" in detail:
             try:
-                await ctx.notify({"Cookie 状态": detail}, level="warning", category="憨憨转盘")
+                await ctx.notify({"Cookie 状态": detail}, level="warning", category="憨憨转盘", count_activity=False)
             except Exception:
                 pass
 
@@ -496,7 +506,7 @@ async def setup(ctx):
             await ctx.notify(
                 rows or [{"项目": "详情", "内容": "暂无内容"}],
                 level="success" if success else "warning",
-                category="憨憨转盘",
+                category="憨憨转盘", count_activity=False,
             )
         except Exception as exc:  # noqa: BLE001
             ctx.log.warning("[憨憨转盘] 推送结果失败：%r", exc)
@@ -521,7 +531,7 @@ async def setup(ctx):
             f"<table bordered striped>{rich_rows}</table>"
         )
         try:
-            await ctx.notify(rich, level="success", category="憨憨转盘大奖", format="rich")
+            await ctx.notify(rich, level="success", category="憨憨转盘大奖", format="rich", count_activity=False)
         except Exception as exc:  # noqa: BLE001
             ctx.log.warning("[憨憨转盘] 实时大奖通知失败，不影响抽奖：%r", exc)
 
@@ -679,7 +689,8 @@ async def setup(ctx):
                     if segment_draws >= _SEGMENT_MAX_DRAWS or asyncio.get_running_loop().time() - segment_started >= _SEGMENT_MAX_SECONDS:
                         stop_detail = "后台任务分段续跑"
                         break
-                    success, result, retryable = await _draw(client, cookie)
+                    success, result, retryable = await ctx.execute(
+                        "lottery_draw", lambda: _draw(client, cookie, activity=getattr(ctx, "record_activity", None)))
                     if success:
                         segment_draws += 1
                         before_balance = estimated_balance

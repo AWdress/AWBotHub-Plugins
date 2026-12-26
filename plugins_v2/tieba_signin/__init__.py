@@ -11,53 +11,79 @@ from typing import Any, Dict, List
 from urllib.parse import unquote, unquote_to_bytes
 
 import requests
+from ._activity_stats import attempted as _activity_attempted, tracked as _tracked
 
 
 __plugin__ = {
+    'min_platform_version': '2.0.5.3',
+
     "name": "百度贴吧签到",
     "id": "tieba_signin",
-    "version": '0.1.7',
+    "version": '0.1.8',
     "author": "AWdress",
     "description": "使用百度贴吧 Cookie 自动完成关注贴吧签到，支持多账号、定时执行，通知显示简洁统计，完整吧名及结果保留在记录中。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/tieba_signin/logo.png",
     "changelog": (
-        "v0.1.5 精简签到通知\n"
-        "- 通知改为紧凑文字，保留状态和本次/此前已签到数量，不再铺开成功贴吧名单\n"
-        "- 失败/未确认仅预览最多 3 个吧名和一条原因，完整明细仍保留在插件记录中\n\n"
-        "v0.1.4 显示已签到贴吧\n"
-        "- 结果通知、日志和最近记录列出本次签到、此前已签到及失败/未确认的吧名与数量\n"
-        "- 以逐吧回执统计已签到数量，避免一键接口返回 0 时覆盖已签到结果\n"
-        "- HTTP 与浏览器共用结果判定，中途断网或浏览器重试失败时保留已确认记录\n\n"
-        "v0.1.3 修复浏览器回退签到请求\n"
-        "- CloakBrowser/Chromium 统一使用异步 API，避免同步 Playwright 在事件循环中报错\n"
-        "- 贴吧接口 POST 改用 application/x-www-form-urlencoded，修复未知错误和目录问题\n"
-        "- 兼容关注列表 GB18030 编码及 no=1101 已签到回执，准确识别成功/已签到状态\n"
-        "- 为浏览器请求增加 30 秒单请求超时，避免异常网络导致任务长期挂起\n\n"
-        "v0.1.2 增加浏览器网络回退\n"
-        "- Python HTTP 连接超时时自动切换平台浏览器，携带当前账号 Cookie 重试完整签到流程\n"
-        "- 浏览器回退同样执行关注贴吧扫描、逐吧签到和一键签到结果确认\n"
-        "- 日志明确记录切换原因，避免仅显示 0/1 而无法定位网络问题\n\n"
-        "v0.1.1 修复已签到识别\n"
-        "- 识别贴吧接口返回的已签到、签过到和重复签到提示\n"
-        "- 通知状态显示为“已签到”，不再把重复签到报成失败\n\n"
-        "v0.1.0 修复贴吧签到结果判定\n"
-        "- 不再把 HTTP 200 或接口返回空值误判为成功，失败数量大于零时明确标记失败\n\n"
-        "v0.0.9 修复保存后账号列表恢复\n"
-        "- 不再对整个账号列表做脱敏，避免平台读取时变成 ******** 导致账号行消失\n"
-        "- 每行 Cookie 继续使用 password 字段默认隐藏并支持眼睛查看\n\n"
-        "v0.0.8 修复残留 Cookie 导致保存失败\n"
-        "- 兼容清理旧配置中的顶层 Cookie 键，避免平台提示包含未声明配置项\n"
-        "- 旧 Cookie 启动时自动转入首个账号并清空隐藏旧字段，界面仍保持逐账号配置\n\n"
-        "v0.0.7 修复原生配置保存\n"
-        "- 显式声明使用平台原生 schema 渲染，确保保存按钮绑定标准配置提交流程\n"
-        "- 保持逐账号名称与 Cookie 字段及独立显隐功能\n\n"
-        "v0.0.6 修复账号配置界面\n"
-        "- 使用平台原生逐账号列表配置，账号名称与 Cookie 分开填写\n"
-        "- Cookie 默认隐藏，每个账号独立支持眼睛显示/隐藏、添加与删除\n\n"
-        "v0.0.1 首次发布\n"
-        "- 根据百度贴吧签到流程接入 Cookie 校验、TBS 获取、关注贴吧扫描和一键签到\n"
-        "- 支持逐账号配置、定时签到、立即执行、签到统计与历史记录\n"
-        "- 仅依据贴吧接口返回的签到数量生成结果，不把 HTTP 成功误判为签到成功"
+        (
+        'v0.1.8 适配业务操作统计\n'
+        '- 按实际业务提交结果上报，空检查、已完成和去重不计数，附带状态通知不重复计数。\n'
+        '- 需要 AWBotHub 2.0.5.3 或更新版本。\n'
+        '\n'
+        'v0.1.7 精简配置说明\n'
+        '- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n'
+        '- 配置项、默认值及业务行为保持不变\n'
+        '\n'
+        'v0.1.6 新增只读仪表盘卡片\n'
+        '- 新增仪表盘签到结果卡片，仅读取本实例已保存统计，不自动发起签到\n'
+        '\n'
+        'v0.1.5 精简签到通知\n'
+        '- 通知改为紧凑文字，保留状态和本次/此前已签到数量，不再铺开成功贴吧名单\n'
+        '- 失败/未确认仅预览最多 3 个吧名和一条原因，完整明细仍保留在插件记录中\n'
+        '\n'
+        'v0.1.4 显示已签到贴吧\n'
+        '- 结果通知、日志和最近记录列出本次签到、此前已签到及失败/未确认的吧名与数量\n'
+        '- 以逐吧回执统计已签到数量，避免一键接口返回 0 时覆盖已签到结果\n'
+        '- HTTP 与浏览器共用结果判定，中途断网或浏览器重试失败时保留已确认记录\n'
+        '\n'
+        'v0.1.3 修复浏览器回退签到请求\n'
+        '- CloakBrowser/Chromium 统一使用异步 API，避免同步 Playwright 在事件循环中报错\n'
+        '- 贴吧接口 POST 改用 application/x-www-form-urlencoded，修复未知错误和目录问题\n'
+        '- 兼容关注列表 GB18030 编码及 no=1101 已签到回执，准确识别成功/已签到状态\n'
+        '- 为浏览器请求增加 30 秒单请求超时，避免异常网络导致任务长期挂起\n'
+        '\n'
+        'v0.1.2 增加浏览器网络回退\n'
+        '- Python HTTP 连接超时时自动切换平台浏览器，携带当前账号 Cookie 重试完整签到流程\n'
+        '- 浏览器回退同样执行关注贴吧扫描、逐吧签到和一键签到结果确认\n'
+        '- 日志明确记录切换原因，避免仅显示 0/1 而无法定位网络问题\n'
+        '\n'
+        'v0.1.1 修复已签到识别\n'
+        '- 识别贴吧接口返回的已签到、签过到和重复签到提示\n'
+        '- 通知状态显示为“已签到”，不再把重复签到报成失败\n'
+        '\n'
+        'v0.1.0 修复贴吧签到结果判定\n'
+        '- 不再把 HTTP 200 或接口返回空值误判为成功，失败数量大于零时明确标记失败\n'
+        '\n'
+        'v0.0.9 修复保存后账号列表恢复\n'
+        '- 不再对整个账号列表做脱敏，避免平台读取时变成 ******** 导致账号行消失\n'
+        '- 每行 Cookie 继续使用 password 字段默认隐藏并支持眼睛查看\n'
+        '\n'
+        'v0.0.8 修复残留 Cookie 导致保存失败\n'
+        '- 兼容清理旧配置中的顶层 Cookie 键，避免平台提示包含未声明配置项\n'
+        '- 旧 Cookie 启动时自动转入首个账号并清空隐藏旧字段，界面仍保持逐账号配置\n'
+        '\n'
+        'v0.0.7 修复原生配置保存\n'
+        '- 显式声明使用平台原生 schema 渲染，确保保存按钮绑定标准配置提交流程\n'
+        '- 保持逐账号名称与 Cookie 字段及独立显隐功能\n'
+        '\n'
+        'v0.0.6 修复账号配置界面\n'
+        '- 使用平台原生逐账号列表配置，账号名称与 Cookie 分开填写\n'
+        '- Cookie 默认隐藏，每个账号独立支持眼睛显示/隐藏、添加与删除\n'
+        '\n'
+        'v0.0.1 首次发布\n'
+        '- 根据百度贴吧签到流程接入 Cookie 校验、TBS 获取、关注贴吧扫描和一键签到\n'
+        '- 支持逐账号配置、定时签到、立即执行、签到统计与历史记录\n'
+        '- 仅依据贴吧接口返回的签到数量生成结果，不把 HTTP 成功误判为签到成功'
+    )
     ),
     "scope": "standalone",
     "plugin_api_version": 2,
@@ -337,7 +363,9 @@ def _merge_signin_results(previous: dict, retry: dict) -> dict:
     return result
 
 
-def _signin_one(account: Dict[str, str], delay: int, timeout: int, log=None) -> Dict[str, Any]:
+@_tracked(skip=lambda result: bool(result.get("bar_results")) and all(
+    row.get("status") == "already" for row in result["bar_results"]))
+def _signin_one(account: Dict[str, str], delay: int, timeout: int, log=None, *, activity=None) -> Dict[str, Any]:
     name = account.get("name") or "默认账号"
     bars: List[str] = []
     bar_results: List[dict] = []
@@ -372,12 +400,14 @@ def _signin_one(account: Dict[str, str], delay: int, timeout: int, log=None) -> 
             log.info("[百度贴吧签到] [%s] 获取关注贴吧 %d 个，共 %d 页", name, len(bars), pages)
 
         for bar in bars:
+            _activity_attempted()
             response = session.post(SIGN_API, data={"ie": "utf-8", "kw": bar, "tbs": tbs}, timeout=timeout)
             bar_results.append(_bar_result(bar, response.status_code, _json(response), response.text))
             if delay:
                 time.sleep(delay)
 
         try:
+            _activity_attempted()
             summary = session.post(ONEKEY_API, data={"ie": "utf-8", "tbs": tbs}, timeout=timeout)
             return _signin_result(name, bars, bar_results, summary.status_code, _json(summary), summary.text or "")
         except requests.RequestException:
@@ -399,7 +429,9 @@ def _signin_one(account: Dict[str, str], delay: int, timeout: int, log=None) -> 
         session.close()
 
 
-async def _browser_signin_one(account: Dict[str, str], delay: int, timeout: int, browser, log=None) -> Dict[str, Any]:
+@_tracked(skip=lambda result: bool(result.get("bar_results")) and all(
+    row.get("status") == "already" for row in result["bar_results"]))
+async def _browser_signin_one(account: Dict[str, str], delay: int, timeout: int, browser, log=None, *, activity=None) -> Dict[str, Any]:
     """用平台浏览器重试贴吧签到，解决 Python TLS/出口不可达但 Chromium 可访问的环境。"""
     name = account.get("name") or "默认账号"
     out: Dict[str, Any] = {"user": None, "tbs": None, "likes": [], "bars": [],
@@ -419,6 +451,8 @@ async def _browser_signin_one(account: Dict[str, str], delay: int, timeout: int,
         async def request(path: str, *, method: str = "GET", data: Dict[str, str] | None = None) -> Dict[str, Any]:
             url = f"{base}{path}"
             request_args = {"timeout": 30_000}
+            if method == "POST" and path.split("?", 1)[0] in {"/sign/add", "/tbmall/onekeySignin1"}:
+                _activity_attempted()
             response = await (
                 # Playwright 的 ``data`` 会按 JSON/原始载荷处理；贴吧接口要求
                 # application/x-www-form-urlencoded，必须使用 ``form``。
@@ -512,9 +546,7 @@ async def _browser_signin_one(account: Dict[str, str], delay: int, timeout: int,
     return result
 
 
-__plugin__["changelog"] = "v0.1.6 新增只读仪表盘卡片\n- 新增仪表盘签到结果卡片，仅读取本实例已保存统计，不自动发起签到\n\n" + __plugin__["changelog"]
 
-__plugin__["changelog"] = 'v0.1.7 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
 async def setup(ctx):
     global _run_lock
@@ -584,7 +616,7 @@ async def setup(ctx):
             timeout = _bounded_int(ctx.config.get("timeout"), 30, 5, 120)
             ctx.log.info("[百度贴吧签到] 开始执行，来源=%s，账号=%d", source, len(accounts))
             results = await asyncio.gather(*(
-                asyncio.to_thread(_signin_one, account, delay, timeout, ctx.log) for account in accounts
+                asyncio.to_thread(_signin_one, account, delay, timeout, ctx.log, activity=getattr(ctx, "record_activity", None)) for account in accounts
             ))
             # Python requests 在部分 Windows/Docker 出口上会被 Baidu TLS 握手阻断，
             # 而平台 Chromium 可以正常访问；对这类网络错误逐账号切换浏览器完整重试。
@@ -592,7 +624,7 @@ async def setup(ctx):
                 if not result.get("network_error") or not getattr(ctx, "browser", None):
                     continue
                 ctx.log.warning("[百度贴吧签到] [%s] Python HTTP 不可达，切换平台浏览器重试", accounts[index].get("name") or f"账号 {index + 1}")
-                retry = await _browser_signin_one(accounts[index], delay, timeout, ctx.browser, ctx.log)
+                retry = await _browser_signin_one(accounts[index], delay, timeout, ctx.browser, ctx.log, activity=getattr(ctx, "record_activity", None))
                 results[index] = _merge_signin_results(result, retry)
             await save_results(results, source)
             for item in results:
@@ -601,7 +633,7 @@ async def setup(ctx):
                 # Explicit rich text bypasses the platform's automatic table conversion.
                 notice = "<br><br>".join(html.escape(_notice_result(item)).replace("\n", "<br>") for item in results)
                 try:
-                    await asyncio.wait_for(ctx.notify(notice, category="百度贴吧签到", format="rich"), timeout=30)
+                    await asyncio.wait_for(ctx.notify(notice, category="百度贴吧签到", format="rich", count_activity=False), timeout=30)
                 except Exception as exc:  # noqa: BLE001
                     ctx.log.warning("[百度贴吧签到] 通知发送失败：%r", exc)
             ok_count = sum(bool(item.get("ok")) for item in results)

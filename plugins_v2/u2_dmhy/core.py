@@ -19,14 +19,59 @@ import httpx
 from ._poster import send_poster
 
 __plugin__ = {
+    'min_platform_version': '2.0.5.3',
+
     "name": "U2送糖",
     "id": "u2_dmhy",
-    "version": '2.0.6',
+    "version": '2.0.7',
     "requirements": ["httpx>=0.27", "beautifulsoup4>=4.12", "Pillow>=10.0"],
     "author": "AWdress",
     "description": "用 /u2 或 /u2s 带 cookie 给 u2.dmhy.org 用户赠送 UCoin。单人/批量，自带站点限频冷却。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/u2_dmhy.png",
-    "changelog": "v2.0.1 修复赠送回执的解析器依赖\n- HTML 回执改用 Python 内置解析器，无需安装 lxml\n- 保留赠送、跳转检查和冷却逻辑，不自动重发赠送请求\n\nv1.0.7 修复 U2 站内跳转\n- 正确处理赠送后的 HTTP 302 站内跳转，不再直接判定失败\n- 识别 Cookie 失效登录页、Cloudflare 验证和异常跨站跳转\n- 记录跳转目标日志，便于区分正常提交与登录失效\n\nv1.0.6 优化配置界面布局\n- 开关字段统一置顶，采用推荐的栅格布局\n- 参数字段添加 order 排序，提升扫描性\n- 符合 AWBotHub 插件开发规范\n\nv1.0.5 更新插件 Logo\n- 增加与插件功能匹配的酷炫专属图标，并同步插件卡片与市场展示",
+    "changelog": (
+        'v2.0.7 适配业务操作统计\n'
+        '- 按实际业务提交结果上报，空检查、已完成和去重不计数，附带状态通知不重复计数。\n'
+        '- 需要 AWBotHub 2.0.5.3 或更新版本。\n'
+        '\n'
+        'v2.0.6 精简配置说明\n'
+        '- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n'
+        '- 配置项、默认值及业务行为保持不变\n'
+        '\n'
+        'v2.0.5 单条海报图文\n'
+        '- 单人和批量送糖的最终结果使用靛蓝海报，保留逐人赠送结果。\n'
+        '- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n'
+        '- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n'
+        '- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n'
+        '\n'
+        'v2.0.4 送糖富文本结果\n'
+        '- 单人及批量送糖结果使用原生富文本表格，普通账号自动降级\n'
+        '- 保留执行提示、站点限频与冷却；展示异常仅更新原提示，不重复赠送\n'
+        '\n'
+        'v2.0.3 人形命令优先响应\n'
+        '- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n'
+        '- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n'
+        '- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n'
+        '\n'
+        'v2.0.2 新增只读仪表盘卡片\n'
+        '- 新增只读赠送尝试和冷却卡片，明确尝试时间不等于站点确认成功\n'
+        '\n'
+        'v2.0.1 修复赠送回执的解析器依赖\n'
+        '- HTML 回执改用 Python 内置解析器，无需安装 lxml\n'
+        '- 保留赠送、跳转检查和冷却逻辑，不自动重发赠送请求\n'
+        '\n'
+        'v1.0.7 修复 U2 站内跳转\n'
+        '- 正确处理赠送后的 HTTP 302 站内跳转，不再直接判定失败\n'
+        '- 识别 Cookie 失效登录页、Cloudflare 验证和异常跨站跳转\n'
+        '- 记录跳转目标日志，便于区分正常提交与登录失效\n'
+        '\n'
+        'v1.0.6 优化配置界面布局\n'
+        '- 开关字段统一置顶，采用推荐的栅格布局\n'
+        '- 参数字段添加 order 排序，提升扫描性\n'
+        '- 符合 AWBotHub 插件开发规范\n'
+        '\n'
+        'v1.0.5 更新插件 Logo\n'
+        '- 增加与插件功能匹配的酷炫专属图标，并同步插件卡片与市场展示'
+    ),
     "scope": "user",
     "default_enabled": False,
     "config_schema": {
@@ -117,7 +162,7 @@ def _head(text: str) -> str:
     return text.split(maxsplit=1)[0].lstrip("/.").lower() if text else ""
 
 
-async def _gift(cookie: str, recv_id: str, amount: str, note: str, log):
+async def _gift(cookie: str, recv_id: str, amount: str, note: str, log, *, activity=None):
     """调 u2 mpshop 送 UCoin（出站自动走平台代理）。返回 (成功, 详情)。"""
     headers = {
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
@@ -130,8 +175,10 @@ async def _gift(cookie: str, recv_id: str, amount: str, note: str, log):
         "X-Requested-With": "XMLHttpRequest",
     }
     data = {"event": "1003", "recv": str(recv_id), "amount": str(amount), "message": str(note)}
+    attempted, succeeded = False, False
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=20.0)) as client:
+            attempted = True
             resp = await client.post(_URL, headers=headers, data=data, follow_redirects=False)
             resp, redirected, redirect_error = await _follow_u2_redirects(
                 client, resp, headers, log
@@ -142,6 +189,7 @@ async def _gift(cookie: str, recv_id: str, amount: str, note: str, log):
             return False, f"HTTP {resp.status_code}"
         if _looks_like_login_page(resp):
             return False, "Cookie 已失效，最终响应为登录页"
+        succeeded = True
         try:
             from bs4 import BeautifulSoup
             soup = BeautifulSoup(resp.text, "html.parser")
@@ -157,9 +205,15 @@ async def _gift(cookie: str, recv_id: str, amount: str, note: str, log):
             return True, "无提示信息（无 h2）"
         except Exception:  # noqa: BLE001 - 解析失败也算请求成功
             return True, "已提交（响应解析略过）"
+    except asyncio.CancelledError:
+        attempted = False
+        raise
     except Exception as e:  # noqa: BLE001
         log.error("[U2送糖] 请求失败: %r", e)
         return False, f"请求失败：{e}"
+    finally:
+        if attempted and callable(activity):
+            activity(success=succeeded)
 
 
 def _rich_result(users, amount, note, rows):
@@ -260,11 +314,8 @@ async def _show_result(client, chat_id, status, rich, plain, *, cleanup, delay, 
         cleanup(status, delay)
 
 
-__plugin__["changelog"] = "v2.0.2 新增只读仪表盘卡片\n- 新增只读赠送尝试和冷却卡片，明确尝试时间不等于站点确认成功\n\n" + __plugin__["changelog"]
 
-__plugin__["min_platform_version"] = "2.0.4.3"
-__plugin__["changelog"] = "v2.0.3 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
-__plugin__["changelog"] = "v2.0.4 送糖富文本结果\n- 单人及批量送糖结果使用原生富文本表格，普通账号自动降级\n- 保留执行提示、站点限频与冷却；展示异常仅更新原提示，不重复赠送\n\n" + __plugin__.get("changelog", "")
+__plugin__["min_platform_version"] = '2.0.5.3'
 
 async def setup(ctx):
     from ._command_runtime import CommandTasks, MemoryBusy, command_pattern
@@ -350,7 +401,8 @@ async def setup(ctx):
                 rows = []
                 for user in users:
                     await _wait_cooldown()
-                    ok, detail = await _gift(cfg["cookie"], user, bonus, note, ctx.log)
+                    ok, detail = await _gift(cfg["cookie"], user, bonus, note, ctx.log,
+                                             activity=getattr(ctx, "record_activity", None))
                     await _mark_pay()
                     rows.append((user, ok, detail))
                 await _show_result(
@@ -371,7 +423,3 @@ async def teardown(ctx):
     commands = getattr(ctx, "_plugin_command_tasks", None)
     if commands is not None:
         commands.close()
-
-__plugin__["changelog"] = "v2.0.5 单条海报图文\n- 单人和批量送糖的最终结果使用靛蓝海报，保留逐人赠送结果。\n- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n\n" + __plugin__.get("changelog", "")
-
-__plugin__["changelog"] = 'v2.0.6 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]

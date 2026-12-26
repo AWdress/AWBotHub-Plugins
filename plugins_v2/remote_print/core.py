@@ -932,6 +932,7 @@ class RemotePrint:
                 reason = failure_reason(diagnostic) if isinstance(diagnostic, str) and diagnostic and payload.get("status") in {"failed", "unknown"} else None
                 job = await self.queue.result(payload.get("job_id"), payload.get("claim_token"), payload.get("status"), payload.get("spool_id", ""), message=reason)
                 if job:
+                    self.record_print_activity(job)
                     self.ctx.log.info("打印任务 %s：%s", job["id"], LABELS[job["status"]])
                     try:
                         self.spawn(self.notify_job(job), "print_result_notice")
@@ -1106,6 +1107,12 @@ class RemotePrint:
                     await self.notify_job(result)
             return True
 
+    def record_print_activity(self, job):
+        report = job.pop("_activity_result", False)
+        recorder = getattr(self.ctx, "record_activity", None)
+        if report and callable(recorder):
+            recorder(success=job["status"] == "submitted")
+
     async def dispatch_grant(self, grant, cfg):
         job_id, claim = grant["id"], grant["claim_token"]
         original = self.queue.print_file(job_id)
@@ -1151,7 +1158,7 @@ class RemotePrint:
         except asyncio.CancelledError:
             # 正在 POST 时取消无法证明打印机未收件。重启也不能再次发送。
             try:
-                await self.queue.result(job_id, claim, "unknown" if started else "failed",
+                await self.queue.result(job_id, claim, "unknown" if started else "failed", attempted=False,
                                         message="提交中断，无法确认打印机是否已收件；不会自动重打" if started else "打印准备中断，未提交打印任务")
             except Exception:
                 pass  # 持久记录下次启用会恢复 unknown / failed。
@@ -1166,8 +1173,9 @@ class RemotePrint:
         finally:
             if converted.exists():
                 await self.queue._unlink(converted)
-        result = await self.queue.result(job_id, claim, status, spool_id, message=message)
+        result = await self.queue.result(job_id, claim, status, spool_id, message=message, attempted=started)
         if result is not None:
+            self.record_print_activity(result)
             if status in {"failed", "unknown"}:
                 self.ctx.log.warning("IPP 打印任务 %s：%s，原因：%s", job_id, LABELS[status], failure_reason(message))
             else:

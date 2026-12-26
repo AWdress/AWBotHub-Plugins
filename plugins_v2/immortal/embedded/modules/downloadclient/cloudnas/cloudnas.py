@@ -10,6 +10,7 @@ from ....modules.downloadclient.cloudnas import clouddrive_pb2
 from ....modules.downloadclient.cloudnas import clouddrive_pb2_grpc
 from ....utils.log import logger
 from ....core.runtime import get_runtime
+from ....._activity_stats import attempted as _activity_attempted, tracked as _tracked
 
 
 class CloudNas(BaseDownloader):
@@ -121,8 +122,13 @@ class CloudNas(BaseDownloader):
         if not self.create_folder(save_path):
             return False, 'CloudDrive 创建目录失败'
         logger.info(self.build_log_context('add_offline_download', magnet=magnets, save_path=save_path))
+        return self._submit_download(magnets, save_path)
+
+    @_tracked
+    def _submit_download(self, magnets, save_path):
         request = clouddrive_pb2.AddOfflineFileRequest(urls=magnets, toFolder=save_path)
         try:
+            _activity_attempted()
             response = self._call_with_reauth(
                 'add_offline_download',
                 lambda: self.stub.AddOfflineFiles(request, metadata=self._create_authorized_metadata(), timeout=20),
@@ -147,13 +153,8 @@ class CloudNas(BaseDownloader):
 
         request = clouddrive_pb2.CreateFolderRequest(parentPath=parent_path, folderName=folder_name)
         try:
-            response = self._call_with_reauth(
-                'create_sub_folder',
-                lambda: self.stub.CreateFolder(request, metadata=self._create_authorized_metadata(), timeout=20),
-                parent_path=parent_path,
-                folder_name=folder_name,
-            )
-            return bool(response.result.success)
+            success, _ = self._submit_folder(request, parent_path, folder_name)
+            return success
         except grpc.RpcError as exc:
             if exc.code() == grpc.StatusCode.ALREADY_EXISTS:
                 return True
@@ -161,6 +162,21 @@ class CloudNas(BaseDownloader):
         except Exception:
             logger.exception(self.build_log_context('create_sub_folder', parent_path=parent_path, folder_name=folder_name))
         return False
+
+    @_tracked(success=lambda result: result[0] is True, skip=lambda result: result[1] is True)
+    def _submit_folder(self, request, parent_path, folder_name):
+        _activity_attempted()
+        try:
+            response = self._call_with_reauth(
+                'create_sub_folder',
+                lambda: self.stub.CreateFolder(request, metadata=self._create_authorized_metadata(), timeout=20),
+                parent_path=parent_path, folder_name=folder_name,
+            )
+            return bool(response.result.success), False
+        except grpc.RpcError as exc:
+            if exc.code() == grpc.StatusCode.ALREADY_EXISTS:
+                return True, True
+            raise
 
     def create_folder(self, save_path):
         if not self.stub or not self.jwt_token:

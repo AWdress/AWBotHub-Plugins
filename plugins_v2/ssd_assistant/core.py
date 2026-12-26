@@ -13,6 +13,7 @@ from ._parsers import (
     keyboard, callback_data, button_url,
 )
 from ._state import ActionJournal
+from ._activity_stats import attempted as _activity_attempted, tracked as _tracked
 from ._ssd_rich import RichButton, content
 
 
@@ -436,6 +437,11 @@ class SSDAssistant:
                                  message.id, self.mode(), bool(getattr(message, "rich_message", None)),
                                  len(keyboard(message)))
 
+    @_tracked(success=lambda result: result is not None)
+    async def _click_confirmation(self, message, **kwargs):
+        _activity_attempted()
+        return await asyncio.wait_for(message.click(**kwargs), timeout=10)
+
     async def confirm(self, client, message, chat_id, account_id):
         mode = self.mode()
         revision = _confirmation_revision(message)
@@ -486,9 +492,9 @@ class SSDAssistant:
                 if data is None:
                     await self._finish(key, "skipped", "富文本确认按钮失效，本次未点击")
                     return
-                result = await asyncio.wait_for(latest.click(data=data), timeout=10)
+                result = await self._click_confirmation(latest, data=data)
             else:
-                result = await asyncio.wait_for(latest.click(i=row, j=col), timeout=10)
+                result = await self._click_confirmation(latest, i=row, j=col)
             if result is None:
                 await self._finish(key, "uncertain", "确认按钮未返回结果，请核对官方回执，不自动重试")
                 self.ctx.log.warning("SSD 确认按钮未返回结果（原请求 %s），未重复点击", command_id)

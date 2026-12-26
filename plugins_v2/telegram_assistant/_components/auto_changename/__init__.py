@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import random
+from ..._activity_stats import operation as _activity_operation
 from datetime import datetime, timedelta, timezone
 
 __plugin__ = {
@@ -119,7 +120,7 @@ async def setup(ctx):
         from telethon.tl.functions.account import UpdateProfileRequest
         for app in users:
             try:
-                await app(UpdateProfileRequest(first_name=kwargs.get("first_name"), last_name=kwargs.get("last_name")))
+                await _activity_operation(ctx, lambda: app(UpdateProfileRequest(first_name=kwargs.get("first_name"), last_name=kwargs.get("last_name"))), success=lambda value: value is not None)
             except Exception as error:
                 ctx.log.warning("[自动报时] 改名失败：%r", error)
 

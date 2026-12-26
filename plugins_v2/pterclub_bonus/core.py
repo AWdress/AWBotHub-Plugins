@@ -18,13 +18,42 @@ from ._poster import send_poster
 __plugin__ = {
     "name": "猫站赠粮",
     "id": "pterclub_bonus",
-    "version": '2.0.8',
+    "version": '2.0.9',
     "author": "AWdress",
     "description": "使用平台同步的 PTerClub Cookie，通过用户账号命令单人或批量赠送猫粮。",
     "icon": "https://pterclub.net/favicon.ico",
-    "changelog": "v2.0.4 修复缺少 lxml 导致赠粮结果解析失败\n- 登录检查和赠粮回执改用 Python 内置 HTML 解析器，不再需要 lxml 原生依赖\n- 保留现有命令、赠送数量、冷却和结果处理，不自动重发赠粮请求\n\nv1.0.0 初始版本\n- 支持 .pm 单人赠粮与 .pms 批量赠粮\n- Cookie 统一从平台 Cookie 同步读取，不在插件配置中保存\n- 按猫站规则校验每份 25–50,000 猫粮并显示 10% 税后到账\n- 支持登录检查、持久化冷却、安全站内跳转和赠送结果解析",
+    "changelog": (
+        'v2.0.9 适配业务操作统计\n'
+        '- 按实际业务提交结果上报，空检查、已完成和去重不计数，附带状态通知不重复计数。\n'
+        '- 需要 AWBotHub 2.0.5.3 或更新版本。\n'
+        '\n'
+        'v2.0.8 精简配置说明\n'
+        '- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n'
+        '- 配置项、默认值及业务行为保持不变\n'
+        '\n'
+        'v2.0.7 单条海报图文\n'
+        '- 单人和批量赠粮的最终结果使用琥珀海报，保留预计到账和逐人结果。\n'
+        '- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n'
+        '- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n'
+        '- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n'
+        '\n'
+        'v2.0.6 人形命令优先响应\n'
+        '- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n'
+        '- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n'
+        '- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n'
+        '\n'
+        'v2.0.4 修复缺少 lxml 导致赠粮结果解析失败\n'
+        '- 登录检查和赠粮回执改用 Python 内置 HTML 解析器，不再需要 lxml 原生依赖\n'
+        '- 保留现有命令、赠送数量、冷却和结果处理，不自动重发赠粮请求\n'
+        '\n'
+        'v1.0.0 初始版本\n'
+        '- 支持 .pm 单人赠粮与 .pms 批量赠粮\n'
+        '- Cookie 统一从平台 Cookie 同步读取，不在插件配置中保存\n'
+        '- 按猫站规则校验每份 25–50,000 猫粮并显示 10% 税后到账\n'
+        '- 支持登录检查、持久化冷却、安全站内跳转和赠送结果解析'
+    ),
     "scope": "user",
-    "min_platform_version": "2.0.4.3",
+    "min_platform_version": '2.0.5.3',
     "plugin_api_version": 1,
     "cookie_domains": ["pterclub.net", "*.pterclub.net"],
     "default_enabled": False,
@@ -88,7 +117,6 @@ __plugin__ = {
     },
 }
 
-__plugin__["changelog"] = "v2.0.6 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
 
 
 _PAGE_URL = "https://pterclub.net/mybonus.php"
@@ -120,8 +148,6 @@ def _headers(cookie: str) -> dict[str, str]:
             "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36"
         ),
     }
-
-
 async def _cookie_header(ctx, *, request_sync: bool = True) -> tuple[str, str]:
     cookies = getattr(ctx, "cookies", None)
     if cookies is None or not callable(getattr(cookies, "header", None)):
@@ -254,9 +280,11 @@ async def _gift(ctx, username: str, amount: int, note: str) -> tuple[bool, str]:
         "message": note,
         "submit": "赠送",
     }
+    attempted, succeeded = False, False
     try:
         headers = _headers(cookie)
         async with httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=20.0)) as client:
+            attempted = True
             resp = await client.post(
                 _POST_URL, headers=headers, data=data, follow_redirects=False
             )
@@ -265,10 +293,18 @@ async def _gift(ctx, username: str, amount: int, note: str) -> tuple[bool, str]:
             )
         if redirect_error:
             return False, redirect_error
-        return _feedback(resp, redirected=redirected)
+        outcome = _feedback(resp, redirected=redirected)
+        succeeded = outcome[0]
+        return outcome
+    except asyncio.CancelledError:
+        attempted = False
+        raise
     except Exception as exc:  # noqa: BLE001
         ctx.log.error("[猫站赠粮] 请求失败：%r", exc)
         return False, f"请求失败：{exc}"
+    finally:
+        if attempted and callable(getattr(ctx, "record_activity", None)):
+            ctx.record_activity(success=succeeded)
 
 
 def _amount(value: str) -> int | None:
@@ -452,7 +488,7 @@ async def setup(ctx):
     async def _cookie_error_notify(detail: str):
         if ctx.config.get("notify_cookie_error", True) and "Cookie" in detail:
             try:
-                await ctx.notify({"Cookie 状态": detail}, level="warning", category="猫站赠粮")
+                await ctx.notify({"Cookie 状态": detail}, level="warning", category="猫站赠粮", count_activity=False)
             except Exception as exc:  # noqa: BLE001
                 ctx.log.warning("[猫站赠粮] Cookie 异常通知失败：%r", exc)
 
@@ -577,7 +613,3 @@ async def self_check(ctx):
         "ok": bool(cookie),
         "detail": "已读取 pterclub.net Cookie" if cookie else error,
     }
-
-__plugin__["changelog"] = "v2.0.7 单条海报图文\n- 单人和批量赠粮的最终结果使用琥珀海报，保留预计到账和逐人结果。\n- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n\n" + __plugin__.get("changelog", "")
-
-__plugin__["changelog"] = 'v2.0.8 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]

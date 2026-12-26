@@ -4,6 +4,7 @@
 import json
 import logging as _logging
 logging = _logging.getLogger(__name__)
+from .._activity_stats import attempted as _activity_attempted, tracked as _tracked
 import os
 import random
 import re
@@ -21,44 +22,44 @@ class ReplyMixin:
         try:
             forum_url = f"{self.base_url}forum.php?mod=forumdisplay&{forum_id}"
             forum_name = self.forum_names.get(forum_id, forum_id)
-            
+
             logging.info("=" * 60)
             logging.info(f"获取帖子列表: {forum_name}")
             logging.info(f"URL: {forum_url}")
             logging.info("=" * 60)
-            
+
             self.page.goto(forum_url, wait_until='domcontentloaded')
-            
+
             # 等待页面加载（测试模式使用更短延迟）
             if test_mode:
                 time.sleep(1)
             else:
                 time.sleep(3)
-            
+
             # 随机滚动页面
             random_scroll(self.page, times=random.randint(1, 2), test_mode=test_mode)
-            
+
             # 获取所有帖子链接 - 同时匹配 thread- 和 tid=
             post_links = []
-            
+
             # 兼容不同帖子链接格式
             elements = self.page.locator("a[href*='thread-'], a[href*='tid=']").all()
-            
+
             logging.debug(f"找到 {len(elements)} 个链接元素，开始解析...")
-            
+
             seen_tids = set()  # 用于去重
-            
+
             for idx, element in enumerate(elements):
                 if len(post_links) >= max_posts:
                     break
-                
+
                 try:
                     href = element.get_attribute('href')
                     title = element.text_content().strip()
-                    
+
                     if not href or not title or 'thread' not in href:
                         continue
-                    
+
                     # 提取 tid 进行去重
                     import re
                     tid_match = re.search(r'tid[=-](\d+)', href)
@@ -67,46 +68,46 @@ class ReplyMixin:
                         if tid in seen_tids:
                             continue  # 跳过重复的帖子
                         seen_tids.add(tid)
-                        
+
                         # 清理 URL
                         clean_url = re.sub(r'&page=\d+', '', href)
                         clean_url = re.sub(r'&extra=.*', '', clean_url)
-                        
+
                         # 处理相对路径
                         if clean_url.startswith('/'):
                             clean_url = self.base_url.rstrip('/') + clean_url
                         elif not clean_url.startswith('http'):
                             clean_url = self.base_url + clean_url
-                        
+
                         post_links.append({
                             'url': clean_url,
                             'title': title,
                             'tid': tid
                         })
-                        
+
                         logging.debug(f"找到帖子 {len(post_links)}: {title[:30]}...")
-                        
+
                 except Exception as e:
                     logging.debug(f"提取元素失败: {e}")
                     continue
-            
+
             logging.debug(f"找到 {len(post_links)} 个有效帖子")
-            
+
             if not post_links:
                 logging.warning("未找到帖子")
-                
+
                 # 保存调试信息
                 try:
                     debug_dir = os.path.join(self.data_dir, 'debug')
                     os.makedirs(debug_dir, exist_ok=True)
-                    
+
                     # 保存截图
                     self.page.screenshot(path=os.path.join(debug_dir, 'forum_no_posts.png'))
-                    
+
                     # 保存 HTML
                     with open(os.path.join(debug_dir, 'forum_page.html'), 'w', encoding='utf-8') as f:
                         f.write(self.page.content())
-                    
+
                     # 保存所有链接信息用于调试
                     all_links = []
                     for elem in self.page.locator('a').all()[:50]:  # 只取前50个
@@ -117,34 +118,34 @@ class ReplyMixin:
                                 all_links.append(f"{text[:50]} -> {href}")
                         except:
                             pass
-                    
+
                     with open(os.path.join(debug_dir, 'forum_links.txt'), 'w', encoding='utf-8') as f:
                         f.write('\n'.join(all_links))
-                    
+
                     logging.info("已保存调试信息到 debug/ 目录")
                 except Exception as e:
                     logging.debug(f"保存调试信息失败: {e}")
-                
+
                 return []
-            
+
             logging.debug(f"找到 {len(post_links)} 个帖子")
-            
+
             # 过滤帖子
             filtered_posts = []
             for post in post_links:
                 if not self.should_skip_post(post['title'], post['url']):
                     filtered_posts.append(post)
-            
+
             logging.info(f"过滤后剩余 {len(filtered_posts)} 个帖子")
-            
+
             return filtered_posts[:max_posts]
-            
+
         except Exception as e:
             logging.error(f"获取帖子列表失败: {e}")
             import traceback
             logging.debug(traceback.format_exc())
             return []
-    
+
     def should_skip_post(self, title, post_url="", check_replied=True):
         """判断是否应该跳过该帖子"""
         # 检查关键词
@@ -152,13 +153,13 @@ class ReplyMixin:
             if keyword in title:
                 logging.info(f"跳过（关键词匹配）: {title}")
                 return True
-        
+
         # 检查前缀
         for prefix in self.skip_prefixes:
             if title.startswith(prefix):
                 logging.info(f"跳过（前缀匹配）: {title}")
                 return True
-        
+
         # 检查是否已回复
         if check_replied:
             all_replies = self.stats.get_all_replies(limit=1000)
@@ -166,14 +167,14 @@ class ReplyMixin:
             if post_url in replied_urls:
                 logging.info(f"跳过（已回复）: {title}")
                 return True
-        
+
         return False
-    
+
     def get_smart_reply(self, title, content=""):
         """根据帖子标题和内容生成纯色情风格回复"""
         if not self.enable_smart_reply:
             return random.choice(self.reply_templates)
-        
+
         # 优先尝试使用AI生成回复
         if self.ai_service.is_enabled():
             ai_reply = self.ai_service.generate_reply(title, content)
@@ -224,7 +225,7 @@ class ReplyMixin:
                     self.stats.record_ai_error()
                 except:
                     pass
-        
+
         # AI未启用或失败时，使用规则生成回复
         # 尝试从外部 JSON 加载规则（优先），否则用内置模板
         external_reply = self._try_external_reply_rules(title, content)
@@ -234,23 +235,23 @@ class ReplyMixin:
         # 内置规则回复（fallback）
         # 合并标题和内容
         full_text = title + " " + content
-        
+
         # 提取明星名字（中国明星优先）
         star_name = ""
-        
+
         # 中国明星名字列表
         chinese_stars = [
-            '刘亦菲', '杨幂', '赵丽颖', '古力娜扎', '迪丽热巴', 
+            '刘亦菲', '杨幂', '赵丽颖', '古力娜扎', '迪丽热巴',
             '范冰冰', '杨颖', 'Angelababy', '唐嫣', '郑爽',
             '关晓彤', '欧阳娜娜', '宋茜', '倪妮', '周冬雨',
             '刘诗诗', '高圆圆', '林志玲', '舒淇', '徐若瑄'
         ]
-        
+
         for star in chinese_stars:
             if star in full_text:
                 star_name = star
                 break
-        
+
         # 如果没找到中国明星，尝试提取日本女优名字
         if not star_name:
             # 日本女优名字模式
@@ -263,10 +264,10 @@ class ReplyMixin:
                 if name_match:
                     star_name = name_match.group(0)
                     break
-        
+
         # 详细特征检测
         has_高清 = any(x in full_text for x in ['4K', '8K', '1080P', '2160P', 'HEVC', '高清', '原档'])
-        
+
         # 身材细节特征
         has_巨乳 = any(x in full_text for x in ['巨乳', '爆乳', '大奶', 'G罩杯', 'H罩杯', 'I罩杯', '大きな'])
         has_美腿 = any(x in full_text for x in ['美腿', '长腿', '美脚', '腿'])
@@ -275,11 +276,11 @@ class ReplyMixin:
         has_嫩 = any(x in full_text for x in ['嫩', '粉嫩', '少女', '清纯'])
         has_紧 = any(x in full_text for x in ['激狭', '狭', '紧', '紧致', 'マ◯コ', 'きつい'])
         has_湿润 = any(x in full_text for x in ['湿', '濡れ', '潮吹', '喷水'])
-        
+
         # 性格特征
         has_淫荡 = any(x in full_text for x in ['淫荡', '骚', '浪', '淫乱', 'エロい'])
         has_可爱 = any(x in full_text for x in ['可爱', 'かわいい', '愛嬌', '甜美'])
-        
+
         # 内容特征
         has_无码 = '无码' in full_text
         has_VR = 'VR' in full_text
@@ -289,12 +290,12 @@ class ReplyMixin:
         has_肛交 = any(x in full_text for x in ['肛交', 'アナル', '后入'])
         has_AI换脸 = any(x in full_text for x in ['AI换脸', 'AI增强', 'deepfake', 'Deepfake'])
         has_明星 = any(x in full_text for x in ['刘亦菲', '杨幂', '赵丽颖', '古力娜扎', '迪丽热巴', '明星'])
-        
+
         # 构建有文采的色情回复（参考示例风格）
         reply_sentences = []
-        
+
         # 根据特征构建描述性句子
-        
+
         # 紧致特征（100个回复）
         if has_紧:
             tight_phrases = [
@@ -310,7 +311,7 @@ class ReplyMixin:
                 "那种紧致感想想就硬了，太想操了"
             ]
             reply_sentences.append(random.choice(tight_phrases))
-        
+
         # 巨乳特征（100个回复）
         if has_巨乳:
             breast_phrases = [
@@ -326,7 +327,7 @@ class ReplyMixin:
                 "波涛汹涌，看着就想上手揉"
             ]
             reply_sentences.append(random.choice(breast_phrases))
-        
+
         # 美腿特征（100个回复）
         if has_美腿:
             leg_phrases = [
@@ -342,7 +343,7 @@ class ReplyMixin:
                 "腿这么美，想把玩一整晚"
             ]
             reply_sentences.append(random.choice(leg_phrases))
-        
+
         # 嫩/粉嫩特征（100个回复）
         if has_嫩:
             tender_phrases = [
@@ -358,7 +359,7 @@ class ReplyMixin:
                 "粉嫩美穴，想温柔插入感受那紧致"
             ]
             reply_sentences.append(random.choice(tender_phrases))
-        
+
         # 湿润/潮吹特征（100个回复）
         if has_湿润:
             wet_phrases = [
@@ -374,12 +375,12 @@ class ReplyMixin:
                 "屄水多得流出来"
             ]
             reply_sentences.append(random.choice(wet_phrases))
-        
+
         # 明星/女优名字特征
         if star_name:
             # 区分是中国明星还是日本女优
             is_chinese = star_name in chinese_stars
-            
+
             if is_chinese:
                 # 中国明星专用回复
                 star_phrases = [
@@ -397,7 +398,7 @@ class ReplyMixin:
                     f"看{star_name}的表演就能射，太他妈骚了"
                 ]
             reply_sentences.append(random.choice(star_phrases))
-        
+
         # 无码特征（100个回复）
         if has_无码:
             uncensored_phrases = [
@@ -413,7 +414,7 @@ class ReplyMixin:
                 "无码就是好，屄水流出来都看得清"
             ]
             reply_sentences.append(random.choice(uncensored_phrases))
-        
+
         # 中出特征（100个回复）
         if has_中出:
             creampie_phrases = [
@@ -429,7 +430,7 @@ class ReplyMixin:
                 "中出画面太刺激，看着就想射"
             ]
             reply_sentences.append(random.choice(creampie_phrases))
-        
+
         # 多P特征（100个回复）
         if has_多P:
             group_phrases = [
@@ -445,7 +446,7 @@ class ReplyMixin:
                 "被几个男人同时玩弄，骚屄一个"
             ]
             reply_sentences.append(random.choice(group_phrases))
-        
+
         # AI换脸/明星特征（100个回复）
         if has_AI换脸 or has_明星:
             ai_phrases = [
@@ -461,7 +462,7 @@ class ReplyMixin:
                 "看着女神被操的样子，AI技术真牛逼"
             ]
             reply_sentences.append(random.choice(ai_phrases))
-        
+
         # 如果没有明显特征，添加通用描述（200个回复）
         if not reply_sentences:
             general_sexy_phrases = [
@@ -477,7 +478,7 @@ class ReplyMixin:
                 "淫娃一个，看着就想狂操不止"
             ]
             reply_sentences.append(random.choice(general_sexy_phrases))
-        
+
         # 随机选择1-2个句子组合
         if len(reply_sentences) > 1:
             num_sentences = random.randint(1, min(2, len(reply_sentences)))
@@ -485,9 +486,9 @@ class ReplyMixin:
             reply = "，".join(selected) + "！"
         else:
             reply = reply_sentences[0] + "！"
-        
+
         logging.info(f"智能回复 - 特征: 紧={has_紧}, 巨乳={has_巨乳}, 美腿={has_美腿}, 嫩={has_嫩}, 无码={has_无码}")
-        
+
         return reply
 
     def _try_external_reply_rules(self, title, content):
@@ -524,6 +525,7 @@ class ReplyMixin:
         except Exception:
             return None
 
+    @_tracked
     def reply_to_post(self, post_url, reply_content=None, post_title="", test_mode=False):
         """回复帖子"""
         try:
@@ -535,7 +537,7 @@ class ReplyMixin:
                 logging.info(f"[测试] 回复帖子 {title_display}({short_url})")
             else:
                 logging.info(f"回复帖子 {title_display}({short_url})")
-            
+
             # 添加随机延迟（测试模式使用更短延迟）
             if test_mode:
                 delay = random.randint(1, 2)
@@ -544,7 +546,7 @@ class ReplyMixin:
                 delay = random.randint(5, 10)
                 logging.info(f"等待 {delay} 秒后打开帖子...")
             time.sleep(delay)
-            
+
             # 访问帖子页面
             try:
                 self.page.goto(post_url, wait_until='domcontentloaded', timeout=30000)
@@ -555,34 +557,34 @@ class ReplyMixin:
                     logging.error("页面未正确加载")
                     return False
                 logging.info("页面已部分加载，继续执行...")
-            
+
             # 等待页面加载
             human_like_delay(4, 8, test_mode=test_mode)
-            
+
             # 检查是否被 Cloudflare 拦截
             page_source = self.page.content()
             is_cloudflare_error = (
                 ('cloudflare' in page_source.lower() and 'error 1015' in page_source.lower()) or
                 ('rate limit' in page_source.lower() and 'you are being rate limited' in page_source.lower())
             )
-            
+
             if is_cloudflare_error:
                 logging.error("打开帖子时检测到 Cloudflare 拦截（Error 1015）")
                 return False
-            
+
             # 模拟真实用户阅读：随机滚动页面
             random_scroll(self.page, times=random.randint(2, 4), test_mode=test_mode)
-            
+
             # 模拟阅读时间
             human_like_delay(3, 6, test_mode=test_mode)
-            
+
             # 使用智能回复选择内容
             if not reply_content:
                 # 尝试获取帖子内容（首楼部分文字）
                 post_content = ""
                 try:
                     time.sleep(1)
-                    
+
                     # 更完整的选择器列表
                     content_selectors = [
                         ".t_f",
@@ -594,7 +596,7 @@ class ReplyMixin:
                         ".post_content",
                         ".content"
                     ]
-                    
+
                     for selector in content_selectors:
                         try:
                             element = self.page.locator(selector).first
@@ -619,12 +621,12 @@ class ReplyMixin:
                                     break
                         except:
                             continue
-                    
+
                     if not post_content:
                         logging.debug(f"未能读取帖子内容（尝试了 {len(content_selectors)} 个选择器）")
                 except Exception as e:
                     logging.debug(f"获取帖子内容失败: {e}")
-                
+
                 # 使用标题和内容生成智能回复
                 if post_title:
                     reply_content = self.get_smart_reply(post_title, post_content)
@@ -634,7 +636,7 @@ class ReplyMixin:
                         return False
                 else:
                     reply_content = random.choice(self.reply_templates)
-            
+
             # 查找回复框
             try:
                 # 尝试不同的回复框选择器
@@ -646,7 +648,7 @@ class ReplyMixin:
                     ".reply_textarea",
                     "textarea"
                 ]
-                
+
                 reply_box = None
                 for selector in reply_selectors:
                     try:
@@ -661,7 +663,7 @@ class ReplyMixin:
                     except Exception as e:
                         logging.debug(f"选择器 {selector} 失败: {e}")
                         continue
-                
+
                 if not reply_box:
                     logging.error("找不到回复框")
                     # 保存页面HTML用于调试
@@ -675,12 +677,12 @@ class ReplyMixin:
                     except:
                         pass
                     return False
-                
+
                 # 填写回复内容
                 reply_box.fill('')  # 清空
                 reply_box.fill(reply_content)
                 logging.info(f"填写回复内容: {reply_content}")
-                
+
                 # 查找并点击提交按钮（排除搜索按钮）
                 submit_selectors = [
                     "input[type='submit'][value*='回复']",
@@ -689,7 +691,7 @@ class ReplyMixin:
                     "button[name='topicsubmit']",
                     ".btn_submit"
                 ]
-                
+
                 submit_button = None
                 for selector in submit_selectors:
                     try:
@@ -700,24 +702,24 @@ class ReplyMixin:
                                 btn_id = btn.get_attribute('id') or ''
                                 btn_value = btn.get_attribute('value') or ''
                                 btn_text = btn.text_content() or ''
-                                
+
                                 # 排除搜索相关按钮
                                 if 'search' in btn_name.lower() or 'search' in btn_id.lower():
                                     continue
                                 if 'scbar' in btn_id.lower():
                                     continue
-                                
+
                                 # 确认是回复按钮
                                 if '回复' in btn_value or '发表' in btn_value or '回复' in btn_text or '发表' in btn_text or 'reply' in btn_name.lower():
                                     submit_button = btn
                                     logging.info(f"找到回复提交按钮: {selector}")
                                     break
-                        
+
                         if submit_button:
                             break
                     except:
                         continue
-                
+
                 if submit_button:
                     # 测试模式：不实际提交
                     if test_mode:
@@ -725,25 +727,26 @@ class ReplyMixin:
                         logging.info(f"[测试] 回复内容: {reply_content[:100]}...")
                         logging.info("[测试] 回复测试完成（未实际提交）")
                         return True
-                    
+
                     # 正式模式：实际提交
                     # 滚动到按钮位置
                     try:
                         submit_button.scroll_into_view_if_needed()
                         time.sleep(0.5)
-                        
+
                         # 点击提交
+                        _activity_attempted()
                         submit_button.click()
                         logging.info("提交回复")
                         time.sleep(3)
                     except Exception as e:
                         logging.error(f"点击提交按钮失败: {e}")
                         return False
-                    
+
                     # 检查回复是否成功
                     page_source = self.page.content()
                     current_url = self.page.url
-                    
+
                     success_indicators = [
                         "回复发表成功" in page_source,
                         "感谢您的回复" in page_source,
@@ -752,7 +755,7 @@ class ReplyMixin:
                         "帖子已提交" in page_source,
                         "tid=" in current_url and "forum.php" in current_url
                     ]
-                    
+
                     if any(success_indicators):
                         if test_mode:
                             logging.info("[测试] 回复成功（测试模式不记录统计）")
@@ -777,28 +780,28 @@ class ReplyMixin:
                 else:
                     logging.error("找不到提交按钮")
                     return False
-                    
+
             except Exception as e:
                 logging.error(f"回复过程出错: {e}")
                 return False
-                
+
         except Exception as e:
             logging.error(f"回复帖子失败: {e}")
             import traceback
             logging.debug(traceback.format_exc())
             return False
 
-    
+
 
     def _do_auto_reply(self, today_replies, test_mode=False):
         """执行自动回复，返回本次回复数量"""
         reply_count = 0
-        
+
         for forum_id in self.target_forums:
             if self.stop_flag():
                 logging.info("收到停止信号")
                 break
-            
+
             # 检查是否达到限额
             if test_mode:
                 # 测试模式使用配置的 daily_reply_limit
@@ -810,23 +813,23 @@ class ReplyMixin:
                 if today_replies + reply_count >= self.daily_reply_limit:
                     logging.info(f"已达到每日回复限额: {self.daily_reply_limit}")
                     break
-            
+
             # 获取帖子列表
             posts = self.get_forum_posts(
                 forum_id=forum_id,
                 max_posts=20,
                 test_mode=test_mode
             )
-            
+
             if not posts:
                 logging.warning(f"论坛 {forum_id} 没有可回复的帖子")
                 continue
-            
+
             # 回复帖子
             for post in posts:
                 if self.stop_flag():
                     break
-                
+
                 # 再次检查限额
                 if test_mode:
                     if reply_count >= self.daily_reply_limit:
@@ -834,17 +837,17 @@ class ReplyMixin:
                 else:
                     if today_replies + reply_count >= self.daily_reply_limit:
                         break
-                
+
                 # 回复帖子
                 success = self.reply_to_post(
                     post_url=post['url'],
                     post_title=post['title'],
                     test_mode=test_mode
                 )
-                
+
                 if success:
                     reply_count += 1
-                    
+
                     # 测试模式不记录统计和进度
                     if test_mode:
                         logging.info(f"[测试] 回复测试成功 ({reply_count}/{self.daily_reply_limit})")
@@ -852,12 +855,11 @@ class ReplyMixin:
                     else:
                         current_total = today_replies + reply_count
                         logging.info(f"今日回复进度: {current_total}/{self.daily_reply_limit}")
-                        
+
                         # 随机延迟
                         if current_total < self.daily_reply_limit:
                             delay = random.randint(self.reply_interval_min, self.reply_interval_max)
                             logging.info(f"等待 {delay} 秒后继续...")
                             time.sleep(delay)
-        
+
         return reply_count
-    

@@ -6,6 +6,7 @@ import aiohttp
 from bs4 import BeautifulSoup
 from libs.log import logger, play_logger
 from libs.toml import read
+from libs.activity import report as _report_activity
 amount = 0
 config = read('config/config.toml') or read('config/config_example.toml') or {}
 basic_config = config.get('BASIC', {})
@@ -138,9 +139,16 @@ def extract_joinable_games_by_amount(
     return result
 async def game(data):
     err = 0
+    business = data.get("start") == "yes" or data.get("game") in {"hit", "stand", "stay", "join", "end"}
+    attempted = False
+    def report(success):
+        if business and attempted:
+            _report_activity(success)
     while err < 3:
+        attempted = False
         try:
             async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(10)) as session:
+                attempted = True
                 async with session.post(url, headers=headers, data=data) as response:
                     if response.status != 200:
                         raise Exception(response.status)
@@ -156,6 +164,7 @@ async def game(data):
                     element = soup.select_one('#details b')
                     if element:
                         text = element.get_text(strip=True)
+                        accepted = True
                         try:
                             point_str = text.split('=')[-1].strip()
                             if point_str == '21或更多':
@@ -174,20 +183,25 @@ async def game(data):
                                 if text_before_form:
                                     play_logger.info(f'你有{point}点，{text_before_form}')
                         except Exception as e:
+                            accepted = False
                             logger.error(f'{e}', exc_info=True)
                             logger.error('未能获取到页面点数，返回22')
                             point = 22
+                        report(accepted)
                         return point, forms, opponent_name
                     fallback = soup.select_one('#outer table td') or soup.select_one('form strong')
                     if fallback:
                         logger.warning(fallback.text.strip())
                     logger.error('未能获取到页面点数，返回空值')
+                    report(bool(_extract_gameid_from_forms(forms)))
                     return None, forms, opponent_name
         except asyncio.TimeoutError as e:
+            report(False)
             logger.error(f'请求超时{err + 1}次：{e}', exc_info=(err >= 2))
             err += 1
             await asyncio.sleep(2 ** err)
         except Exception as e:
+            report(False)
             logger.error(f'请求未知错误{err + 1}次：{e}', exc_info=(err >= 2))
             err += 1
             _code = e.args[0] if e.args else None

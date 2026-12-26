@@ -237,7 +237,7 @@ class Engine:
                 self.ctx.log.info(self.message)
             if config["notify"] and (jobs or source != "目录巡检"):
                 try:
-                    await asyncio.wait_for(self.ctx.notify("AW115MST " + self.message), timeout=30)
+                    await asyncio.wait_for(self.ctx.notify("AW115MST " + self.message, count_activity=False), timeout=30)
                 except Exception:
                     self.ctx.log.warning("结果通知发送失败")
         except asyncio.CancelledError:

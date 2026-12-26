@@ -4,7 +4,7 @@ from ...core.runtime import get_runtime
 
 class PlatformNotifications:
     def send(self, message, title=None, **kwargs):
-        return get_runtime().notify(message, title)
+        return get_runtime().notify(message, title, count_activity=kwargs.get('count_activity'))
 
     def send_event(self, event, data):
         if not isinstance(data, dict):
@@ -12,7 +12,7 @@ class PlatformNotifications:
         title = {'download': '下载已提交', 'movie_subscribe': '影片订阅',
                  'cast_subscribe': '演员订阅', 'general_subscribe': '综合订阅'}.get(event, 'Immortal 通知')
         content = '\n'.join(str(data[k]) for k in ('number', 'title', 'name') if data.get(k))
-        return self.send(content or title, title=title)
+        return self.send(content or title, title=title, count_activity=False if event == 'download' else None)
 
     def reload(self, *args, **kwargs):
         raise ValueError("通知渠道请在平台中设置")

@@ -3,6 +3,7 @@
 
 import logging as _logging
 logging = _logging.getLogger(__name__)
+from .._activity_stats import attempted as _activity_attempted, tracked as _tracked
 import os
 import re
 import time
@@ -14,30 +15,31 @@ from .human_simulation import human_like_delay
 class CheckinMixin:
     """每日签到流程（含验证码识别调度）"""
 
+    @_tracked
     def daily_checkin(self, test_mode=False, _submission_attempt=1):
         """每日签到"""
         import re
-        
+
         try:
             logging.info("=" * 60)
             logging.info("开始每日签到")
             logging.info("=" * 60)
-            
+
             # 第一步：访问主页检查签到状态
             main_url = f"{self.base_url}plugin.php?id=dd_sign"
             logging.debug(f"检查签到状态页面: {main_url}")
-            
+
             self.page.goto(main_url, wait_until='domcontentloaded')
             time.sleep(3)
-            
+
             # 等待页面稳定
             try:
                 self.page.wait_for_load_state('networkidle', timeout=10000)
             except:
                 logging.debug("等待网络空闲超时，继续执行")
-            
+
             time.sleep(2)
-            
+
             # 安全获取页面内容
             page_text = None
             for attempt in range(3):
@@ -50,22 +52,22 @@ class CheckinMixin:
                         time.sleep(2)
                     else:
                         raise
-            
+
             if not page_text:
                 logging.error("无法获取页面内容")
                 return False
-            
+
             # 检查系统繁忙
             error_keywords = ['系统繁忙', '请稍等重试', '服务器错误', '页面错误', '访问过于频繁', '请稍后再试', '操作过于频繁']
             for error_keyword in error_keywords:
                 if error_keyword in page_text:
                     logging.warning(f"检测到页面错误: {error_keyword}")
                     return False
-            
+
             state = checkin_state(page_text)
             has_not_signed = state == 'unsigned'
             has_signed = state == 'signed'
-            
+
             # 判断签到状态
             if has_signed:
                 logging.info("论坛显示今日已签到")
@@ -74,15 +76,15 @@ class CheckinMixin:
                     return True
                 else:
                     logging.info("[测试] 已签到状态不跳过，继续测试签到流程...")
-            
+
             if has_not_signed:
                 logging.info("论坛显示未签到，继续签到流程")
             else:
                 logging.warning("未检测到明确的签到状态标识，继续尝试签到")
-            
+
             # 第二步：在当前页面查找签到按钮并点击
             logging.info("查找签到按钮...")
-            
+
             # 查找签到按钮的多种可能选择器
             checkin_button_selectors = [
                 'a:has-text("今日未签到")',
@@ -91,7 +93,7 @@ class CheckinMixin:
                 'a[href*="dd_sign"]',
                 'button:has-text("签到")',
             ]
-            
+
             checkin_button = None
             for selector in checkin_button_selectors:
                 try:
@@ -102,29 +104,31 @@ class CheckinMixin:
                         break
                 except:
                     continue
-            
+
             if not checkin_button:
                 logging.error("找不到签到按钮")
                 return False
-            
+
             # 点击签到按钮（测试模式也要点击，以触发验证码）
             if test_mode:
                 logging.info("[测试] 点击签到按钮（触发验证码）...")
             else:
                 logging.info("点击签到按钮...")
-            
+
+            if not test_mode:
+                _activity_attempted()
             checkin_button.click()
             time.sleep(3)
-            
+
             # 检查是否出现图形验证码（拼图滑块）
             logging.info("检查是否出现图形验证码...")
-            
+
             # 等待可能出现的验证码弹窗
             time.sleep(2)
-            
+
             # 先检查是否有错误提示
             page_content = self.page.content()
-            
+
             # 检查验证码次数限制
             captcha_limit_keywords = [
                 '今日获取验证码次数已用完',
@@ -132,7 +136,7 @@ class CheckinMixin:
                 '验证码获取次数超限',
                 '今日验证码已达上限',
             ]
-            
+
             for keyword in captcha_limit_keywords:
                 if keyword in page_content:
                     logging.error(f"{keyword}")
@@ -141,23 +145,23 @@ class CheckinMixin:
                     logging.info("   2. 或者手动在浏览器中完成签到")
                     logging.info("   3. 或者使用其他账号")
                     return False
-            
+
             # 验证码识别 - 最多重试10次
             max_captcha_attempts = 10
             captcha_solved = False
-            
+
             # 测试模式：检测到验证码就算成功
             if test_mode:
                 logging.info("[测试] 检测到验证码，测试模式跳过识别")
                 logging.info("[测试] 签到测试成功（已触发验证码）")
                 return True
-            
+
             for captcha_attempt in range(max_captcha_attempts):
                 if captcha_attempt > 0:
                     wait = min(2 + 2 ** min(captcha_attempt, 4), 20)
                     logging.info(f"第 {captcha_attempt + 1}/{max_captcha_attempts} 次尝试识别验证码（等待 {wait}s）...")
                     time.sleep(wait)
-                
+
                 # 每次都重新检测验证码类型（因为失败后会刷新）
                 captcha_type = 'none'
                 try:
@@ -170,24 +174,24 @@ class CheckinMixin:
                 except Exception as e:
                     logging.debug(f"检测验证码类型失败: {e}")
                     captcha_type = 'none'
-                
+
                 if captcha_type == 'none':
                     logging.info("未检测到验证码，继续检查签到结果")
                     captcha_solved = True
                     break
-                
+
                 # 根据验证码类型选择识别方法
                 success = False
-                
+
                 try:
                     if captcha_type == 'slider':
                         # 滑块验证码（拖动底部滑块）
                         if captcha_attempt == 0:
                             logging.info("检测到滑块验证码")
-                        
+
                         if self.captcha_solver.is_available():
                             success = self.captcha_solver.solve_slider_captcha(self.page)
-                            
+
                             if not success:
                                 if self.captcha_solver.detect_captcha_type(self.page) == 'none':
                                     logging.info("验证码窗口已关闭，等待签到页确认服务端结果...")
@@ -198,16 +202,16 @@ class CheckinMixin:
                         else:
                             logging.error("ddddocr 不可用")
                             return False
-                    
+
                     elif captcha_type == 'drag_tile':
                         # 拖动拼图块验证码（直接拖动拼图块）
                         if captcha_attempt == 0:
                             logging.info("检测到拖动拼图块验证码")
-                        
+
                         if self.captcha_solver.is_available():
                             # 使用相同的识别方法，但会自动识别拼图块
                             success = self.captcha_solver.solve_slider_captcha(self.page)
-                            
+
                             if not success:
                                 if self.captcha_solver.detect_captcha_type(self.page) == 'none':
                                     logging.info("验证码窗口已关闭，等待签到页确认服务端结果...")
@@ -218,7 +222,7 @@ class CheckinMixin:
                         else:
                             logging.error("ddddocr 不可用")
                             return False
-                    
+
                     elif captcha_type == 'click':
                         # 点选文字验证码 - 失败后等待页面自动刷新
                         if captcha_attempt == 0:
@@ -261,10 +265,10 @@ class CheckinMixin:
                         # 旋转验证码 - 失败后等待页面自动刷新
                         if captcha_attempt == 0:
                             logging.info("检测到旋转验证码")
-                        
+
                         if self.captcha_solver.is_available():
                             success = self.captcha_solver.solve_rotate_captcha(self.page)
-                            
+
                             if not success:
                                 if self.captcha_solver.detect_captcha_type(self.page) == 'none':
                                     logging.info("验证码窗口已关闭，等待签到页确认服务端结果...")
@@ -275,16 +279,16 @@ class CheckinMixin:
                         else:
                             logging.error("ddddocr 不可用")
                             return False
-                    
+
                     else:
                         # 未知类型的验证码
                         logging.error(f"不支持的验证码类型: {captcha_type}")
                         return False
-                
+
                 except Exception as e:
                     logging.error(f"验证码识别异常: {e}")
                     success = False
-                
+
                 # 检查是否成功
                 if success:
                     logging.info("验证码识别成功")
@@ -292,15 +296,15 @@ class CheckinMixin:
                     break
                 else:
                     logging.warning(f"第 {captcha_attempt + 1} 次验证码识别失败")
-                    
+
                     if captcha_attempt >= max_captcha_attempts - 1:
                         logging.error("验证码识别失败，已达到最大重试次数")
                         return False
-            
+
             if not captcha_solved:
                 logging.error("验证码识别失败")
                 return False
-            
+
             result_content = ''
             last_error_keyword = None
             transient_error_keywords = ['请稍后再试', '请稍等重试', '访问过于频繁', '操作过于频繁']
@@ -358,7 +362,7 @@ class CheckinMixin:
                 logging.warning("验证码结束后服务端仍明确显示未签到，10 秒后重新提交一次签到")
                 time.sleep(10)
                 return self.daily_checkin(test_mode=test_mode, _submission_attempt=_submission_attempt + 1)
-            
+
             logging.error("签到失败")
             # 保存调试信息
             try:
@@ -372,10 +376,9 @@ class CheckinMixin:
             except:
                 pass
             return False
-                
+
         except Exception as e:
             logging.error(f"签到失败: {e}")
             import traceback
             logging.debug(traceback.format_exc())
             return False
-    

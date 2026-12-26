@@ -2,6 +2,7 @@
 from ...core.runtime import get_runtime
 from ...enums import DownloadClientEnum
 from .base import BaseDownloader
+from ...._activity_stats import attempted as _activity_attempted, tracked as _tracked
 
 
 class TransmissionClient(BaseDownloader):
@@ -18,6 +19,8 @@ class TransmissionClient(BaseDownloader):
         if not base:
             raise ValueError('Transmission 地址未配置')
         url = base if base.endswith('/transmission/rpc') else base + '/transmission/rpc'
+        if method == 'torrent-add':
+            _activity_attempted()
         for attempt in range(2):
             response = runtime.request('POST', url, use_proxy=False, timeout=20,
                                       auth=(self.config.get('username', ''), self.config.get('password', '')),
@@ -35,9 +38,14 @@ class TransmissionClient(BaseDownloader):
             return data.get('arguments') or {}
         raise RuntimeError('Transmission 会话认证失败')
 
+    @_tracked(success=lambda result: bool(result.get('torrent-added')),
+              skip=lambda result: bool(result.get('torrent-duplicate')))
+    def _add_torrent(self, magnet, save_path):
+        return self._rpc('torrent-add', {'filename': magnet, 'download-dir': save_path})
+
     def download(self, magnet, save_path):
         get_runtime().require_download()
-        result = self._rpc('torrent-add', {'filename': magnet, 'download-dir': save_path})
+        result = self._add_torrent(magnet, save_path)
         if result.get('torrent-added') or result.get('torrent-duplicate'):
             return True, None
         return False, 'Transmission 未返回下载任务'

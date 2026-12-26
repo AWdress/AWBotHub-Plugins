@@ -3,6 +3,7 @@ import re
 from ...core.runtime import get_runtime
 from ...enums import DownloadClientEnum
 from ...modules.downloadclient.base import BaseDownloader
+from ...._activity_stats import attempted as _activity_attempted, tracked as _tracked
 from ...utils.log import logger
 
 
@@ -171,6 +172,7 @@ class Thunder(BaseDownloader):
             logger.exception(self.build_log_context('analyze_size', magnet=magnet, url=list_url))
         return None
 
+    @_tracked
     def download(self, magnet, file_id) -> tuple[bool, str | None]:
         get_runtime().require_download()
         base_url = (self.config.get('url') or '').rstrip('/')
@@ -257,6 +259,7 @@ class Thunder(BaseDownloader):
                 'space': self.device_id,
             }
             logger.info(self.build_log_context('create_download_task', magnet=magnet, file_id=file_id, file_name=file_name, url=task_url))
+            _activity_attempted()
             response = self._request_with_reauth('create_download_task', 'POST', task_url, json=task_data)
             if response is not None and (response.status_code >= 500 or response.status_code == 408):
                 raise RuntimeError('迅雷下载提交结果未确认')

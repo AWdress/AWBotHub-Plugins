@@ -16,13 +16,35 @@ from telethon import functions
 from ._http402_runtime import Http402Lottery
 
 __plugin__ = {
+    'min_platform_version': '2.0.5.3',
+
     "name": "通用抽奖",
     "id": "common_lottery",
-    "version": '2.0.6',
+    "version": '2.0.7',
     "author": "AWdress",
     "description": "自动参与 @Lottery8Bot 及色花堂关键词抽奖：识别可信公告、解析完整口令、随机等待并按需加群。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/common_lottery.jpg",
-    "changelog": "v2.0.4 支持色花堂关键词抽奖\n- 识别 @http_code_402_bot、@sehuatang 及官方频道公告，向指定群发送完整关键词\n- 不将领奖联系人及宣传频道误当作加群要求，等待结束后复核活动状态\n- 新格式发送前持久防重，编辑、群频道副本及重启不重复参与，异常不自动补发\n\nv1.0.7 优化配置界面布局\n- 开关字段统一置顶，采用推荐的栅格布局\n- 参数字段添加 order 排序，提升扫描性\n- 符合 AWBotHub 插件开发规范\nv1.0.6 更新插件 Logo\n- 使用通用抽奖专属图片作为插件卡片与市场图标",
+    "changelog": (
+        'v2.0.7 适配业务操作统计\n'
+        '- 按实际业务提交结果上报，空检查、已完成和去重不计数，附带状态通知不重复计数。\n'
+        '- 需要 AWBotHub 2.0.5.3 或更新版本。\n'
+        '\n'
+        'v2.0.6 精简配置说明\n'
+        '- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n'
+        '- 配置项、默认值及业务行为保持不变\n'
+        '\n'
+        'v2.0.4 支持色花堂关键词抽奖\n'
+        '- 识别 @http_code_402_bot、@sehuatang 及官方频道公告，向指定群发送完整关键词\n'
+        '- 不将领奖联系人及宣传频道误当作加群要求，等待结束后复核活动状态\n'
+        '- 新格式发送前持久防重，编辑、群频道副本及重启不重复参与，异常不自动补发\n'
+        '\n'
+        'v1.0.7 优化配置界面布局\n'
+        '- 开关字段统一置顶，采用推荐的栅格布局\n'
+        '- 参数字段添加 order 排序，提升扫描性\n'
+        '- 符合 AWBotHub 插件开发规范\n'
+        'v1.0.6 更新插件 Logo\n'
+        '- 使用通用抽奖专属图片作为插件卡片与市场图标'
+    ),
     "scope": "user",
     "default_enabled": False,
     "config_schema": {
@@ -51,7 +73,6 @@ __plugin__ = {
     },
 }
 
-__plugin__["changelog"] = 'v2.0.6 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
 # 进行中的抽奖：key = "chat_id:message_id"（进程内）
 _lottery_list: dict = {}
@@ -161,7 +182,11 @@ async def _check_joined(client, link: str, log) -> bool:
         return False
 
 
-async def _ensure_joined(client, link: str) -> tuple:
+from ._activity_stats import operation as _activity_operation, tracked as _tracked
+
+
+@_tracked(skip=lambda result: result[0] is True and result[1].startswith("已在群内:"))
+async def _ensure_joined(client, link: str, *, activity_ctx=None) -> tuple:
     """尝试加群。返回 (success, detail)。异常按类名判断处理。"""
     arg, is_invite = _normalize_join_arg(link)
     if not arg:
@@ -169,9 +194,9 @@ async def _ensure_joined(client, link: str) -> tuple:
     try:
         if is_invite:
             invite_hash = str(arg).rstrip("/").rsplit("/", 1)[-1].lstrip("+")
-            await client(functions.messages.ImportChatInviteRequest(invite_hash))
+            await _activity_operation(activity_ctx, lambda: client(functions.messages.ImportChatInviteRequest(invite_hash)), success=lambda result: result is not None)
         else:
-            await client(functions.channels.JoinChannelRequest(arg))
+            await _activity_operation(activity_ctx, lambda: client(functions.channels.JoinChannelRequest(arg)), success=lambda result: result is not None)
         return True, f"已加入: {link}"
     except Exception as e:  # noqa: BLE001
         name = type(e).__name__.removesuffix("Error")
@@ -274,11 +299,11 @@ async def setup(ctx):
                             "状态": "需手动加群", "奖品": info["prize"],
                             "群链接": link, "来源": getattr(message, "link", ""),
                         },
-                                         level="info", category="通用抽奖", account=client)
+                                         level="info", category="通用抽奖", account=client, count_activity=False)
                     except Exception:
                         pass
                 return
-            ok, detail = await _ensure_joined(client, link)
+            ok, detail = await _ensure_joined(client, link, activity_ctx=ctx)
             ctx.log.info("[通用抽奖] 加群: %s", detail)
             if not ok:
                 if notify:

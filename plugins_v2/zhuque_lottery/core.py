@@ -42,9 +42,11 @@ from ._poster import send_poster
 
 
 __plugin__ = {
+    'min_platform_version': '2.0.5.3',
+
     "name": "朱雀",
     "id": "zhuque_lottery",
-    "version": '2.1.3',
+    "version": '2.1.4',
     "requirements": ["httpx>=0.27", "numpy>=1.24", "pandas>=2.0", "Pillow>=10.0"],
     "author": "AWdress",
     "scope": "user",
@@ -52,15 +54,53 @@ __plugin__ = {
     "render_mode": "vue",
     "description": "朱雀PT站自动化：个人查询、大劫反击、红包雨、大转盘、转账、鳄鱼丼投注、魔法卡定时、道具卡回收、倍投计算。自带 Vue 配置界面 + 战绩/记录管理。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/zhuque_lottery.png",
-    "changelog": "v2.0.10 命令与监听前置查询优化\n- 个人查询、转盘、倍投和道具卡命令不再加载无用身份与回复链\n- 各站点监听先检查开关、群组和已知来源，合法候选保留身份与回复链核验\n\n"
-                 "v2.0.9 平台扩展接口适配\n- 新增当前实例的只读仪表盘统计，不联网、不启动业务任务、不展示敏感内容\n- 新增独立业务功能页，保留原配置和业务操作，支持宿主主题及实例命名空间\n\n"
-              "v1.0.8 接入平台结构化通知表格\n- 灵石转账排行榜改用 ctx.notify_table()\n- Telegram Bot 与 Premium 账号显示原生边框斑马纹表格\n- 普通账号、企业微信和 Bark 由平台自动回退分组文本\n\nv1.0.7 修复抽奖次数校验\n- 修复转盘抽奖未校验次数为正整数，非法次数现在会提示并拦截\n\nv1.0.6 更新插件 Logo\n- 增加与插件功能匹配的酷炫专属图标，并同步插件卡片与市场展示",
+    "changelog": (
+        'v2.1.4 适配业务操作统计\n'
+        '- 按实际业务提交结果上报，空检查、已完成和去重不计数，附带状态通知不重复计数。\n'
+        '- 需要 AWBotHub 2.0.5.3 或更新版本。\n'
+        '\n'
+        'v2.1.3 精简配置说明\n'
+        '- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n'
+        '- 配置项、默认值及业务行为保持不变\n'
+        '\n'
+        'v2.1.2 单条海报图文\n'
+        '- 查询、回收和转盘最终结果统一海报，中途进度继续原地更新。\n'
+        '- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n'
+        '- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n'
+        '- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n'
+        '\n'
+        'v2.1.1 人形命令优先响应\n'
+        '- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n'
+        '- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n'
+        '- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n'
+        '\n'
+        'v2.1.0 接入平台 UI 工具箱\n'
+        '- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n'
+        '- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n'
+        '\n'
+        'v2.0.10 命令与监听前置查询优化\n'
+        '- 个人查询、转盘、倍投和道具卡命令不再加载无用身份与回复链\n'
+        '- 各站点监听先检查开关、群组和已知来源，合法候选保留身份与回复链核验\n'
+        '\n'
+        'v2.0.9 平台扩展接口适配\n'
+        '- 新增当前实例的只读仪表盘统计，不联网、不启动业务任务、不展示敏感内容\n'
+        '- 新增独立业务功能页，保留原配置和业务操作，支持宿主主题及实例命名空间\n'
+        '\n'
+        'v1.0.8 接入平台结构化通知表格\n'
+        '- 灵石转账排行榜改用 ctx.notify_table()\n'
+        '- Telegram Bot 与 Premium 账号显示原生边框斑马纹表格\n'
+        '- 普通账号、企业微信和 Bark 由平台自动回退分组文本\n'
+        '\n'
+        'v1.0.7 修复抽奖次数校验\n'
+        '- 修复转盘抽奖未校验次数为正整数，非法次数现在会提示并拦截\n'
+        '\n'
+        'v1.0.6 更新插件 Logo\n'
+        '- 增加与插件功能匹配的酷炫专属图标，并同步插件卡片与市场展示'
+    ),
 }
 
-__plugin__["changelog"] = 'v2.1.0 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
 
-__plugin__["min_platform_version"] = "2.0.4.3"
-__plugin__["changelog"] = "v2.1.1 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
+__plugin__["min_platform_version"] = '2.0.5.3'
 
 # vue 模式无 config_schema：配置默认值集中此处备查（后端各处 ctx.config.get(k, 默认) 已带默认，
 # 前端 Config.vue 用同一套默认初始化表单）。
@@ -132,7 +172,7 @@ async def setup(ctx):
     ctx.log.info("朱雀插件已启用")
 
     def _api() -> ZhuqueAPI:
-        return ZhuqueAPI(ctx.config.get("cookie", ""), ctx.config.get("xcsrf", ""), ctx.log)
+        return ZhuqueAPI(ctx.config.get("cookie", ""), ctx.config.get("xcsrf", ""), ctx.log, activity=getattr(ctx, "record_activity", None))
 
     def _is_zhuque_bot(message) -> bool:
         fu = getattr(message, "_v2_sender", None)
@@ -222,7 +262,7 @@ async def setup(ctx):
         status = await commands.feedback(event, f"```\n{notices[route]}```")
         if status is None:
             return
-        api_fn = lambda: ZhuqueAPI(c.get("cookie", ""), c.get("xcsrf", ""), ctx.log)
+        api_fn = lambda: ZhuqueAPI(c.get("cookie", ""), c.get("xcsrf", ""), ctx.log, activity=getattr(ctx, "record_activity", None))
 
         async def run_command():
             uses_balance = route in {"prizewheel", "card"}
@@ -852,6 +892,9 @@ _RE_REDPOCKET = re.compile(
 )
 
 
+from ._activity_stats import operation as _activity_operation
+
+
 async def _handle_redpocket(ctx, client, message):
     text = message.text or ""
     match = _RE_REDPOCKET.search(text)
@@ -871,7 +914,7 @@ async def _handle_redpocket(ctx, client, message):
 
     for retry in range(max_retry):
         try:
-            result = await message.click(data=callback_data)
+            result = await _activity_operation(ctx, lambda: message.click(data=callback_data), success=lambda result: bool(re.search(r"已获得 (\d+) 灵石", getattr(result, "message", "") or "")))
         except TimeoutError:
             ctx.log.warning("红包回调超时(第%s次)", retry + 1)
             await asyncio.sleep(2)
@@ -1152,7 +1195,7 @@ async def _ydx_new_round(ctx, state, store, client, message):
                 bet_side, bet_bonus,
             )
             return
-        total = await _ydx.manual_bet(client, message, bet_bonus, bet_side, ctx.log)
+        total = await _ydx.manual_bet(client, message, bet_bonus, bet_side, ctx.log, activity_ctx=ctx)
         if total == 0:
             ctx.log.warning("YDX 下注失败/零食不足")
 
@@ -1172,7 +1215,3 @@ def _schedule_delete(message, delay: int):
         commands = getattr(_runtime_ctx, "_plugin_command_tasks", None)
         if commands is not None:
             commands.cleanup_later(message, delay)
-
-__plugin__["changelog"] = "v2.1.2 单条海报图文\n- 查询、回收和转盘最终结果统一海报，中途进度继续原地更新。\n- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n\n" + __plugin__.get("changelog", "")
-
-__plugin__["changelog"] = 'v2.1.3 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]

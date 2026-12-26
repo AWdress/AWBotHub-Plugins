@@ -218,7 +218,10 @@ def make_models() -> dict:
 
 
 # ─── 投注/解析逻辑（迁移自 ydx_zhuque.py，pyrogram 操作走传入的 client）──────
-async def manual_bet(client, message, bet_amount: int, flag: str, log) -> int:
+from ._activity_stats import operation as _activity_operation
+
+
+async def manual_bet(client, message, bet_amount: int, flag: str, log, *, activity_ctx=None) -> int:
     """
     按金额从大到小依次点击下注按钮。返回成功下注的总额。
     flag 为 's'/'b'（小/大）。所有 pyrogram 调用走 client/message。
@@ -240,7 +243,7 @@ async def manual_bet(client, message, bet_amount: int, flag: str, log) -> int:
         for _ in range(count):
             callback_data = f'{{"t":"{flag}","b":{int(bet_value)},"action":"ydxxz"}}'
             try:
-                result = await message.click(data=callback_data)
+                result = await _activity_operation(activity_ctx, lambda: message.click(data=callback_data), success=lambda result: result is not None and "零食不足" not in (getattr(result, "message", "") or ""))
                 msg = getattr(result, "message", "") or ""
                 if "零食不足" in msg:
                     log.warning("YDX 零食不足，停止下注")

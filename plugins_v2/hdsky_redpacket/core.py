@@ -18,15 +18,40 @@ from ._records import Records, parse_groups, to_float
 from ._snatch import find_snatch_button, is_lucky_packet
 
 __plugin__ = {
+    'min_platform_version': '2.0.5.3',
+
     "name": "拼手气红包(HDSKY)",
     "id": "hdsky_redpacket",
-    "version": '2.0.7',
+    "version": '2.0.8',
     "author": "AWdress",
     "scope": "user",
     "default_enabled": False,
     "description": "监控天空(HDSKY)群拼手气红包，自动点击「抢红包」按钮。可选 /red 占位发言应对「限最近发言人」。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/family_redpacket.png",
-    "changelog": "v2.0.5 优化红包监听预筛选\n- 占位命令与红包消息先检查开关、群组、标记和按钮\n- 保留官方机器人核验、业务间隔与去重\n\nv1.0.5 优化配置界面布局\n- 开关字段统一置顶，采用推荐的栅格布局\n- 参数字段添加 order 排序，提升扫描性\n- 符合 AWBotHub 插件开发规范\nv1.0.4 更新插件 Logo\n- 增加与插件功能匹配的酷炫专属图标，并同步插件卡片与市场展示",
+    "changelog": (
+        'v2.0.8 适配业务操作统计\n'
+        '- 按实际业务提交结果上报，空检查、已完成和去重不计数，附带状态通知不重复计数。\n'
+        '- 需要 AWBotHub 2.0.5.3 或更新版本。\n'
+        '\n'
+        'v2.0.7 精简配置说明\n'
+        '- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n'
+        '- 配置项、默认值及业务行为保持不变\n'
+        '\n'
+        'v2.0.6 修复监听群组名称残留\n'
+        '- 清空会话配置或没有可用客户端时清除旧的已识别名称\n'
+        '- 仅修正辅助名称显示，不改变定时、监听或转发的生效范围与权限\n'
+        '\n'
+        'v2.0.5 优化红包监听预筛选\n'
+        '- 占位命令与红包消息先检查开关、群组、标记和按钮\n'
+        '- 保留官方机器人核验、业务间隔与去重\n'
+        '\n'
+        'v1.0.5 优化配置界面布局\n'
+        '- 开关字段统一置顶，采用推荐的栅格布局\n'
+        '- 参数字段添加 order 排序，提升扫描性\n'
+        '- 符合 AWBotHub 插件开发规范\n'
+        'v1.0.4 更新插件 Logo\n'
+        '- 增加与插件功能匹配的酷炫专属图标，并同步插件卡片与市场展示'
+    ),
     "config_schema": {
         "resolved_chat_names": {
             "type": "info", "label": "已识别群组名称", "order": 9, "section": "参数配置",
@@ -73,9 +98,7 @@ _CLICKED_TTL = 3600
 _HDSKY_BOT_ID = 8907007783      # 天空小秘 HDSKY（拼手气红包）
 
 
-__plugin__["changelog"] = "v2.0.6 修复监听群组名称残留\n- 清空会话配置或没有可用客户端时清除旧的已识别名称\n- 仅修正辅助名称显示，不改变定时、监听或转发的生效范围与权限\n\n" + __plugin__["changelog"]
 
-__plugin__["changelog"] = 'v2.0.7 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
 def _prune_clicked() -> None:
     now = _time.time()
@@ -114,6 +137,9 @@ def _click_once(client, message) -> bool:
         return False
     _clicked[key] = _time.time()
     return True
+
+
+from ._activity_stats import operation as _activity_operation
 
 
 async def setup(ctx):
@@ -172,7 +198,7 @@ async def setup(ctx):
             await asyncio.sleep(delay)
         row, col = pos
         try:
-            result = await message.click(x=col, y=row, timeout=10)
+            result = await _activity_operation(ctx, lambda: message.click(x=col, y=row, timeout=10), success=lambda result: result is not None)
             rtext = getattr(result, "text", None) or getattr(result, "message", None) or str(result)
             chat_name = _chat_name(chat, event.chat_id)
             ctx.log.info("[拼手气红包] 已点击 %s (%s) msg=%s 结果=%s",
@@ -200,7 +226,7 @@ async def _notify(ctx, client, text, level="info"):
         rows = [{"项目": "状态" if index == 0 else f"详情 {index}", "内容": line}
                 for index, line in enumerate(lines)]
         await ctx.notify(rows or [{"项目": "详情", "内容": "暂无内容"}],
-                         level=level, category="拼手气红包", account=client)
+                         level=level, category="拼手气红包", account=client, count_activity=False)
     except Exception:  # noqa: BLE001
         pass
 

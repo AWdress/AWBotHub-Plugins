@@ -796,7 +796,8 @@ def run(cfg: dict, handled: dict, nf_cache: dict, log=None) -> RunResult:
            "_tmdb_recognition_cache": {},
            "_owned_subscriptions": owned_identities(result.handled)}
     client = NextFindClient(cfg.get("api_url", ""), cfg.get("api_key", ""),
-                            cancel_event=cfg.get("_cancel_event"), deadline=cfg.get("_run_deadline"))
+                            cancel_event=cfg.get("_cancel_event"), deadline=cfg.get("_run_deadline"),
+                            activity=cfg.get("_activity"))
     global_filters = _read_filters(cfg)
 
     try:

@@ -34,16 +34,44 @@ from ._snatch import (
 )
 
 __plugin__ = {
+    'min_platform_version': '2.0.5.3',
+
     "name": "癫影积分红包",
     "id": "dyp_redpacket",
-    "version": '2.0.9',
+    "version": '2.1.0',
     "author": "AWdress",
     "scope": "user",
     "default_enabled": False,
     "description": "监控癫影小助手发的混合积分红包并逐格抢取；支持点名本账号的限时算式报名验证。发包bot/群组内置写死。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/dyp_redpacket.jpg",
-    "changelog": "v2.0.8 减少无关命令前置查询\n- 先用原红包文案、目标配置与已知发送者筛选无关消息\n- 保留候选红包的身份核验、报名验证、去重与防洪流程\n\n"
-                 "v1.2.2 优化配置界面布局\n- 开关字段统一置顶，采用推荐的栅格布局\n- 参数字段添加 order 排序，提升扫描性\n- 符合 AWBotHub 插件开发规范\nv1.2.1 更新插件 Logo\n- 使用癫影专属图片作为插件卡片与市场图标",
+    "changelog": (
+        'v2.1.0 适配业务操作统计\n'
+        '- 按实际业务提交结果上报，空检查、已完成和去重不计数，附带状态通知不重复计数。\n'
+        '- 需要 AWBotHub 2.0.5.3 或更新版本。\n'
+        '\n'
+        'v2.0.9 精简配置说明\n'
+        '- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n'
+        '- 配置项、默认值及业务行为保持不变\n'
+        '\n'
+        'v2.0.6 修复红包按钮状态竞态\n'
+        '- 处理红包消息被他人抢走或机器人编辑后产生的 DataInvalidError\n'
+        '- 自动刷新按钮状态并继续尝试剩余格子，避免无意义的异常告警\n'
+        '\n'
+        'v2.0.5 补全验证日志与红包链接\n'
+        '- 报名验证全部处理分支输出可见日志\n'
+        '- 红包原消息链接放在富文本表格外，方便手机点击\n'
+        '\n'
+        'v2.0.8 减少无关命令前置查询\n'
+        '- 先用原红包文案、目标配置与已知发送者筛选无关消息\n'
+        '- 保留候选红包的身份核验、报名验证、去重与防洪流程\n'
+        '\n'
+        'v1.2.2 优化配置界面布局\n'
+        '- 开关字段统一置顶，采用推荐的栅格布局\n'
+        '- 参数字段添加 order 排序，提升扫描性\n'
+        '- 符合 AWBotHub 插件开发规范\n'
+        'v1.2.1 更新插件 Logo\n'
+        '- 使用癫影专属图片作为插件卡片与市场图标'
+    ),
     "config_schema": {
         "dyp_enabled": {
             "type": "boolean", "default": False, "label": "启用癫影积分红包",
@@ -67,17 +95,7 @@ __plugin__ = {
         },
     },
 }
-__plugin__["changelog"] = (
-    "v2.0.6 修复红包按钮状态竞态\n"
-    "- 处理红包消息被他人抢走或机器人编辑后产生的 DataInvalidError\n"
-    "- 自动刷新按钮状态并继续尝试剩余格子，避免无意义的异常告警\n\n"
-    "v2.0.5 补全验证日志与红包链接\n"
-    "- 报名验证全部处理分支输出可见日志\n"
-    "- 红包原消息链接放在富文本表格外，方便手机点击\n\n"
-    + __plugin__["changelog"]
-)
 
-__plugin__["changelog"] = 'v2.0.9 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
 # 按钮点击去重（进程内，TTL 清理）：key = "acct:chat:msg" → 时间戳
 _clicked: dict[str, float] = {}
@@ -186,6 +204,9 @@ def _rich_notice(rows: list[dict[str, str]], message_link: str) -> str:
     if message_link:
         parts.extend(["<br><br><b>查看红包</b><br>", html.escape(message_link)])
     return "".join(parts)
+
+
+from ._activity_stats import operation as _activity_operation
 
 
 async def setup(ctx):
@@ -317,7 +338,7 @@ async def setup(ctx):
             try:
                 # Telethon 使用 i/j，而非 Pyrogram 的 x/y；Message.click 本身
                 # 没有 timeout 参数，超时由 asyncio 托管。
-                result = await asyncio.wait_for(current_message.click(i=row, j=col), timeout=10)
+                result = await _activity_operation(ctx, lambda: asyncio.wait_for(current_message.click(i=row, j=col), timeout=10), success=lambda result: is_snatch_success(getattr(result, "text", None) or getattr(result, "message", None) or str(result)))
                 rtext = getattr(result, "text", None) or getattr(result, "message", None) or ""
                 rstr = rtext or str(result)
                 ctx.log.info("[癫影积分红包] 第%d格(行%d列%d) 结果=%r", idx, row, col, rstr)
@@ -403,11 +424,11 @@ async def _notify(ctx, client, text, level="info", *, message=None, chat=None):
                 _rich_notice(rows, message_link),
                 level=level,
                 category="癫影积分红包",
-                account=client,
+                account=client, count_activity=False,
                 format="rich",
             )
         else:
-            await ctx.notify(rows, level=level, category="癫影积分红包", account=client)
+            await ctx.notify(rows, level=level, category="癫影积分红包", account=client, count_activity=False)
             if message is not None:
                 ctx.log.warning(
                     "[癫影积分红包] 无法生成红包消息链接：chat=%s，消息=%s",

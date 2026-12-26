@@ -186,18 +186,32 @@ class Runtime:
                 self._finish(job, state, error)
 
     async def _dispatch(self):
+        job = None
         try:
             while not self.closed:
                 with self.lock:
                     if not self.queue:
                         return
                     job, callback, args, kwargs = self.queue.popleft()
-                await self._execute(job, callback, args, kwargs)
+                try:
+                    await self.ctx.execute('job', lambda: self._execute(job, callback, args, kwargs))
+                except asyncio.CancelledError:
+                    raise
+                except Exception as error:
+                    # Admission/authorization can fail before _execute starts.
+                    # Release local ownership without attempting or retrying work.
+                    if job['state'] in {'queued', 'running', 'stopping'}:
+                        self._finish(job, 'failed', safe_error(error))
+                    self._cancel_queue(error='执行未获准，未继续启动任务')
+                    self.ctx.log.warning('任务未继续执行（%s）', type(error).__name__)
+                    return
         except asyncio.CancelledError:
             # Cancelling the dispatcher means platform shutdown, not permission
             # to start the next queued callback after the worker drains.
             self.closed = True
             self.stop_event.set()
+            if job is not None and job['state'] in {'queued', 'running', 'stopping'}:
+                self._finish(job, 'cancelled')
             raise
         finally:
             if self.closed:
@@ -245,7 +259,8 @@ class Runtime:
                 finally:
                     _cancel_scope.reset(token)
 
-            future = self.loop.run_in_executor(self.executor, worker)
+            scope = contextvars.copy_context()
+            future = self.loop.run_in_executor(self.executor, scope.run, worker)
             result = await asyncio.shield(future)
             failure = result_failure(result)
             if failure:
@@ -350,14 +365,15 @@ class Runtime:
             future.cancel()
             raise
 
-    def notify(self, message, title=None):
+    def notify(self, message, title=None, *, count_activity=None):
         if self.closed or self.ctx.config.get('notify_results', False) is not True:
             return False
         async def send():
             if self.closed:
                 return
             try:
-                await self.ctx.notify((str(title) + '\n' if title else '') + str(message))
+                await self.ctx.notify((str(title) + '\n' if title else '') + str(message),
+                                      count_activity=count_activity)
             except Exception as error:
                 self.ctx.log.warning("通知发送失败（%s）", type(error).__name__)
         def start():

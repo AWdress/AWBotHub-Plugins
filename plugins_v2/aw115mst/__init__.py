@@ -2,12 +2,40 @@
 from .core import setup, teardown
 
 __plugin__ = {
-    "id": "aw115mst", "name": "AW115MST", "version": '0.0.5', "plugin_api_version": 2,
+    'min_platform_version': '2.0.5.3',
+
+    "id": "aw115mst", "name": "AW115MST", "version": '0.0.6', "plugin_api_version": 2,
     "author": "AWdress", "scope": "bot", "render_mode": "vue",
     "description": "本地文件 SHA1 检测与 115 秒传入库，支持扫码登录、复制/移动分类、定时巡检、待秒传重检、可选真实上传和运行记录。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/aw115mst/logo.png",
     "tags": ["115", "秒传", "文件管理"], "cookie_domains": ["115.com", "*.115.com"],
-    "changelog": "v0.0.2 iOS 风格配置页\n- 更新分组、控件与交互反馈，兼容平台透明主题与减少动态效果\n- 保留已有配置、默认值与业务接口\n\nv0.0.1 首次发布\n- 内置文件检测、扫码登录、秒传入库、待秒传重检与可选真实上传\n- 使用平台 HTTP、调度、通知和管理员接口，提供 Vue 分组配置页\n- 默认复制保源、关闭自动任务及删除；记录回执与文件快照，重名不覆盖\n- 需要 Python 3.12 或更高版本；秒传命中会实际加入网盘",
+    "changelog": (
+        'v0.0.6 适配业务操作统计\n'
+        '- 按实际业务提交结果上报，空检查、已完成和去重不计数，附带状态通知不重复计数。\n'
+        '- 需要 AWBotHub 2.0.5.3 或更新版本。\n'
+        '\n'
+        'v0.0.5 精简配置说明\n'
+        '- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n'
+        '- 配置项、默认值及业务行为保持不变\n'
+        '\n'
+        'v0.0.4 接入平台 UI 工具箱\n'
+        '- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n'
+        '- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n'
+        '\n'
+        'v0.0.3 平台秒传工作台\n'
+        '- 新增独立任务与文件记录页面、只读进度和文件状态统计\n'
+        '- 卡片使用本地统计缓存，不扫描目录、不请求网盘\n'
+        '\n'
+        'v0.0.2 iOS 风格配置页\n'
+        '- 更新分组、控件与交互反馈，兼容平台透明主题与减少动态效果\n'
+        '- 保留已有配置、默认值与业务接口\n'
+        '\n'
+        'v0.0.1 首次发布\n'
+        '- 内置文件检测、扫码登录、秒传入库、待秒传重检与可选真实上传\n'
+        '- 使用平台 HTTP、调度、通知和管理员接口，提供 Vue 分组配置页\n'
+        '- 默认复制保源、关闭自动任务及删除；记录回执与文件快照，重名不覆盖\n'
+        '- 需要 Python 3.12 或更高版本；秒传命中会实际加入网盘'
+    ),
     "resources": {"timeout_seconds": 900, "max_concurrency": 4, "max_background_tasks": 4},
     "requirements": [
         "p115client==0.0.9.3.7", "cachedict==0.0.7", "ed2k==0.0.2.2", "errno2==0.0.5",
@@ -54,8 +82,3 @@ __plugin__ = {
         "qr_app": {"type": "select", "default": "qandroid", "label": "扫码客户端", "options": [{"value": "qandroid", "label": "115 管理 Android"}, {"value": "ios", "label": "115 生活 iOS"}, {"value": "web", "label": "网页"}]},
     },
 }
-__plugin__['changelog'] = 'v0.0.3 平台秒传工作台\n- 新增独立任务与文件记录页面、只读进度和文件状态统计\n- 卡片使用本地统计缓存，不扫描目录、不请求网盘\n\n' + __plugin__.get('changelog', '')
-
-__plugin__["changelog"] = 'v0.0.4 接入平台 UI 工具箱\n- 配置与功能页面按需复用平台控件、分页列表及加载／错误／空白状态\n- 保留原有功能与敏感配置处理，兼容平台明暗／透明主题和旧版界面\n\n' + __plugin__["changelog"]
-
-__plugin__["changelog"] = 'v0.0.5 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
