@@ -9,7 +9,7 @@ from ._command_runtime import require_priority
 __plugin__ = {
     "id": "telegram_assistant",
     "name": "Telegram 助手",
-    "version": '0.1.6',
+    "version": '0.1.7',
     "min_platform_version": '2.0.5.3',
     "author": "AWdress",
     "scope": "user",
@@ -72,6 +72,10 @@ __plugin__ = {
         "nickname_weather_interval": {"type": "number", "default": 30, "min": 10, "max": 120, "step": 5, "label": "天气刷新间隔（分钟）", "section": "报时昵称", "order": 74},
     },
     "changelog": (
+        'v0.1.7 避免无规则的自动补漏空调度\n'
+        '- 开启自动补漏但缺少有效来源和目标时不注册任务，仅提示一次\n'
+        '- 保留补漏周期、发送顺序、去重、限流和原有人形命令\n'
+        '\n'
         'v0.1.6 适配业务操作统计\n'
         '- 补齐原生转发、头像与昵称操作统计，不重复统计平台已接管的消息投递。\n'
         '- 需要 AWBotHub 2.0.5.3 或更新版本。\n'

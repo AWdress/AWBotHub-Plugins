@@ -1,4 +1,4 @@
-"""Bounded, conditional reads of public announcements. No user-supplied URLs."""
+"""Bounded public reads. Relay endpoints and account identities are fixed in code."""
 from __future__ import annotations
 
 import asyncio
@@ -41,7 +41,7 @@ SOURCES = (
 )
 ACCOUNTS = {
     "openai": OPENAI, "chatgptapp": ("chatgpt",), "openaidevs": OPENAI,
-    "thsottiaux": ("codex",), "claudeai": ("claude",), "anthropicai": ("claude",),
+    "thsottiaux": OPENAI, "claudeai": ("claude",), "anthropicai": ("claude",),
     "bcherny": ("claude",), "geminiapp": ("gemini",), "googleaidevs": ("gemini",),
     "grok": ("grok",), "xai": ("grok",), "spacexsi": ("grok",), "cursor_ai": ("cursor",),
     "github": ("copilot",), "deepseek_ai": ("deepseek",),
@@ -51,6 +51,14 @@ HOSTS = {urlsplit(s.url).hostname for s in SOURCES} | {
     "developers.openai.com", "chatgpt.com", "github.blog", "docs.x.ai",
     "www.githubstatus.com", "status.anthropic.com", "x.com",
 }
+# Public RSS endpoints, not a scraper or an X API proxy. Do not add endpoints
+# that require login, challenge bypass, or a user's account credentials.
+RELAY_URLS = {
+    "thsottiaux": ("https://fxtwitter.com/thsottiaux/feed.xml", "https://teapawt.org/thsottiaux/rss"),
+    "bcherny": ("https://teapawt.org/bcherny/rss",),
+}
+RSS_SOURCES = tuple(Source("X RSS · @" + account, ACCOUNTS[account], urls[0], "x_rss", 30)
+                    for account, urls in RELAY_URLS.items())
 
 
 def digest(value):
@@ -64,6 +72,24 @@ def safe_url(url):
                 and not re.search(r'[\s\\<>"\x00-\x1f]', url))
     except ValueError:
         return False
+
+
+def relay_account(url):
+    return next((account for account, urls in RELAY_URLS.items() if url in urls), "")
+
+
+def original_post(url, account, relay_host):
+    """A mirror may only link this account's posts, never arbitrary hosts/accounts."""
+    try:
+        parsed = urlsplit(url)
+        if parsed.scheme != "https" or parsed.netloc not in ("x.com", "twitter.com", relay_host):
+            return ""
+        match = re.fullmatch(r"/([a-zA-Z0-9_]{1,15})/status/([0-9]{1,25})/?", parsed.path)
+        if not match or match[1].lower() != account:
+            return ""
+        return f"https://x.com/{account}/status/{match[2]}"
+    except ValueError:
+        return ""
 
 
 def clean(value):
@@ -102,7 +128,7 @@ class Post:
 def parse(source, data):
     # HTML lists may contain the same story in both featured and normal sections.
     rows = {}
-    if source.mode == "rss":
+    if source.mode in ("rss", "x_rss"):
         if b"<!DOCTYPE" in data.upper() or b"<!ENTITY" in data.upper():
             raise ValueError("XML")
         items = ET.fromstring(data).findall("channel/item")
@@ -110,13 +136,24 @@ def parse(source, data):
             raise ValueError("RSS")
         for item in items[:35]:
             link = (item.findtext("link") or "").strip()
+            account = relay_account(source.url) if source.mode == "x_rss" else ""
+            if source.mode == "x_rss":
+                if not account:
+                    raise ValueError("RSS account")
+                link = original_post(link, account, urlsplit(source.url).netloc)
             if not safe_url(link):
                 continue
             title = clean(item.findtext("title") or "")
             body = item.findtext("{http://purl.org/rss/1.0/modules/content/}encoded") or item.findtext("description") or ""
+            if account:
+                # Retweets are not an announcement by the monitored account.
+                if re.match(r"(?i)^(?:RT\s+(?:by\b|@)|retweet\b)", title):
+                    continue
+                body, title = body or title, "@" + account
             if source.products == ("copilot",) and "copilot" not in (title + body).lower():
                 continue
             rows[link] = Post(link, title, plain(body)[:18000], stamp(item.findtext("pubDate") or ""),
+                              ACCOUNTS[account] if account else (),
                               detail=source.name in ("OpenAI", "Gemini"))
     elif source.mode == "claude":
         # The multilingual sitemap is large. Only English campaign articles are candidates.
@@ -197,13 +234,43 @@ class FetchError(Exception):
     pass
 
 
-async def read(ctx, url, cache, *, token="", params=None):
+async def read_timeline(ctx, source, cache, now):
+    """Fail over within one logical account; caches never cross providers."""
+    account = relay_account(source.url)
+    if not account or source.mode != "x_rss":
+        raise ValueError("RSS account")
+    errors = []
+    for url in RELAY_URLS[account]:
+        provider = urlsplit(url).netloc
+        cached = cache if cache.get("via") == provider else {}
+        try:
+            data, headers = await read(ctx, url, cached, relay=True)
+            if data is None:
+                # Even 304 responses must not keep a stopped mirror looking healthy.
+                if not cached.get("latest") or now - cached["latest"] > 7 * 86400:
+                    raise FetchError("RSS 动态超过 7 天未更新")
+                return None, {"via": provider, "latest": cached["latest"]}
+            endpoint = Source(source.name, source.products, url, "x_rss", source.floor)
+            posts = await asyncio.to_thread(parse, endpoint, data)
+            valid = [p for p in posts if p.date and p.date <= now + 86400]
+            if not valid:
+                raise FetchError("RSS 未包含目标账号的有效动态")
+            latest = max(p.date for p in valid)
+            if now - latest > 7 * 86400:
+                raise FetchError("RSS 动态超过 7 天未更新")
+            return valid, dict(headers, via=provider, latest=latest)
+        except Exception as exc:
+            errors.append(str(exc) if isinstance(exc, FetchError) else type(exc).__name__)
+    raise FetchError("RSS 来源不可用：" + " / ".join(dict.fromkeys(errors)))
+
+
+async def read(ctx, url, cache, *, token="", params=None, relay=False):
     headers = {}
     if token:
         if url != X.url:
             raise ValueError("X")
         headers["Authorization"] = "Bearer " + token
-    elif not safe_url(url):
+    elif not (relay_account(url) if relay else safe_url(url)):
         raise ValueError("URL")
     elif cache.get("etag"):
         headers["If-None-Match"] = cache["etag"]
@@ -218,6 +285,8 @@ async def read(ctx, url, cache, *, token="", params=None):
                 if status == 304 and not token:
                     return None, {}
                 if not token and status in (301, 302, 303, 307, 308):
+                    if relay:
+                        raise FetchError("RSS 地址已重定向，暂停该来源")
                     url = urljoin(url, response.headers["location"])
                     if not safe_url(url):
                         raise ValueError("redirect")

@@ -31,7 +31,7 @@ class PetPosterTests(unittest.IsolatedAsyncioTestCase):
             ctx.config["message_style"] = self.expected_style
         ctx.bot = SimpleNamespace(send_message=AsyncMock(), send_file=AsyncMock())
         ctx.cron = {}
-        ctx.schedule_cron = lambda name, callback, **kwargs: ctx.cron.update({name: callback})
+        ctx.schedule_interval = lambda name, callback, **kwargs: ctx.cron.update({name: callback})
         ctx.storage.items.return_value = ({
             "pet_7": json.dumps(current_pet.to_dict()), "pet_owners_list": "[7]",
         } if current_pet else {})
@@ -134,7 +134,7 @@ class PetPosterTests(unittest.IsolatedAsyncioTestCase):
         ctx = await self.context(pet.Pet(7, "小白", "电子狗 🐕"), daily_brief_chance_percent=100)
         with patch.object(pet, "send_poster", AsyncMock(return_value=delivery())) as send, \
                 patch.object(pet.asyncio, "sleep", AsyncMock()):
-            await ctx.cron["电子宠物心跳"]()
+            await ctx.cron["宠物状态与提醒"]()
         send.assert_awaited_once()
         self.assertEqual(send.await_args.kwargs["style"], self.expected_style)
         self.assertEqual(send.await_args.args[:2], (ctx.bot, 7))
@@ -145,9 +145,9 @@ class PetPosterTests(unittest.IsolatedAsyncioTestCase):
         ctx = await self.context(pet.Pet(7, "小白", "电子狗 🐕"), daily_brief_chance_percent=100)
         with patch.object(pet, "send_poster", AsyncMock(side_effect=TimeoutError)) as send, \
                 patch.object(pet.asyncio, "sleep", AsyncMock()):
-            await ctx.cron["电子宠物心跳"]()
+            await ctx.cron["宠物状态与提醒"]()
             await pet.teardown(ctx)
-            await ctx.cron["电子宠物心跳"]()
+            await ctx.cron["宠物状态与提醒"]()
         send.assert_awaited_once()
         self.assertEqual(send.await_args.kwargs["style"], self.expected_style)
         ctx.bot.send_message.assert_not_awaited()

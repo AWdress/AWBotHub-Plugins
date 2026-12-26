@@ -1,15 +1,28 @@
-"""AI 福利快讯 · 只监测官方公开活动。"""
+"""AI 福利快讯 · 官方公告与开发者动态。"""
 
 __plugin__ = {
-    "id": "ai_perks", "name": "AI 福利快讯", "version": "1.0.0",
+    "id": "ai_perks", "name": "AI 福利快讯", "version": '1.0.2',
     "author": "AWdress", "scope": "bot", "instance_mode": "shared",
     "plugin_api_version": 2, "render_mode": "schema", "default_enabled": False,
-    "description": "监测 AI 官方临时重置、限时加量和补偿公告，平台 AI 提炼中文快讯，由 Bot 发布至群组或频道。",
-    "changelog": "v1.0.0 首次发布\n- 支持八个产品、官方公告及可选 X 来源\n- 首次建立基线、不补发旧闻，支持跨来源合并、编辑、置顶和起止提醒",
+    "description": "监测 AI 官方活动公告及免费开发者动态 RSS，平台 AI 提炼重置、加量和补偿快讯，由 Bot 发布。",
+    "changelog": (
+        'v1.0.2 调度与活动提醒适配\n'
+        '- 公告抓取按配置周期注册；活动提醒和待处理队列按实际到期时间等待\n'
+        '- 未配置目标不注册空任务，无变化不刷 INFO 日志，保留来源错误、退避和投递防重\n'
+        '\n'
+        'v1.0.1 内置免费开发者动态 RSS\n'
+        '- 默认监测 thsottiaux、bcherny，无需 X API Token；内置来源和故障切换，标注第三方转发\n'
+        '- thsottiaux 同时覆盖 ChatGPT 与 Codex，显示基线、覆盖范围和检查摘要\n'
+        '- 保留官方公告及可选付费 X 接口，不保证第三方 RSS 完整、及时或长期可用\n'
+        '\n'
+        'v1.0.0 首次发布\n'
+        '- 支持八个产品、官方公告及可选 X 来源\n'
+        '- 首次建立基线、不补发旧闻，支持跨来源合并、编辑、置顶和起止提醒'
+    ),
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/ai_perks/icon.svg",
     "tags": ["AI", "福利", "额度重置", "Telegram Bot"],
     "requirements": ["beautifulsoup4>=4.12"],
-    "resources": {"timeout_seconds": 240, "max_concurrency": 2, "max_background_tasks": 0},
+    "resources": {"timeout_seconds": 240, "max_concurrency": 2, "max_background_tasks": 1},
     "config_schema": {
         "targets": {"label": "群组或频道", "type": "text", "default": "", "cols": 12,
                     "help": "每行一个负数 ID 或 @频道名。首次检查只记录已有公告。",
@@ -33,6 +46,9 @@ __plugin__ = {
                               {"value": "free", "label": "限免与折扣"}, {"value": "credit", "label": "补偿与赠额"}]},
         "interval": {"label": "公告检查间隔（分钟）", "type": "number", "default": 15,
                      "min": 5, "max": 180, "step": 1, "section": "监控范围", "order": 12},
+        "rss_enabled": {"label": "免费开发者动态（RSS）", "type": "boolean", "default": True,
+                        "help": "内置 thsottiaux、bcherny 来源，无需 Token；第三方转发可能延迟或漏报。",
+                        "section": "监控范围", "order": 13},
         "x_enabled": {"label": "监测官方及开发者 X 动态", "type": "boolean", "default": False,
                       "help": "X API 可能按量收费，启用后最短每 30 分钟查询一次。",
                       "section": "X（可选）", "order": 20},
@@ -62,4 +78,18 @@ async def setup(ctx):
         ctx.dashboard.register("overview", monitor.overview, title="AI 福利快讯",
                                default_size={"w": 4, "h": 6}, min_size={"w": 3, "h": 4},
                                refresh_interval=120)
-    ctx.schedule_interval("AI 福利快讯", monitor.tick, seconds=60)
+    try:
+        from .core import options
+        cfg = options(ctx.config)
+    except (ValueError, TypeError):
+        await monitor.blocked("请检查群组、频道及监控范围；保存后重载插件")
+        return
+    if not cfg["targets"] or not cfg["products"] or not cfg["kinds"]:
+        await monitor.blocked("请先选择产品、活动类型并填写目标群组或频道；保存后重载插件")
+        return
+    sources = monitor.selected_sources(cfg)
+    if sources:
+        interval = min(max(source.floor, cfg["interval"]) for source in sources)
+        ctx.schedule_interval("公告与动态抓取", monitor.tick, seconds=interval * 60)
+    ctx.add_cleanup(monitor.close)
+    monitor.task = ctx.create_task(monitor.wait_for_work(), name="ai-perks-activity-deadline")

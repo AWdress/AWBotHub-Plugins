@@ -15,14 +15,56 @@ from ._command_runtime import CommandTasks
 from ._poster import send_poster
 
 __plugin__ = {
+    'min_platform_version': '2.0.4.4',
     "name": "电子宠物",
     "id": "digital_pet",
-    "version": '2.1.6',
+    "version": '2.1.7',
     "author": "AWdress",
     "scope": "user",
     "description": "在 Telegram 养成你的专属电子宠物！支持领养、喂食、玩耍、清洁、成长、进化、道具、随机事件和视觉表现。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/digital_pet/logo.png",
-    "changelog": "v2.1.3 优化人形命令响应\n- 无关消息先本地筛选，不再额外查询发送者\n- 提示定时清理由后台任务处理，不占用命令流程\n\nv2.1.2 修复定时通知与卸载残留任务\n- 定时提醒改用新版平台 ctx.bot.send 接口\n- 卸载后残留的心跳回调会立即停止，不再发送通知或重复处理宠物状态\n- teardown 增加幂等保护，避免重复输出卸载日志\n\nv2.1.1 优化配置界面布局\n- 开关字段统一置顶，采用推荐的栅格布局\n- 参数字段添加 order 排序，提升扫描性\n- 符合 AWBotHub 插件开发规范\n\nv2.1.0 电子宠物终版增强更新\n- 新增全身像视觉系统、动作图、事件图、成长进化立绘\n- 支持三物种差异化成长：电子狗、像素猫、机械龙\n- 新增随机事件、升级奖励、周期播报、背包与道具体系\n- 新增 /档案、/背包、/使用 等命令\n- 新增命令冷却时间与冷却设置配置项\n- 全部命令彻底中文化，玩法说明和配置界面同步完善",
+    "changelog": (
+        'v2.1.7 修正状态检查周期\n'
+        '- 关闭自动提醒不注册空任务，任务名明确显示宠物状态与提醒\n'
+        '- 按实际分钟间隔注册，修复 40、90、110 分钟被 Cron 步长或整点取整改变的问题\n'
+        '\n'
+        'v2.1.6 精简配置说明\n'
+        '- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n'
+        '- 配置项、默认值及业务行为保持不变\n'
+        '\n'
+        'v2.1.5 单条海报图文\n'
+        '- 宠物管理结果和提醒统一海报；已有宠物图片保留，升级奖励合并到同条说明。\n'
+        '- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n'
+        '- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n'
+        '- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n'
+        '\n'
+        'v2.1.4 人形命令优先响应\n'
+        '- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n'
+        '- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n'
+        '- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n'
+        '\n'
+        'v2.1.3 优化人形命令响应\n'
+        '- 无关消息先本地筛选，不再额外查询发送者\n'
+        '- 提示定时清理由后台任务处理，不占用命令流程\n'
+        '\n'
+        'v2.1.2 修复定时通知与卸载残留任务\n'
+        '- 定时提醒改用新版平台 ctx.bot.send 接口\n'
+        '- 卸载后残留的心跳回调会立即停止，不再发送通知或重复处理宠物状态\n'
+        '- teardown 增加幂等保护，避免重复输出卸载日志\n'
+        '\n'
+        'v2.1.1 优化配置界面布局\n'
+        '- 开关字段统一置顶，采用推荐的栅格布局\n'
+        '- 参数字段添加 order 排序，提升扫描性\n'
+        '- 符合 AWBotHub 插件开发规范\n'
+        '\n'
+        'v2.1.0 电子宠物终版增强更新\n'
+        '- 新增全身像视觉系统、动作图、事件图、成长进化立绘\n'
+        '- 支持三物种差异化成长：电子狗、像素猫、机械龙\n'
+        '- 新增随机事件、升级奖励、周期播报、背包与道具体系\n'
+        '- 新增 /档案、/背包、/使用 等命令\n'
+        '- 新增命令冷却时间与冷却设置配置项\n'
+        '- 全部命令彻底中文化，玩法说明和配置界面同步完善'
+    ),
     "requirements": ["Pillow>=10.0"],
     "default_enabled": False,
     "config_schema": {
@@ -51,8 +93,8 @@ __plugin__ = {
     },
 }
 
-__plugin__["min_platform_version"] = "2.0.4.3"
-__plugin__["changelog"] = "v2.1.4 人形命令优先响应\n- 精确筛选本人命令，优先反馈后交由平台受控后台执行耗时业务\n- 保留原有权限、参数、限流、顺序与附件；停用取消任务并防重复执行\n- 需要 AWBotHub 2.0.4.3 或更新版本，旧平台请先升级\n\n" + __plugin__.get("changelog", "")
+
+
 
 
 DEFAULT_INVENTORY = {"零食": 0, "玩具球": 0, "泡泡浴球": 0, "能量核心": 0}
@@ -704,13 +746,10 @@ async def setup(ctx):
     except (ValueError, TypeError):
         interval = 60
     interval = max(10, min(interval, 360))
-    if interval < 60:
-        ctx.schedule_cron("电子宠物心跳", pet_heartbeat, minute=f"*/{interval}")
-    elif interval == 60:
-        ctx.schedule_cron("电子宠物心跳", pet_heartbeat, minute="0")
-    else:
-        hours = max(1, interval // 60)
-        ctx.schedule_cron("电子宠物心跳", pet_heartbeat, hour=f"*/{hours}", minute="0")
+    if ctx.config.get("auto_reminder_enabled", True):
+        # This is an elapsed interval, not a cron step (90 min must not become
+        # every hour, and 40 min must not alternate between 40 and 20 minutes).
+        ctx.schedule_interval("宠物状态与提醒", pet_heartbeat, seconds=interval * 60)
 
 
 async def teardown(ctx):
@@ -719,7 +758,3 @@ async def teardown(ctx):
         return
     _ACTIVE_CONTEXTS.discard(context_id)
     ctx.log.info("电子宠物插件正在卸载...")
-
-__plugin__["changelog"] = "v2.1.5 单条海报图文\n- 宠物管理结果和提醒统一海报；已有宠物图片保留，升级奖励合并到同条说明。\n- 顶部紧凑摘要图片＋同条消息正文图注；长名单仅展示前几名与总数\n- 消息样式可选典藏海报／简洁票据，默认典藏海报，普通账号无需会员\n- 内置开源中文字体，保留自动清理、取消和防重复业务；网络结果不明不补发\n\n" + __plugin__.get("changelog", "")
-
-__plugin__["changelog"] = 'v2.1.6 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]

@@ -937,14 +937,21 @@ async def setup(ctx):
         await action_history()
 
     if ctx.config.get("auto_backfill",True) and ctx.config.get("enable",False) and ctx.user:
-        try:interval=max(1,min(int(ctx.config.get("backfill_interval_min",10) or 10),1440))
-        except (TypeError,ValueError):interval=10
-        async def scheduled_backfill():
-            await run_backfill("定时",require_auto=True)
-        ctx.schedule_interval("消息转发助手：自动检查遗漏",scheduled_backfill,seconds=interval*60)
-        ctx.log.info("[消息转发助手] 已启用自动遗漏检查，间隔 %s 分钟",interval)
-        if ctx.user and ctx.config.get("enable",False) and any(isinstance(rule,dict) for rule in (ctx.config.get("rules") or [])):
+        has_rule=any(
+            isinstance(rule,dict) and _peer(rule.get("source")) is not None
+            and any(_peer(value) is not None for value in _split(rule.get("targets")))
+            for rule in (ctx.config.get("rules") or [])
+        )
+        if has_rule:
+            try:interval=max(1,min(int(ctx.config.get("backfill_interval_min",10) or 10),1440))
+            except (TypeError,ValueError):interval=10
+            async def scheduled_backfill():
+                return await run_backfill("定时",require_auto=True)
+            ctx.schedule_interval("消息转发助手：自动检查遗漏",scheduled_backfill,seconds=interval*60)
+            ctx.log.info("[消息转发助手] 已启用自动遗漏检查，间隔 %s 分钟",interval)
             backfill_task=ctx.create_task(run_backfill("启动",require_auto=True),name="消息转发助手：启动检查遗漏")
+        else:
+            ctx.log.warning("[消息转发助手] 未配置有效来源及目标，未注册自动补漏；保存后重载插件")
 
     def cleanup_backfill():
         if backfill_task is not None and not backfill_task.done():

@@ -21,11 +21,15 @@ __plugin__ = {
 
     "name": "邮件集",
     "id": "email_collection",
-    "version": '0.1.2',
+    "version": '0.1.3',
     "author": "AWdress",
     "description": "近实时轮询多个 IMAP 邮箱，支持已读回查、验证码识别、关键词过滤和 AI 邮件概要。",
     "icon": "https://raw.githubusercontent.com/EWEDLCM/MoviePilot-Plugins/main/icons/yjj.png",
     "changelog": (
+        'v0.1.3 监控空轮询保护\n'
+        '- 未配置有效邮箱不启动监控，运行中关闭监控或移除邮箱后停止轮询\n'
+        '- 正常间隔 10–300 秒，连续失败退避，保留每轮授权、通知去重与停用取消\n'
+        '\n'
         'v0.1.2 适配业务操作统计\n'
         '- 每轮检查独立受控执行；无新邮件不计数，新邮件通知保留业务统计。\n'
         '- 需要 AWBotHub 2.0.5.3 或更新版本。\n'
@@ -709,10 +713,28 @@ async def setup(ctx):
             return stats
 
     async def monitor():
-        while True:
+        failures = 0
+        while (ctx.config or {}).get("enabled"):
             cfg = dict(ctx.config or {})
-            await ctx.execute("mail_poll", lambda: check_once("自动轮询", include_read=False, limit=30))
-            await asyncio.sleep(max(10, int(cfg.get("poll_seconds", 30) or 30)))
+            if not _parse_boxes(cfg.get("mailboxes", "")):
+                return
+            try:
+                result = await ctx.execute("mail_poll", lambda: check_once("自动轮询", include_read=False, limit=30))
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                ctx.log.warning("邮件监控本轮未完成：%s", type(exc).__name__)
+                result = {"ok": False}
+            if not (ctx.config or {}).get("enabled") or not _parse_boxes((ctx.config or {}).get("mailboxes", "")):
+                return
+            try:
+                interval = max(10, min(300, int(cfg.get("poll_seconds", 30) or 30)))
+            except (ValueError, TypeError):
+                interval = 30
+            failures = min(failures + 1, 6) if isinstance(result, dict) and result.get("ok") is False else 0
+            if failures:
+                interval = min(1800, interval * 2 ** failures)
+            await asyncio.sleep(interval)
 
     @ctx.action("check_now")
     async def check_now():
@@ -733,7 +755,11 @@ async def setup(ctx):
         return {"running": check_lock.locked()}
 
     if (ctx.config or {}).get("enabled"):
-        task=ctx.create_task(monitor(), name="邮件集·IMAP监控"); ctx.log.info("IMAP 监控已启动")
+        if _parse_boxes(ctx.config.get("mailboxes", "")):
+            task = ctx.create_task(monitor(), name="邮件集·IMAP监控")
+            ctx.log.info("IMAP 监控已启动")
+        else:
+            ctx.log.warning("未配置有效邮箱，未启动监控；保存配置后重载插件")
     async def cleanup():
         if task and not task.done(): task.cancel(); await asyncio.gather(task, return_exceptions=True)
     ctx.add_cleanup(cleanup)

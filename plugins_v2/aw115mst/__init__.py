@@ -4,12 +4,16 @@ from .core import setup, teardown
 __plugin__ = {
     'min_platform_version': '2.0.5.3',
 
-    "id": "aw115mst", "name": "AW115MST", "version": '0.0.6', "plugin_api_version": 2,
+    "id": "aw115mst", "name": "AW115MST", "version": '0.0.7', "plugin_api_version": 2,
     "author": "AWdress", "scope": "bot", "render_mode": "vue",
     "description": "本地文件 SHA1 检测与 115 秒传入库，支持扫码登录、复制/移动分类、定时巡检、待秒传重检、可选真实上传和运行记录。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/aw115mst/logo.png",
     "tags": ["115", "秒传", "文件管理"], "cookie_domains": ["115.com", "*.115.com"],
     "changelog": (
+        'v0.0.7 补充目录巡检调度说明\n'
+        '- 说明秒级本地巡检的用途、可调范围、耗时边界及远端请求触发条件\n'
+        '- 保留既有巡检、上传、去重和配置默认值，不改变业务行为\n'
+        '\n'
         'v0.0.6 适配业务操作统计\n'
         '- 按实际业务提交结果上报，空检查、已完成和去重不计数，附带状态通知不重复计数。\n'
         '- 需要 AWBotHub 2.0.5.3 或更新版本。\n'

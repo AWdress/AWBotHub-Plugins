@@ -166,11 +166,15 @@ _CHANGELOG_V2_0_12 = (
 __plugin__ = {
     "name": "PT站自动签到",
     "id": "pt_multi_checkin",
-    "version": '2.8.9',
+    "version": '2.9.0',
     "author": "AWdress",
     "description": "多 PT 站自动签到中心，统一使用平台 Cookie 与 CloakBrowser，提供 Vue 管理界面。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/pt_checkin_v2.svg",
     "changelog": (
+        'v2.9.0 仅注册已启用站点的定时任务\n'
+        '- 未勾选 U2 不注册 U2 任务，没有有效站点不创建空调度\n'
+        '- 保留签到时间、失败补签、授权检查和防重复提交逻辑\n'
+        '\n'
         'v2.8.9 适配业务操作统计\n'
         '- 按实际业务提交结果上报，空检查、已完成和去重不计数，附带状态通知不重复计数。\n'
         '- 需要 AWBotHub 2.0.5.3 或更新版本。\n'
@@ -4572,7 +4576,7 @@ async def _run(
 
 
 
-__plugin__["version"] = '2.8.9'
+
 
 
 async def setup(ctx):
@@ -4705,6 +4709,11 @@ async def setup(ctx):
 
     cfg = _cfg(ctx)
     if cfg.get("auto_checkin", True):
+        configured = _configured_sites(cfg)
+        selected = cfg.get("selected_sites", list(configured))
+        if not isinstance(selected, list):
+            selected = list(configured)
+        selected = {str(key) for key in selected if str(key) in configured}
         hour = _bounded(cfg.get("checkin_hour"), 8, 0, 23)
         minute = _bounded(cfg.get("checkin_minute"), 10, 0, 59)
         u2_hour = _bounded(cfg.get("u2_checkin_hour"), 9, 9, 23)
@@ -4729,8 +4738,12 @@ async def setup(ctx):
 
         # U2 站点只允许北京时间 09:00 后签到，单独注册定时任务，
         # 其他站点仍按原有全局时间执行。
-        ctx.schedule_cron("PT站每日签到", scheduled_main, hour=hour, minute=minute)
-        ctx.schedule_cron("PT站 U2 签到", scheduled_u2, hour=u2_hour, minute=u2_minute)
+        if selected - {"u2"}:
+            ctx.schedule_cron("PT站每日签到", scheduled_main, hour=hour, minute=minute)
+        if "u2" in selected:
+            ctx.schedule_cron("PT站 U2 签到", scheduled_u2, hour=u2_hour, minute=u2_minute)
+        if not selected:
+            ctx.log.warning("未选择有效站点，未注册自动签到；保存配置后重载插件")
 
 
 async def teardown(ctx):
