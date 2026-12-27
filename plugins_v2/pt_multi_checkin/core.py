@@ -166,11 +166,15 @@ _CHANGELOG_V2_0_12 = (
 __plugin__ = {
     "name": "PT站自动签到",
     "id": "pt_multi_checkin",
-    "version": '2.9.1',
+    "version": '2.9.2',
     "author": "AWdress",
     "description": "多 PT 站自动签到中心，统一使用平台 Cookie 与 CloakBrowser，提供 Vue 管理界面。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/pt_checkin_v2.svg",
     "changelog": (
+        'v2.9.2 加固猪猪慢验证等待\n'
+        '- 猪猪等待完整 422 回执，框架晚到时有限延长结果等待，不刷新或重复提交\n'
+        '- 仍以明确当天记录确认签到，保留补签、授权与停用检查\n'
+        '\n'
         'v2.9.1 改进我堡与猪猪签到等待和失败诊断\n'
         '- 我堡仅在验证脚本加载失败时有限重读页面，提交后不重复发送\n'
         '- 猪猪不再定时刷新打断验证，断线重连后按需回查当天签到记录\n'
@@ -3608,6 +3612,7 @@ def _piggo_calendar_checkin(page, ctx=None, *, expected_session=None, realtime=N
 
     sent = False
     request_pending = False
+    receipt_pending = False
     latest_request = None
     finished_request = None
     needs_captcha = False
@@ -3635,7 +3640,7 @@ def _piggo_calendar_checkin(page, ctx=None, *, expected_session=None, realtime=N
             and parsed.path == "/v1/web/calendar/attendance" and request.method == "POST"
 
     def log_request(request):
-        nonlocal sent, request_pending, latest_request
+        nonlocal sent, request_pending, receipt_pending, latest_request
         nonlocal needs_captcha, failure_hint
         nonlocal attendance_requests, rejected_request
         nonlocal captcha_failure_request, finished_captcha_failure
@@ -3644,6 +3649,7 @@ def _piggo_calendar_checkin(page, ctx=None, *, expected_session=None, realtime=N
             if attendance_request(request):
                 sent = True
                 request_pending = True
+                receipt_pending = False
                 latest_request = request
                 attendance_requests += 1
                 rejected_request = None
@@ -3659,7 +3665,7 @@ def _piggo_calendar_checkin(page, ctx=None, *, expected_session=None, realtime=N
             pass
 
     def log_response(response):
-        nonlocal needs_captcha, failure_hint
+        nonlocal needs_captcha, failure_hint, receipt_pending
         try:
             if attendance_request(response.request) and response.request is latest_request:
                 status = int(response.status)
@@ -3667,6 +3673,11 @@ def _piggo_calendar_checkin(page, ctx=None, *, expected_session=None, realtime=N
                 # 官网验证成功后会原生重放请求；不能继续沿用上一条 422。
                 needs_captcha = False
                 failure_hint = ""
+                receipt_pending = status == 422
+                if receipt_pending:
+                    # HTTP 头先到不表示正文、验证配置或弹窗已经到齐。
+                    # Windows 实测曾间隔 72 秒，期间不能误判为无验证而提前退出。
+                    _runtime_log(ctx, "签到响应头已到达，等待完整回执与官网验证窗口；不重复提交", site="猪猪")
                 if status >= 400:
                     failure_hint = f"猪猪官网拒绝签到请求（HTTP {status}），本轮跳过，不再追加点击"
         except Exception:
@@ -3686,7 +3697,7 @@ def _piggo_calendar_checkin(page, ctx=None, *, expected_session=None, realtime=N
             pass
 
     def parse_finished():
-        nonlocal needs_captcha, failure_hint, request_pending
+        nonlocal needs_captcha, failure_hint, request_pending, receipt_pending
         nonlocal finished_request
         nonlocal rejected_request, retry_not_before
         request = finished_request
@@ -3704,6 +3715,7 @@ def _piggo_calendar_checkin(page, ctx=None, *, expected_session=None, realtime=N
             payload = response.json()
             if request is not latest_request:
                 return
+            receipt_pending = False
             if isinstance(payload, dict):
                 data = payload.get("data")
                 # 官网不同版本会把验证提示放在顶层或 data 内；两种形态都须
@@ -3722,7 +3734,9 @@ def _piggo_calendar_checkin(page, ctx=None, *, expected_session=None, realtime=N
                     detail = "已携带官方验证标记" if marked else "响应未携带官方验证标记"
                     _runtime_log(ctx, f"官网要求人机验证（{detail}），先等待官网原生验证与自动重放，不叠加正在进行的验证请求", level="warning", site="猪猪")
         except Exception as exc:
-            _runtime_log(ctx, f"官网签到回执解析未完成（{type(exc).__name__}），继续回查当天签到记录", level="warning", site="猪猪")
+            # CDP 正文读取失败可能被驱动缓存，不盲目重读同一响应，更不能
+            # 把不可读的 422 当成允许再次提交的明确拒绝。
+            _runtime_log(ctx, f"官网签到完整回执暂不可读（{type(exc).__name__}），继续等待原生验证并回查当天记录，不重复提交", level="warning", site="猪猪")
 
     def parse_captcha_failure():
         nonlocal finished_captcha_failure, captcha_failures
@@ -3782,8 +3796,9 @@ def _piggo_calendar_checkin(page, ctx=None, *, expected_session=None, realtime=N
         recovery_revision = None
         turnstile_observed = False
         frame_observed = False
-        deadline = time.monotonic() + 120
-        for tick in range(240):
+        deadline = clicked_at + 120
+        hard_deadline = clicked_at + 180
+        for tick in range(360):
             guard()
             if calendar_signed():
                 return {"status": "success", "message": "签到成功"}
@@ -3807,6 +3822,12 @@ def _piggo_calendar_checkin(page, ctx=None, *, expected_session=None, realtime=N
             ):
                 frame_observed = True
                 _runtime_log(ctx, f"CF 验证框架已出现（点击后 {time.monotonic() - clicked_at:.1f} 秒）", site="猪猪")
+                # 官网可能很晚才下发验证。只对本轮首次真实框架留出至多
+                # 60 秒结果时间，整段最多 180 秒；换题、重连不重置预算。
+                extended = min(hard_deadline, time.monotonic() + 60)
+                if extended > deadline:
+                    deadline = extended
+                    _runtime_log(ctx, "官网验证框架加载较慢，延长本轮结果等待；签到阶段最多 180 秒，不追加提交", site="猪猪")
             revision = (captcha_failures, captcha_failure_activity, getattr(realtime, "captcha_revision", 0))
             recoverable_exit = captcha_opened and captcha_failures > 0 and not visible_now \
                 and not captcha_requested_in_round() \
@@ -3870,7 +3891,7 @@ def _piggo_calendar_checkin(page, ctx=None, *, expected_session=None, realtime=N
                     except Exception as exc:
                         _runtime_log(ctx, f"第二次签到按钮操作未确认（{type(exc).__name__}），只回查结果，不再点击", level="warning", site="猪猪")
             if time.monotonic() >= deadline or (tick >= 80 and not retry_attempted and attendance_requests < 2
-                                               and not request_pending and not captcha_opened and not needs_captcha
+                                               and not request_pending and not receipt_pending and not captcha_opened and not needs_captcha
                                                and not captcha_requested_in_round()
                                                and not getattr(realtime, "captcha_pending", False)):
                 break
@@ -4580,7 +4601,9 @@ async def _run(
                         _runtime_log(ctx, browser_reason, level="warning", site=site["name"])
 
                         if outcome is None:
-                            browser_timeout = 720 if key == "tjupt" else (300 if key in {"piggo", "hhan"} else (150 if key in {"audiences", "ourbits"} else 150))
+                            # 猪猪包含原生登录和晚到的验证框架；外层预算须覆盖
+                            # 本轮有限延长，不能在框架刚加载时终止浏览器等待。
+                            browser_timeout = 720 if key == "tjupt" else (360 if key == "piggo" else (300 if key == "hhan" else 150))
                             browser_headless = bool(cfg.get("headless", True))
                             if key in {"audiences", "ourbits"}:
                                 if os.path.exists("/.dockerenv"):
