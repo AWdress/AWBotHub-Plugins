@@ -166,11 +166,16 @@ _CHANGELOG_V2_0_12 = (
 __plugin__ = {
     "name": "PT站自动签到",
     "id": "pt_multi_checkin",
-    "version": '2.9.0',
+    "version": '2.9.1',
     "author": "AWdress",
     "description": "多 PT 站自动签到中心，统一使用平台 Cookie 与 CloakBrowser，提供 Vue 管理界面。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/pt_checkin_v2.svg",
     "changelog": (
+        'v2.9.1 改进我堡与猪猪签到等待和失败诊断\n'
+        '- 我堡仅在验证脚本加载失败时有限重读页面，提交后不重复发送\n'
+        '- 猪猪不再定时刷新打断验证，断线重连后按需回查当天签到记录\n'
+        '- 记录验证阶段耗时与失败原因，未确认签到结果不计成功\n'
+        '\n'
         'v2.9.0 仅注册已启用站点的定时任务\n'
         '- 未勾选 U2 不注册 U2 任务，没有有效站点不创建空调度\n'
         '- 保留签到时间、失败补签、授权检查和防重复提交逻辑\n'
@@ -2791,7 +2796,119 @@ def _reset_turnstile(page) -> str:
         return ""
 
 
-def _turnstile_checkin(page, expected_domain: str, ctx=None, *, timeout_seconds: int = 30) -> dict:
+def _cf_panel_state(page) -> str:
+    """仅分类原生控件的可见提示；不保存内容、地址或验证数据。"""
+    state = "未观察到验证框架"
+    try:
+        for frame in page.frames:
+            parsed = urlparse(frame.url)
+            if parsed.scheme != "https" or parsed.hostname != "challenges.cloudflare.com":
+                continue
+            state = "验证框架已加载"
+            text = frame.locator("body").inner_text(timeout=500).lower()
+            if any(word in text for word in ("验证您是真人", "验证您是否是真人", "确认您是真人",
+                                              "verify you are human", "人間であることを確認")):
+                return "官网正在等待真人确认"
+            if any(word in text for word in ("失败", "失敗", "failed", "expired", "过期", "已逾時")):
+                return "官网显示验证失败或过期"
+            if any(word in text for word in ("验证中", "正在验证", "verifying", "確認中", "検証中")):
+                return "官网正在验证"
+            if frame.get_by_role("checkbox", checked=False).first.is_visible() is True:
+                return "官网正在等待真人确认"
+    except Exception:
+        pass  # 页面切换时框架可能已卸载；观察失败不改变业务结果。
+    return state
+
+
+class _OurBitsLoad:
+    """记录本次页面加载的阶段。只在验证脚本明确加载失败时允许重新取表单。"""
+
+    def __init__(self, page, ctx):
+        self.ctx = ctx
+        self.started = time.monotonic()
+        self.reloads = 0
+        self.retry_at = None
+        self.frame_started = False
+        self.submitted = False
+        self.script_loaded = False
+        self._scripts = set()
+        self._stages = set()
+        page.on("request", self.request)
+        page.on("response", self.response)
+        page.on("requestfailed", self.failed)
+        page.on("console", self.console)
+
+    def console(self, message):
+        # 仅保留 Turnstile 自身的固定错误码，不记录页面、URL 或 console 原文。
+        if "[Cloudflare Turnstile]" in message.text:
+            match = re.search(r"\bError:\s*(\d{6})\b", message.text[:8192])
+            if match and len(self._stages) < 10:
+                self.stage(f"CF 验证错误码 {match[1]}")
+
+    def stage(self, label):
+        if label not in self._stages:
+            self._stages.add(label)
+            _runtime_log(self.ctx, f"{label}（打开页面后 {time.monotonic() - self.started:.1f} 秒）", site="我堡")
+
+    def request(self, request):
+        parsed = urlparse(request.url)
+        if request.method == "POST" and _same_site_domain(parsed.hostname or "", "ourbits.club") \
+                and parsed.path in {"/attendance.php", "/attendance-ajax.php"}:
+            self.submitted = True
+            self.stage("已观察到官网签到提交，等待回执")
+        if parsed.scheme != "https" or parsed.hostname != "challenges.cloudflare.com":
+            return
+        if request.resource_type == "document":
+            self.frame_started = True
+            self.stage("CF 验证框架开始加载")
+        elif request.resource_type == "script" and parsed.path.endswith("/api.js"):
+            self._scripts.add(request)
+            self.retry_at = None
+
+    def response(self, response):
+        if response.request not in self._scripts:
+            return
+        self._scripts.discard(response.request)
+        if 200 <= response.status < 300 or response.status == 304:
+            self.script_loaded = True
+            self.stage("CF 验证脚本已响应")
+        elif response.status in {502, 504}:
+            self._schedule_reload()
+
+    def failed(self, request):
+        if request in self._scripts:
+            self._scripts.discard(request)
+            if request.failure in {"net::ERR_TIMED_OUT", "net::ERR_CONNECTION_TIMED_OUT",
+                                   "net::ERR_CONNECTION_CLOSED", "net::ERR_CONNECTION_RESET",
+                                   "net::ERR_NAME_NOT_RESOLVED"}:
+                self._schedule_reload()
+
+    def _schedule_reload(self):
+        if self.reloads < 2 and not self.script_loaded and not self.frame_started and not self.submitted:
+            self.retry_at = time.monotonic() + (10 if self.reloads == 0 else 20)
+
+    def refresh_if_stalled(self, page, deadline):
+        if self.retry_at is None or time.monotonic() < self.retry_at or deadline - time.monotonic() < 20:
+            return False
+        target = page.url
+        if target not in {"https://ourbits.club/attendance.php", "https://www.ourbits.club/attendance.php"}:
+            return False
+        if page.evaluate("() => !!window.turnstile || !!document.querySelector('#attendance iframe')") \
+                or self.frame_started or self.script_loaded or self._scripts or self.submitted \
+                or page.url != target or getattr(self.ctx, "_closed", False):
+            return False
+        self.retry_at = None
+        self.reloads += 1
+        _runtime_log(self.ctx, f"验证脚本加载失败，重新读取签到表单（{self.reloads}/2）", level="warning", site="我堡")
+        # 显式 GET，避免 reload 在重定向后重发 POST；复用原会话和原截止时间。
+        try:
+            page.goto(target, wait_until="domcontentloaded", timeout=15_000)
+        except Exception as exc:
+            raise RuntimeError(f"我堡重新读取签到页面失败（{type(exc).__name__}），本轮跳过") from None
+        return True
+
+
+def _turnstile_checkin(page, expected_domain: str, ctx=None, *, timeout_seconds: int = 30, ourbits_load=None) -> dict:
     """等待 NexusPHP Turnstile 回调提交，只接受明确的服务端结果。"""
     is_audiences = expected_domain.lower() == "audiences.me"
     site_name = "Audiences" if is_audiences else "OurBits"
@@ -2800,20 +2917,37 @@ def _turnstile_checkin(page, expected_domain: str, ctx=None, *, timeout_seconds:
     deadline = time.monotonic() + timeout_seconds
     started_at = time.monotonic()
     click_count = 0
-    token_logged = False
+    submission_attempted = False
     empty_widget_logged = False
     reset_detail = ""
-    # 非交互式验证先获得一个完整的自动签发窗口。只有 Cloudflare 真正生成
-    # Managed iframe 后才点击一次，避免误点空的站点外层容器。
     while time.monotonic() < deadline:
+        if getattr(ctx, "_closed", False):
+            raise RuntimeError("插件已停用，本轮跳过")
+        if not is_audiences and not _same_site_domain(urlparse(page.url).hostname or "", expected_domain):
+            raise RuntimeError("我堡跳转到了非预期域名，本轮跳过")
         text = _page_text(page)
         state = _nexus_result_state(text)
         if state:
             if state[0] == "failed":
                 raise RuntimeError(state[1])
             return {"status": state[0], "message": state[1]}
+        if ourbits_load is not None and ourbits_load.submitted:
+            submission_attempted = True
+        if submission_attempted and not is_audiences:
+            # 只等原请求的回执。重新渲染的表单没有旧的 DOM 标记，不能再次提交。
+            page.wait_for_timeout(max(1, min(1000, int((deadline - time.monotonic()) * 1000))))
+            continue
         form_present = page.locator(form_selector).count() > 0
         turnstile_present = page.locator(f"{form_selector} .cf-turnstile").count() > 0
+        if ourbits_load is not None:
+            if form_present:
+                ourbits_load.stage("签到表单已出现")
+            if any(urlparse(frame.url).hostname == "challenges.cloudflare.com" for frame in page.frames):
+                ourbits_load.frame_started = True
+                ourbits_load.stage("CF 验证框架已出现")
+            if not form_present:
+                page.wait_for_timeout(max(1, min(1000, int((deadline - time.monotonic()) * 1000))))
+                continue
         if not form_present and not turnstile_present:
             return _confirm_result(page, attempts=2, expected_domain=expected_domain)
         token_info = page.evaluate("""() => {
@@ -2833,14 +2967,17 @@ def _turnstile_checkin(page, expected_domain: str, ctx=None, *, timeout_seconds:
             return {token: '', source: ''};
         }""")
         token = str((token_info or {}).get("token", "")).strip()
+        if ourbits_load is not None and ourbits_load.submitted:
+            submission_attempted = True
+            continue
         if token:
-            if ctx is not None and not token_logged:
+            if ctx is not None and not submission_attempted:
                 _runtime_log(
                     ctx,
                     f"已取得 Turnstile 验证令牌（来源：{token_info.get('source') or '未知'}），正在提交签到",
                     site=site_name,
                 )
-                token_logged = True
+            submission_attempted = True
             _activity_attempted(confirmed=True)
             page.evaluate(f"""() => {{
                 const form = document.querySelector('{form_selector}');
@@ -2853,6 +2990,12 @@ def _turnstile_checkin(page, expected_domain: str, ctx=None, *, timeout_seconds:
             continue
         now = time.monotonic()
         elapsed = now - started_at
+        if not is_audiences:
+            if ourbits_load is not None and turnstile_present and ourbits_load.refresh_if_stalled(page, deadline):
+                continue
+            # 我堡原生回调可能仍在执行，不重置正在使用的控件。
+            page.wait_for_timeout(max(1, min(2000, int((deadline - now) * 1000))))
+            continue
         if not reset_detail and elapsed >= min(30.0, max(10.0, timeout_seconds / 3.0)):
             reset_detail = _reset_turnstile(page)
             if reset_detail and ctx is not None:
@@ -2866,8 +3009,6 @@ def _turnstile_checkin(page, expected_domain: str, ctx=None, *, timeout_seconds:
             frame for frame in page.frames
             if "challenges.cloudflare.com" in str(getattr(frame, "url", "") or "")
         ]
-        # Managed Turnstile 在 Docker/低信誉出口下可能显示可交互复选框。
-        # Audiences 与 OurBits 都可能动态切换到 Managed，不能按站点永久禁用点击。
         should_click = (
             click_count == 0
             and elapsed >= _TURNSTILE_AUTO_GRACE_SECONDS
@@ -2893,37 +3034,16 @@ def _turnstile_checkin(page, expected_domain: str, ctx=None, *, timeout_seconds:
         wait_seconds = 2.0
         wait_seconds = min(wait_seconds, max(0.0, deadline - time.monotonic()))
         time.sleep(wait_seconds)
-    try:
-        diagnostics = page.evaluate(f"""() => ({{
-            url: location.href,
-            title: document.title,
-            forms: document.querySelectorAll('{form_selector}').length,
-            widgets: Array.from(document.querySelectorAll('.cf-turnstile')).map(widget => ({{
-                sitekey: String(widget.dataset.sitekey || '').slice(0, 24),
-                children: widget.children.length,
-                text: String(widget.textContent || '').trim().slice(0, 120)
-            }})),
-            turnstileApi: Boolean(window.turnstile),
-            turnstileError: String(window.__awTurnstileError || ''),
-            scripts: Array.from(document.scripts)
-                .map(script => String(script.src || ''))
-                .filter(src => src.includes('turnstile') || src.includes('cloudflare'))
-                .slice(0, 8),
-            navigator: {{
-                webdriver: navigator.webdriver,
-                platform: navigator.platform,
-                userAgent: navigator.userAgent,
-                languages: navigator.languages
-            }},
-            iframes: Array.from(document.querySelectorAll('iframe')).map(frame => ({{
-                title: frame.title || '', src: String(frame.src || '').slice(0, 160)
-            }}))
-        }})""")
-    except Exception as exc:
-        diagnostics = {"diagnostic_error": str(exc)}
-    if ctx is not None:
-        _runtime_log(ctx, f"Turnstile 超时诊断：{diagnostics}", level="error", site=site_name)
-    raise RuntimeError(f"{site_name} Turnstile 未在 {timeout_seconds} 秒内签发有效验证令牌，本轮已跳过")
+    # 最后一次等待可能恰好跨过官网返回回执的时间点。
+    if _same_site_domain(urlparse(getattr(page, "url", "")).hostname or "", expected_domain):
+        state = _nexus_result_state(_page_text(page))
+        if state:
+            if state[0] == "failed":
+                raise RuntimeError(state[1])
+            return {"status": state[0], "message": state[1]}
+    if submission_attempted or (ourbits_load is not None and ourbits_load.submitted):
+        raise RuntimeError(f"{site_name} 签到已尝试提交，但未收到明确回执，本轮跳过，不重复提交")
+    raise RuntimeError(f"{site_name} Turnstile 等待 {timeout_seconds} 秒，{_cf_panel_state(page)}，本轮跳过")
 
 
 def _audiences_turnstile_checkin(page, ctx=None, *, timeout_seconds: int = 30) -> dict:
@@ -2975,6 +3095,7 @@ def _turnstile_site_cloak_checkin(ctx, key: str, site: dict, cookie: str, headle
         if items:
             context.add_cookies(items)
 
+        ourbits_load = _OurBitsLoad(page, ctx) if key == "ourbits" else None
         try:
             _activity_submission(site_url)
             page.goto(
@@ -2988,6 +3109,8 @@ def _turnstile_site_cloak_checkin(ctx, key: str, site: dict, cookie: str, headle
             raise
         # 浏览器启动和页面导航不再挤占验证时间。
         deadline = time.monotonic() + _TURNSTILE_TIMEOUT_SECONDS
+        if ourbits_load is not None:
+            ourbits_load.stage("签到页面 DOM 已加载")
         if key == "audiences":
             _runtime_log(
                 ctx,
@@ -2996,7 +3119,7 @@ def _turnstile_site_cloak_checkin(ctx, key: str, site: dict, cookie: str, headle
             )
             # 原生 sleep 不产生 Playwright waitForTimeout CDP 指令。
             time.sleep(min(8.0, max(0.0, deadline - time.monotonic())))
-        return _browser_checkin(page, site_domain, ctx, None, deadline=deadline)
+        return _browser_checkin(page, site_domain, ctx, None, deadline=deadline, ourbits_load=ourbits_load)
     finally:
         if context is not None:
             try:
@@ -3019,6 +3142,8 @@ class _PiggoRealtime:
         # 本浏览器会话中官网主动请求验证的单调计数。连接重建、重新鉴权或
         # close 都不能抹去该事实，签到轮用它阻止重连后误判为可重新提交。
         self.captcha_request_count = 0
+        self.captcha_public_count = 0
+        self.disconnect_count = 0
         self._current = None
         self._authenticated = False
         self._closed = False
@@ -3133,6 +3258,7 @@ class _PiggoRealtime:
                         self.ready = True
                 elif event == "captcha.public":
                     self.captcha_revision += 1
+                    self.captcha_public_count += 1
                     self.captcha_pending = False
                     self.captcha_public_received = True
                 marker = (sent, event)
@@ -3148,6 +3274,7 @@ class _PiggoRealtime:
         def ended(*_):
             if not self._closed and socket is self._current:
                 self.captcha_revision += 1
+                self.disconnect_count += 1
                 self._current = None
                 self.ready = False
                 self._authenticated = False
@@ -3414,7 +3541,6 @@ def _piggo_calendar_checkin(page, ctx=None, *, expected_session=None, realtime=N
     expected = expected_session
     if expected is None and ctx is not None:
         expected = _piggo_account(ctx)
-    captcha_request_baseline = getattr(realtime, "captcha_request_count", 0)
 
     def captcha_requested_in_round() -> bool:
         return getattr(realtime, "captcha_request_count", 0) > captcha_request_baseline
@@ -3638,6 +3764,10 @@ def _piggo_calendar_checkin(page, ctx=None, *, expected_session=None, realtime=N
         if realtime is not None and not realtime.ready:
             raise RuntimeError("猪猪官网实时验证通道已断开，本轮跳过，未提交签到")
         _runtime_log(ctx, "正在点击当天签到按钮（首次）", site="猪猪")
+        captcha_request_baseline = getattr(realtime, "captcha_request_count", 0)
+        public_baseline = getattr(realtime, "captcha_public_count", 0)
+        disconnect_baseline = getattr(realtime, "disconnect_count", 0)
+        clicked_at = time.monotonic()
         submission_attempted = True
         _activity_attempted(confirmed=True)
         first_click_confirmed = False
@@ -3651,6 +3781,7 @@ def _piggo_calendar_checkin(page, ctx=None, *, expected_session=None, realtime=N
         recovery_quiet_since = None
         recovery_revision = None
         turnstile_observed = False
+        frame_observed = False
         deadline = time.monotonic() + 120
         for tick in range(240):
             guard()
@@ -3663,14 +3794,19 @@ def _piggo_calendar_checkin(page, ctx=None, *, expected_session=None, realtime=N
                 captcha_opened = True
                 # 官网自行验证、刷新配置并重放请求；验证尚未完成时不
                 # 刷新页面或叠加签到，也不把遮罩空壳当成永久停用信号。
-                _runtime_log(ctx, "官网人机验证窗口已打开，等待原生控件加载；提交后最多等待 120 秒", site="猪猪")
+                _runtime_log(ctx, f"官网人机验证窗口已打开（点击后 {time.monotonic() - clicked_at:.1f} 秒），等待原生控件加载", site="猪猪")
             captcha_was_visible = visible_now
             # 遮罩与 CF 控件可以异步出现；仅观察唯一可见的原生控件。
             # 不识图解题、不代点验证、不读取或注入验证令牌。
             widget = _piggo_captcha_widget(page) if visible_now else None
             if widget is not None and not turnstile_observed:
                 turnstile_observed = True
-                _runtime_log(ctx, "已检测到 Cloudflare 原生验证控件，等待官网验证结果与自动重放；如需人工交互，请在官网窗口完成", site="猪猪")
+                _runtime_log(ctx, f"已检测到 Cloudflare 原生验证控件（点击后 {time.monotonic() - clicked_at:.1f} 秒），等待官网验证结果与自动重放", site="猪猪")
+            if visible_now and not frame_observed and any(
+                urlparse(frame.url).hostname == "challenges.cloudflare.com" for frame in getattr(page, "frames", ())
+            ):
+                frame_observed = True
+                _runtime_log(ctx, f"CF 验证框架已出现（点击后 {time.monotonic() - clicked_at:.1f} 秒）", site="猪猪")
             revision = (captcha_failures, captcha_failure_activity, getattr(realtime, "captcha_revision", 0))
             recoverable_exit = captcha_opened and captcha_failures > 0 and not visible_now \
                 and not captcha_requested_in_round() \
@@ -3734,17 +3870,41 @@ def _piggo_calendar_checkin(page, ctx=None, *, expected_session=None, realtime=N
                     except Exception as exc:
                         _runtime_log(ctx, f"第二次签到按钮操作未确认（{type(exc).__name__}），只回查结果，不再点击", level="warning", site="猪猪")
             if time.monotonic() >= deadline or (tick >= 80 and not retry_attempted and attendance_requests < 2
-                                               and not request_pending and not captcha_opened and not needs_captcha):
+                                               and not request_pending and not captcha_opened and not needs_captcha
+                                               and not captcha_requested_in_round()
+                                               and not getattr(realtime, "captcha_pending", False)):
                 break
+            # 点击后即使遮罩尚未出现也不刷新，避免打断延迟的配置下发或原生重放。
             page.wait_for_timeout(500)
-            if tick == 39:
-                visible_now = captcha_visible()
-                if not retry_attempted and attendance_requests < 2 and not needs_captcha \
-                        and not request_pending and not captcha_opened and not visible_now:
-                    page.reload(wait_until="domcontentloaded", timeout=60_000)
+        if calendar_signed():
+            return {"status": "success", "message": "签到成功"}
+        parse_finished()
+        parse_captcha_failure()
+        # 重连会清空当前连接的标记，但不能抹掉本轮已发出的配置请求。
+        interrupted = (needs_captcha and captcha_requested_in_round()
+                       and getattr(realtime, "disconnect_count", 0) > disconnect_baseline)
+        if interrupted and not captcha_opened and not captcha_visible() and not request_pending \
+                and attendance_requests == 1 and rejected_request is latest_request \
+                and realtime.ready and not realtime.captcha_pending \
+                and getattr(realtime, "captcha_public_count", 0) == public_baseline:
+            guard()
+            _runtime_log(ctx, "验证配置返回前实时通道断开，已重连，仅回查日历一次，不再提交", level="warning", site="猪猪")
+            page.goto("https://piggo.me/calendar", wait_until="domcontentloaded", timeout=15_000)
+            for _ in range(20):
+                if calendar_signed():
+                    return {"status": "success", "message": "签到成功"}
+                if captcha_visible():
+                    break
+                page.wait_for_timeout(500)
+            if calendar_signed():
+                return {"status": "success", "message": "签到成功"}
+            raise RuntimeError("猪猪官网验证配置未返回，实时通道曾断开，回查未确认当天已签到，本轮跳过")
         if needs_captcha:
             if captcha_opened:
-                raise RuntimeError("猪猪官网人机验证尚未完成，今天未确认签到，本轮跳过，不再追加点击")
+                reason = _cf_panel_state(page) if captcha_visible() else "验证窗口已关闭，未收到签到成功记录"
+                if captcha_failures:
+                    reason = f"官网已报告验证失败；{reason}"
+                raise RuntimeError(f"猪猪官网人机验证尚未完成（{reason}），今天未确认签到，本轮跳过，不再追加点击")
             if realtime is not None and getattr(realtime, "captcha_pending", False):
                 raise RuntimeError("猪猪官网验证配置尚未返回，今天未确认签到，本轮跳过，请检查官网实时通道")
             if realtime is not None and getattr(realtime, "captcha_public_received", False):
@@ -3769,7 +3929,7 @@ def _piggo_calendar_checkin(page, ctx=None, *, expected_session=None, realtime=N
 
 
 def _browser_checkin(page, expected_domain: str, ctx=None, loop=None, *,
-                     deadline: float | None = None, piggo_realtime=None) -> dict:
+                     deadline: float | None = None, piggo_realtime=None, ourbits_load=None) -> dict:
     """在平台托管的同步 Playwright 页面内完成单站签到。"""
     page.set_default_timeout(20_000)
     challenge_reload_done = False
@@ -3797,10 +3957,10 @@ def _browser_checkin(page, expected_domain: str, ctx=None, loop=None, *,
             "雷池 waf", "安全检测能力由 雷池", "verification completed",
             "请耐心等待签到验证程序加载",
         )) or piggo_security_shell
-        if not challenged:
+        if not challenged or (ourbits_load is not None and page.locator("#attendance .cf-turnstile").count()):
             break
         if (
-            expected_domain.lower() in {"audiences.me", "ourbits.club"}
+            expected_domain.lower() == "audiences.me"
             and not challenge_click_detail
             and time.monotonic() - challenge_started_at >= _TURNSTILE_AUTO_GRACE_SECONDS
         ):
@@ -3818,7 +3978,7 @@ def _browser_checkin(page, expected_domain: str, ctx=None, loop=None, *,
             piggo_reentries += 1
             continue
         # 雷池偶尔已下发通行 Cookie 但前端未完成跳转，受控重载可恢复。
-        if not challenge_reload_done and challenge_round >= 10 and any(marker in f"{title}\n{text}" for marker in (
+        if ourbits_load is None and not challenge_reload_done and challenge_round >= 10 and any(marker in f"{title}\n{text}" for marker in (
             "验证完成，即将进入网站", "verification completed",
         )):
             page.reload(wait_until="domcontentloaded", timeout=60_000)
@@ -3854,10 +4014,11 @@ def _browser_checkin(page, expected_domain: str, ctx=None, loop=None, *,
         # 北洋园已切换到 /v2/attendance 单页应用，签到状态和题目均由
         # 前端异步加载。旧版立即扫描按钮会在这里提前退出。
         return _tjupt_wait_for_app(ctx, page, loop, deadline=deadline)
-    if expected_domain.lower() in {"audiences.me", "ourbits.club"} \
-            and page.locator("form .cf-turnstile").count() > 0:
+    if expected_domain.lower() in {"audiences.me", "ourbits.club"} and (
+            page.locator("form .cf-turnstile").count() > 0
+            or (ourbits_load is not None and ourbits_load.submitted)):
         remaining = _TURNSTILE_TIMEOUT_SECONDS if deadline is None else max(1, int(deadline - time.monotonic()))
-        return _turnstile_checkin(page, expected_domain, ctx, timeout_seconds=remaining)
+        return _turnstile_checkin(page, expected_domain, ctx, timeout_seconds=remaining, ourbits_load=ourbits_load)
     captcha = _captcha_error(text)
     if captcha:
         if expected_domain == "tjupt.org" and ctx is not None and loop is not None and "签到图片验证码" in captcha:

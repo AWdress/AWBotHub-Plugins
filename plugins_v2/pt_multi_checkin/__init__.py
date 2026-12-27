@@ -7,11 +7,16 @@ __plugin__ = {
     'min_platform_version': '2.0.5.3',
  'name': 'PT站自动签到',
  'id': 'pt_multi_checkin',
- 'version': '2.9.0',
+ 'version': '2.9.1',
  'author': 'AWdress',
  'description': '多 PT 站自动签到中心，统一使用平台 Cookie 与 CloakBrowser，提供 Vue 管理界面。',
  'icon': 'https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/_assets/icons/pt_checkin_v2.svg',
  'changelog': (
+     'v2.9.1 改进我堡与猪猪签到等待和失败诊断\n'
+     '- 我堡仅在验证脚本加载失败时有限重读页面，提交后不重复发送\n'
+     '- 猪猪不再定时刷新打断验证，断线重连后按需回查当天签到记录\n'
+     '- 记录验证阶段耗时与失败原因，未确认签到结果不计成功\n'
+     '\n'
      'v2.9.0 仅注册已启用站点的定时任务\n'
      '- 未勾选 U2 不注册 U2 任务，没有有效站点不创建空调度\n'
      '- 保留签到时间、失败补签、授权检查和防重复提交逻辑\n'
