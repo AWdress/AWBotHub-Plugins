@@ -1,11 +1,16 @@
 """AI 福利快讯 · 官方公告与开发者动态。"""
 
 __plugin__ = {
-    "id": "ai_perks", "name": "AI 福利快讯", "version": '1.0.3',
+    "id": "ai_perks", "name": "AI 福利快讯", "version": '1.0.4',
     "author": "AWdress", "scope": "bot", "instance_mode": "shared",
     "plugin_api_version": 2, "render_mode": "schema", "default_enabled": False,
     "description": "监测 AI 官方活动公告及免费开发者动态 RSS，平台 AI 提炼重置、加量和补偿快讯，由 Bot 发布。",
     "changelog": (
+        'v1.0.4 补齐运行进度日志\n'
+        '- 启用时显示来源数、抓取周期和目标数量，正常抓取无新活动也记录摘要\n'
+        '- 显示各来源读取、过滤、基线、退避及 AI 识别、发布、更新和提醒结果\n'
+        '- 未到期空轮保持静默，不输出凭据、公告正文或目标标识\n'
+        '\n'
         'v1.0.3 修复连续重置与短动态漏报\n'
         '- 同账号近期明确重置公告辅助识别间接表述，校验本条及前文证据\n'
         '- 不同日期的新重置分开记录，升级后一次性重查最近 48 小时已读开发者动态\n'
@@ -77,6 +82,8 @@ async def setup(ctx):
     from .core import Monitor
     monitor = Monitor(ctx)
     await monitor.load()
+    ctx.log.info("AI 福利快讯 v%s 已加载：待识别 %d 条，已有活动 %d 条",
+                 __plugin__["version"], len(monitor.state["queue"]), len(monitor.state["events"]))
     ctx.action("check", monitor.manual)
     ctx.action("status", monitor.status, read_only=True)
     if getattr(getattr(ctx, "dashboard", None), "register", None):
@@ -87,14 +94,19 @@ async def setup(ctx):
         from .core import options
         cfg = options(ctx.config)
     except (ValueError, TypeError):
+        ctx.log.info("AI 福利快讯 定时监控未启动：配置格式有误，修正后保存并重载")
         await monitor.blocked("请检查群组、频道及监控范围；保存后重载插件")
         return
     if not cfg["targets"] or not cfg["products"] or not cfg["kinds"]:
+        ctx.log.info("AI 福利快讯 定时监控未启动：缺少目标或监控范围，配置后保存并重载")
         await monitor.blocked("请先选择产品、活动类型并填写目标群组或频道；保存后重载插件")
         return
     sources = monitor.selected_sources(cfg)
     if sources:
         interval = min(max(source.floor, cfg["interval"]) for source in sources)
         ctx.schedule_interval("公告与动态抓取", monitor.tick, seconds=interval * 60)
+        ctx.log.info("AI 福利快讯 定时监控已注册：来源 %d 个，目标 %d 个，抓取调度周期 %d 分钟；"
+                     "各来源遵守自身最短间隔和失败退避，首轮等待调度或点击立即检查",
+                     len(sources), len(cfg["targets"]), interval)
     ctx.add_cleanup(monitor.close)
     monitor.task = ctx.create_task(monitor.wait_for_work(), name="ai-perks-activity-deadline")

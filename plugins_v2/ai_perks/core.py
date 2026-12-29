@@ -177,6 +177,8 @@ class Monitor:
 
     async def run(self, manual, *, fetch=True):
         if self.busy:
+            if manual:
+                self.ctx.log.info("AI 福利快讯 本次手动检查跳过：上一轮仍在运行")
             return {"ok": True, "skipped": True, "message": "检查仍在进行中"}
         self.busy = True
         try:
@@ -191,7 +193,6 @@ class Monitor:
             now = int(time.time())
             self.issues = []
             self.updates = 0
-            first = not self.state["last"]
             sources = self.selected_sources(cfg)
             if fetch and cfg.get("x_enabled") is True and not str(cfg.get("x_token") or "").strip():
                 self.issues.append("未填写 X API 凭据")
@@ -212,6 +213,9 @@ class Monitor:
                 return {"ok": True, "skipped": True, "message": "尚无到期任务"}
             if not self.ctx.ai.is_available("text"):
                 self.issues.append("请配置平台文本 AI 并允许本插件使用")
+            if due or manual:
+                self.ctx.log.info("AI 福利快讯 开始%s检查：到期来源 %d/%d，待识别 %d",
+                                  "手动" if manual else "定时", len(due), len(sources), len(self.state["queue"]))
             if due:
                 sem = asyncio.Semaphore(4)
 
@@ -235,14 +239,19 @@ class Monitor:
                 self.state["issues"] = self.issues[:10]
                 await self.save()
             if due or manual:
-                log = self.ctx.log.info if manual or first or self.updates else self.ctx.log.debug
-                log("AI 福利快讯 检查完成：正常来源 %d/%d，待识别 %d，活动 %d，累计投递 %d",
+                self.ctx.log.info("AI 福利快讯 检查完成：正常来源 %d/%d，待识别 %d，活动 %d，累计投递 %d",
                                   sum(not s.get("error") for s in active.values()), len(sources),
                                   len(self.state["queue"]), len(self.state["events"]),
                                   sum(bool(p.get("id")) for e in self.state["events"].values()
                                       for p in e["posts"].values()))
             status = await self.status()
             return status if manual else {**status, "ok": not self.issues}
+        except asyncio.CancelledError:
+            self.ctx.log.info("AI 福利快讯 本轮检查已取消，未完成的工作不记为成功")
+            raise
+        except Exception as exc:
+            self.ctx.log.warning("AI 福利快讯 本轮检查中断：%s", type(exc).__name__)
+            raise
         finally:
             self.busy = False
             self.wake.set()
@@ -265,6 +274,7 @@ class Monitor:
                    and old.get("candidate_revision", 0) < CANDIDATE_REVISION)
         known = dict(old.get("known", {}))
         details = dict(old.get("details", {}))
+        counts = dict(candidate=0, unchanged=0, filtered=0, expired=0, deferred=0)
         try:
             async with asyncio.timeout(38):
                 if source.mode == "x":
@@ -285,6 +295,7 @@ class Monitor:
                         state.update(headers)
                         state.update(baseline=False, failures=0)
                         dest[source.name] = state
+                        self.log_source(source, state, "未变化（缓存命中）")
                         return
                 else:
                     # Recheck the article itself even if its index/summary hasn't changed.
@@ -293,6 +304,7 @@ class Monitor:
                     if data is None:
                         state.update(baseline=False, failures=0)
                         dest[source.name] = state
+                        self.log_source(source, state, "未变化（缓存命中）")
                         return
                     posts = await asyncio.to_thread(feeds.parse, source, data)
                 posts = contextualize(posts)
@@ -300,15 +312,19 @@ class Monitor:
                     for post in posts:
                         if post.date and now - post.date > 2 * DAY and post.url not in known:
                             known[post.url] = post.fingerprint
+                            counts["expired"] += 1
                             continue
                         if post.detail:
                             if post.url in known and post.url not in details and known[post.url] == post.fingerprint:
+                                counts["unchanged"] += 1
                                 continue
                             if details.get(post.url, {}).get("until", now) < now:
+                                counts["expired"] += 1
                                 continue
                             try:
                                 body, meta = await feeds.read(self.ctx, post.url, details.get(post.url, {}))
                                 if body is None:
+                                    counts["unchanged"] += 1
                                     continue
                                 post.text = await asyncio.to_thread(feeds.article, body)
                             except Exception as exc:
@@ -316,14 +332,16 @@ class Monitor:
                                 state["error"] = "正文 " + reason(exc)
                                 details.setdefault(post.url, {"until": now + 2 * DAY})
                                 if not post.text or post.url in known:
+                                    counts["deferred"] += 1
                                     continue
                                 meta = {}
                             meta["until"] = details.get(post.url, {}).get("until", now + 30 * DAY)
                             details[post.url] = meta
                         if known.get(post.url) == post.fingerprint and not recheck:
+                            counts["unchanged"] += 1
                             continue
                         known[post.url] = post.fingerprint
-                        self.enqueue(source, post, cfg, now)
+                        counts[self.enqueue(source, post, cfg, now)] += 1
                 else:
                     known = {p.url: p.fingerprint for p in posts}
                 state.update(headers)
@@ -339,27 +357,44 @@ class Monitor:
                     state["details"] = details
             state["next"] = now + max(delay, min(21600, 300 * 2 ** min(state["failures"], 6)))
         dest[source.name] = state
+        if state.get("error"):
+            self.log_source(source, state, "抓取部分失败" if not state.get("failures") else "抓取失败")
+        elif baseline:
+            self.log_source(source, state, "已建立基线：读取 %d 条，不补发旧闻" % len(posts))
+        else:
+            self.log_source(source, state,
+                            "读取 %d 条，新增/更新候选 %d，已读/重复 %d，范围或关键词过滤 %d，过期 %d，暂缓 %d"
+                            % (len(posts), counts["candidate"], counts["unchanged"], counts["filtered"],
+                               counts["expired"], counts["deferred"]))
+
+    def log_source(self, source, state, outcome):
+        # Only fixed source names and sanitized errors; never log URLs, credentials or article bodies.
+        self.ctx.log.info("AI 福利快讯 来源 %s：%s；读取通道 %s；最新动态 %s；下次检查 %s 北京时间%s",
+                          source.name, outcome, state.get("via") or "官方接口/页面",
+                          when(state.get("latest", 0)) or "未提供", when(state["next"]),
+                          "；原因 " + state["error"] if state.get("error") else "")
 
     def enqueue(self, source, post, cfg, now):
         queue = self.state["queue"]
         if post.url in queue and not queue[post.url].get("forwarded") and source.mode == "x_rss":
-            return
+            return "unchanged"
         products = post.products or source.products
         body = feeds.clean(post.title + " " + post.text)
         candidate = SIGNAL.search(body) or (post.context and FOLLOWUP.search(body))
         if not cfg["products"].intersection(products) or not candidate:
             self.state["queue"].pop(post.url, None)
-            return
+            return "filtered"
         if post.date and now - post.date > 2 * DAY and not any(
                 post.url in r["urls"] for r in self.state["events"].values()):
-            return
+            return "expired"
         if len(queue) >= 80 and post.url not in queue:
             self.issues.append("候选超出 80 条，请检查来源")
-            return
+            return "deferred"
         queue[post.url] = {"products": list(products), "body": excerpt(body), "date": post.date,
                            "url": post.url, "first": now, "source": source.name, "retry": 0,
                            "forwarded": source.mode == "x_rss", "context": list(post.context)}
         self.updates += 1
+        return "candidate"
 
     async def analyze(self, cfg, now):
         queue = self.state["queue"]
@@ -368,6 +403,7 @@ class Monitor:
         ready = [item for item in queue.values() if item["retry"] <= now][:3]
         if ready:
             self.analysis_after = now + 60
+            self.ctx.log.info("AI 福利快讯 开始 AI 识别：本批 %d 条，队列共 %d 条", len(ready), len(queue))
         for item in ready:
             try:
                 result = await classify(self.ctx, item, self.state["events"], now)
@@ -375,14 +411,24 @@ class Monitor:
                 self.issues.append("平台 AI 待重试 " + reason(exc))
                 item["retry"] = now + 900
                 await self.save()
+                self.ctx.log.info("AI 福利快讯 AI 识别未完成：来源 %s，%s，15 分钟后重试",
+                                  item["source"], "平台 AI 不可用或未授权" if isinstance(exc, PermissionError) else reason(exc))
                 if isinstance(exc, PermissionError):
                     break
                 continue
             if result and enabled(result, cfg):
+                previous = len(self.state["events"])
                 merge(self.state["events"], item, result, now)
+                outcome = "新增活动" if len(self.state["events"]) > previous else "合并/更新已有活动"
+                if result["end"] and result["end"] <= now:
+                    outcome += "（已结束，不发布）"
+            else:
+                outcome = "不在配置监控范围" if result else "未认定为目标活动"
             del queue[item["url"]]
             self.updates += 1
             await self.save()
+            self.ctx.log.info("AI 福利快讯 AI 识别完成：来源 %s，%s，剩余待识别 %d",
+                              item["source"], outcome, len(queue))
 
     async def destinations(self, cfg):
         from telethon import utils
@@ -433,12 +479,15 @@ class Monitor:
                     self.issues.append("Bot 不可用 " + reason(exc))
                     self.state["delivery_retry"] = now + 900
                     await self.save()
+                    self.ctx.log.info("AI 福利快讯 目标解析失败：%s，15 分钟后重试", reason(exc))
                     return
                 if complete:
                     self.state.pop("delivery_retry", None)
                 else:
                     self.state["delivery_retry"] = now + 900
                 await self.save()
+                self.ctx.log.info("AI 福利快讯 投递目标：可用 %d，解析%s%s", len(targets),
+                                  "完成" if complete else "未完成", "" if complete else "，15 分钟后重试不可用目标")
             if complete:
                 row["routing"] = self.routing(cfg)
                 row["active"] = list(targets)
@@ -459,6 +508,9 @@ class Monitor:
                     record["error"] = reason(exc)
                     self.issues.append("发布异常 " + reason(exc))
                     await self.save()
+                    self.ctx.log.info("AI 福利快讯 投递未完成：%s，%s", reason(exc),
+                                      "送达结果不明，不自动重发，请核对目标消息" if record.get("uncertain") else
+                                      "下次重试 " + when(record["retry"]) + " 北京时间")
 
     def needs_work(self, row, cfg, fingerprint, reminders, now):
         if row.get("routing") != self.routing(cfg):
@@ -490,13 +542,16 @@ class Monitor:
             # Persist before the irreversible send. After a transport timeout or restart, never blindly resend.
             record["uncertain"] = True
             await self.save()
+            self.ctx.log.info("AI 福利快讯 正在发布活动快讯")
             sent = await asyncio.wait_for(bot.send_message(peer, body, **kwargs), 20)
             if not sent or not sent.id:
                 raise ValueError("未收到消息编号")
             record.update(id=sent.id, hash=fingerprint, uncertain=False, **reminders)
             self.updates += 1
             await self.save()
+            self.ctx.log.info("AI 福利快讯 活动快讯发布成功")
         elif record.get("hash") != fingerprint:
+            self.ctx.log.info("AI 福利快讯 正在更新已发布快讯")
             try:
                 await asyncio.wait_for(bot.edit_message(peer, record["id"], body, **kwargs), 20)
             except Exception as exc:
@@ -505,15 +560,19 @@ class Monitor:
             record["hash"] = fingerprint
             self.updates += 1
             await self.save()
+            self.ctx.log.info("AI 福利快讯 已发布快讯更新完成")
         if cfg["pin"] and not record.get("pinned") and record.get("pin_retry", 0) <= now:
             try:
                 await asyncio.wait_for(bot.pin_message(peer, record["id"], notify=False), 15)
                 record["pinned"] = True
                 record.pop("pin_error", None)
+                self.ctx.log.info("AI 福利快讯 公告置顶成功")
             except Exception as exc:
                 record["pin_retry"] = now + max(900, int(getattr(exc, "seconds", 0) or 0))
                 record["pin_error"] = reason(exc)
                 self.issues.append("公告已发，置顶失败 " + reason(exc))
+                self.ctx.log.info("AI 福利快讯 公告置顶未完成：%s，下次重试 %s 北京时间",
+                                  reason(exc), when(record["pin_retry"]))
             await self.save()
         for key, value in reminders.items():
             if record.get(key) == value:
@@ -522,8 +581,10 @@ class Monitor:
             await self.save()
             label = "开始" if key == "start" else "结束"
             note = f"<b>活动即将{label}</b>　{html.escape(row['title'])}\n{when(value)} 北京时间"
+            self.ctx.log.info("AI 福利快讯 正在发送活动%s前提醒", label)
             await asyncio.wait_for(bot.send_message(peer, note, reply_to=record["id"], **kwargs), 15)
             self.updates += 1
+            self.ctx.log.info("AI 福利快讯 活动%s前提醒发送成功", label)
         record.pop("error", None)
         record.pop("retry", None)
 
