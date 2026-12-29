@@ -1,11 +1,16 @@
 """AI 福利快讯 · 官方公告与开发者动态。"""
 
 __plugin__ = {
-    "id": "ai_perks", "name": "AI 福利快讯", "version": '1.0.2',
+    "id": "ai_perks", "name": "AI 福利快讯", "version": '1.0.3',
     "author": "AWdress", "scope": "bot", "instance_mode": "shared",
     "plugin_api_version": 2, "render_mode": "schema", "default_enabled": False,
     "description": "监测 AI 官方活动公告及免费开发者动态 RSS，平台 AI 提炼重置、加量和补偿快讯，由 Bot 发布。",
     "changelog": (
+        'v1.0.3 修复连续重置与短动态漏报\n'
+        '- 同账号近期明确重置公告辅助识别间接表述，校验本条及前文证据\n'
+        '- 不同日期的新重置分开记录，升级后一次性重查最近 48 小时已读开发者动态\n'
+        '- 增加 Claude 开发者 RSS 备用通道，显示来源最新动态时间\n'
+        '\n'
         'v1.0.2 调度与活动提醒适配\n'
         '- 公告抓取按配置周期注册；活动提醒和待处理队列按实际到期时间等待\n'
         '- 未配置目标不注册空任务，无变化不刷 INFO 日志，保留来源错误、退避和投递防重\n'

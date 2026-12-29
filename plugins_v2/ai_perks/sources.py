@@ -55,7 +55,7 @@ HOSTS = {urlsplit(s.url).hostname for s in SOURCES} | {
 # that require login, challenge bypass, or a user's account credentials.
 RELAY_URLS = {
     "thsottiaux": ("https://fxtwitter.com/thsottiaux/feed.xml", "https://teapawt.org/thsottiaux/rss"),
-    "bcherny": ("https://teapawt.org/bcherny/rss",),
+    "bcherny": ("https://fxtwitter.com/bcherny/feed.xml", "https://teapawt.org/bcherny/rss"),
 }
 RSS_SOURCES = tuple(Source("X RSS · @" + account, ACCOUNTS[account], urls[0], "x_rss", 30)
                     for account, urls in RELAY_URLS.items())
@@ -119,6 +119,7 @@ class Post:
     date: int = 0
     products: tuple = ()
     detail: bool = False
+    context: tuple = ()
 
     @property
     def fingerprint(self):
@@ -150,6 +151,11 @@ def parse(source, data):
                 if re.match(r"(?i)^(?:RT\s+(?:by\b|@)|retweet\b)", title):
                     continue
                 body, title = body or title, "@" + account
+                # A quoted post is background, not a statement by this author.
+                quoted = BeautifulSoup(body[:80000], "html.parser")
+                for block in quoted.select("blockquote"):
+                    block.decompose()
+                body = quoted.get_text(" ", strip=True)
             if source.products == ("copilot",) and "copilot" not in (title + body).lower():
                 continue
             rows[link] = Post(link, title, plain(body)[:18000], stamp(item.findtext("pubDate") or ""),

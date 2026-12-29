@@ -10,10 +10,11 @@ import time
 
 from . import KINDS, PRODUCTS, __plugin__
 from . import sources as feeds
-from .events import SIGNAL, classify, excerpt, merge, render, when
+from .events import FOLLOWUP, SIGNAL, classify, contextualize, excerpt, merge, render, when
 
 KEY = "perks:1"
 DAY = 86400
+CANDIDATE_REVISION = 1
 
 
 def options(config):
@@ -260,6 +261,8 @@ class Monitor:
         delay = max(source.floor, cfg["interval"]) * 60
         state = dict(old, at=now, next=now + delay, error="")
         baseline = "known" not in old
+        recheck = (not baseline and source.mode in ("x", "x_rss")
+                   and old.get("candidate_revision", 0) < CANDIDATE_REVISION)
         known = dict(old.get("known", {}))
         details = dict(old.get("details", {}))
         try:
@@ -269,7 +272,7 @@ class Monitor:
                     baseline = baseline or old.get("query") != query
                     params = {"query": query, "max_results": 30, "expansions": "author_id",
                               "user.fields": "username", "tweet.fields": "created_at,note_tweet,edit_history_tweet_ids"}
-                    if not baseline and old.get("newest"):
+                    if not baseline and not recheck and old.get("newest"):
                         params["since_id"] = old["newest"]
                     data, _ = await feeds.read(self.ctx, source.url, {}, token=cfg["x_token"].strip(), params=params)
                     posts = feeds.parse_x(data)
@@ -277,7 +280,7 @@ class Monitor:
                     state["newest"] = json.loads(data)["meta"].get("newest_id", "" if baseline else old.get("newest"))
                     headers = {}
                 elif source.mode == "x_rss":
-                    posts, headers = await feeds.read_timeline(self.ctx, source, old, now)
+                    posts, headers = await feeds.read_timeline(self.ctx, source, {} if recheck else old, now)
                     if posts is None:
                         state.update(headers)
                         state.update(baseline=False, failures=0)
@@ -292,6 +295,7 @@ class Monitor:
                         dest[source.name] = state
                         return
                     posts = await asyncio.to_thread(feeds.parse, source, data)
+                posts = contextualize(posts)
                 if not baseline:
                     for post in posts:
                         if post.date and now - post.date > 2 * DAY and post.url not in known:
@@ -316,7 +320,7 @@ class Monitor:
                                 meta = {}
                             meta["until"] = details.get(post.url, {}).get("until", now + 30 * DAY)
                             details[post.url] = meta
-                        if known.get(post.url) == post.fingerprint:
+                        if known.get(post.url) == post.fingerprint and not recheck:
                             continue
                         known[post.url] = post.fingerprint
                         self.enqueue(source, post, cfg, now)
@@ -325,7 +329,7 @@ class Monitor:
                 state.update(headers)
                 state.update(known=dict(list(known.items())[-500:]), count=len(posts),
                              details={p.url: details[p.url] for p in posts if p.url in details},
-                             baseline=baseline, failures=0)
+                             baseline=baseline, failures=0, candidate_revision=CANDIDATE_REVISION)
         except Exception as exc:
             # Preserve progress on successful detail pages. An unavailable page must never become a new baseline.
             state = dict(old, at=now, error=reason(exc), failures=old.get("failures", 0) + 1)
@@ -342,7 +346,8 @@ class Monitor:
             return
         products = post.products or source.products
         body = feeds.clean(post.title + " " + post.text)
-        if not cfg["products"].intersection(products) or not SIGNAL.search(body):
+        candidate = SIGNAL.search(body) or (post.context and FOLLOWUP.search(body))
+        if not cfg["products"].intersection(products) or not candidate:
             self.state["queue"].pop(post.url, None)
             return
         if post.date and now - post.date > 2 * DAY and not any(
@@ -353,7 +358,7 @@ class Monitor:
             return
         queue[post.url] = {"products": list(products), "body": excerpt(body), "date": post.date,
                            "url": post.url, "first": now, "source": source.name, "retry": 0,
-                           "forwarded": source.mode == "x_rss"}
+                           "forwarded": source.mode == "x_rss", "context": list(post.context)}
         self.updates += 1
 
     async def analyze(self, cfg, now):
@@ -536,6 +541,8 @@ class Monitor:
             detail = state.get("error") or ("已建立基线，不补发旧闻" if state.get("baseline") else "正常")
             if state.get("via"):
                 detail += " · 转发源 " + state["via"]
+            if state.get("latest"):
+                detail += " · 最新动态 " + when(state["latest"])
             rows.append(f"{key} · {detail}")
         for event in list(self.state["events"].values())[-5:]:
             posts = list(event["posts"].values())
