@@ -3,7 +3,7 @@
 __plugin__ = {
     "id": "platform_release",
     "name": "开发者助手",
-    "version": '0.2.0',
+    "version": '0.2.1',
     "author": "AWdress",
     "scope": "bot",
     "instance_mode": "shared",
@@ -202,3 +202,4 @@ __plugin__["changelog"] = "v0.1.8 修复旧版 AI 配置保存\n- 保留隐藏�
 __plugin__["changelog"] = 'v0.1.9 精简配置说明\n- 清理重复介绍与冗余提示，保留填写要求、权限与风险提醒\n- 配置项、默认值及业务行为保持不变\n\n' + __plugin__["changelog"]
 
 __plugin__["changelog"] = 'v0.2.0 同步官方 Wiki 开发文档\n- 同步 2026-12-09 官方 Wiki，更新开发入门及故障排查原文与完整性校验\n- 开发文档回复统一使用插件开发规范、UI 工具箱与命令响应优化章节入口\n- 保留 13 篇本地手册、103 条简明问答及平台 AI 答疑，不增加在线 Wiki 请求\n\n' + __plugin__["changelog"]
+__plugin__["changelog"] = 'v0.2.1 更新官方手册与问答\n- 同步 2026-12-30 官方 v2.0.5.5 Wiki，校验 13 篇原文及固定来源提交\n- 更新 Telegram 登录、浏览器通道与仪表板入口，新增活动统计、仓库发现、实时日志和浏览器 SDK 问答\n- 内置 107 条有来源的简明问答，关键词和平台 AI 共用新手册，不增加在线 Wiki 请求\n\n' + __plugin__["changelog"]

@@ -4,7 +4,7 @@
 
 本章说明网页中的实际配置顺序：**服务商 → 模型库 → 模型分工 → 测试 → 插件权限**。系统助手也使用这些模型，完整使用方法见 [系统助手](https://github.com/AWdress/AWBotHub/wiki/System-Assistant)。
 
-![AI 调用概览（演示数据）](https://raw.githubusercontent.com/AWdress/AWBotHub/main/docs/guide/images/ai-service.jpg)
+![AI 调用概览（演示数据）](https://raw.githubusercontent.com/AWdress/AWBotHub/f3149f01d70bac49b0445d74b7517bf13caf4944/docs/guide/images/ai-service.jpg)
 
 ## 1. 配置前先准备三样东西
 
@@ -33,7 +33,7 @@
 
 “读取模型成功”只说明能列出模型，不代表这个 Key 有权调用列表中的每一个模型。部分供应商不提供模型列表接口，仍可按第 3 节手动添加。
 
-![AI 服务商与模型库配置（演示数据）](https://raw.githubusercontent.com/AWdress/AWBotHub/main/docs/guide/images/ai-provider.jpg)
+![AI 服务商与模型库配置（演示数据）](https://raw.githubusercontent.com/AWdress/AWBotHub/f3149f01d70bac49b0445d74b7517bf13caf4944/docs/guide/images/ai-provider.jpg)
 
 ### 接口格式选什么？
 

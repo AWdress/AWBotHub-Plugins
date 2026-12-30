@@ -28,7 +28,7 @@ Cookie 是网站保存在浏览器中的一类数据，经常包含登录状态�
 
 这两个区域没有必须先开启的总开关。**直连填好 UUID 与密码即可使用；远程地址、UUID、密码完整并保存后，按间隔自动同步。** 远程配置不依赖直连区域先生成凭据。
 
-![Cookie 服务演示界面](https://raw.githubusercontent.com/AWdress/AWBotHub/main/docs/guide/images/cookies.jpg)
+![Cookie 服务演示界面](https://raw.githubusercontent.com/AWdress/AWBotHub/f3149f01d70bac49b0445d74b7517bf13caf4944/docs/guide/images/cookies.jpg)
 
 > 数据目录中的配置和解密后的 Cookie 目前以明文 JSON 保存，网页里的星号只是隐藏显示。请限制数据目录的访问权限，备份也按敏感资料保管。重新生成直连凭据会立即生效，但不会清空已有 Cookie。
 
@@ -139,9 +139,9 @@ https://你的系统域名/cookiecloud
 
 入口：「系统设置 → 运行环境 → 浏览器仿真」。
 
-系统浏览器服务统一使用 CloakBrowser，镜像已包含组件 **0.7.3** 及当前架构的内核，不需要再选择引擎、另外安装组件、下载内核或填写 CloakBrowser Key。
+系统浏览器服务统一使用 CloakBrowser，镜像已包含组件 **0.8.1** 及当前架构的内核，不需要再选择引擎、另外安装组件、下载内核或填写 CloakBrowser Key。
 
-![CloakBrowser 组件与内核版本（AMD64 演示）](https://raw.githubusercontent.com/AWdress/AWBotHub/main/docs/guide/images/browser.jpg)
+![CloakBrowser 组件与内核版本（AMD64 演示）](https://raw.githubusercontent.com/AWdress/AWBotHub/f3149f01d70bac49b0445d74b7517bf13caf4944/docs/guide/images/browser.jpg)
 
 系统不会改写插件业务逻辑。插件如果明确直接使用自己指定的浏览器库、浏览器参数或外部服务，仍需按作者的说明配置。
 
@@ -155,15 +155,15 @@ https://你的系统域名/cookiecloud
 
 ## 8. 架构与内核通道
 
-组件版本均为 **0.7.3**。Linux 镜像按容器实际架构提供内核，Windows x64 原生运行包仅提供 Stable：
+组件版本均为 **0.8.1**。Linux 镜像按容器实际架构提供内核，Windows x64 原生运行包也提供 Stable 和 Preview：
 
 | 架构 | Stable | Preview |
 | --- | --- | --- |
-| Linux AMD64 / x86_64 | 158.0.8127.36.1 | 158.0.8127.36.2 |
-| Linux ARM64 / aarch64 | 158.0.8127.36.1 | 158.0.8127.36.2 |
-| Windows x64 原生 | 158.0.8127.36.1 | 不提供 |
+| Linux AMD64 / x86_64 | 159.0.8154.58.4 | 159.0.8154.58.6 |
+| Linux ARM64 / aarch64 | 159.0.8154.58.4 | 159.0.8154.58.6 |
+| Windows x64 原生 | 159.0.8154.58.4 | 159.0.8154.58.6 |
 
-两种 Linux 架构都包含 Stable 和 Preview，版本号相同也不能混用内核文件。不要把 AMD64 的内核复制到 ARM64 环境使用。Windows 不提供 Preview，也不属于 Linux Docker 镜像。
+三端都包含 Stable 和 Preview，版本号相同也不能混用内核文件。不要把 AMD64 的内核复制到 ARM64 环境使用。Windows 原生运行包不属于 Linux Docker 镜像。
 
 系统授权决定可使用的插件范围，与浏览器版本不是同一个设置。不要把系统激活码填入插件的浏览器 Key 或其他密钥字段。
 
@@ -186,10 +186,10 @@ https://你的系统域名/cookiecloud
 
 | 页面显示 | 代表什么 |
 | --- | --- |
-| 组件 `0.7.3` | Python 的 `cloakbrowser` 包，负责启动等逻辑 |
-| Stable 内核 / Preview 内核 `158…` | 真正打开网页的浏览器程序版本，按架构和通道提供 |
+| 组件 `0.8.1` | Python 的 `cloakbrowser` 包，负责启动等逻辑 |
+| Stable 内核 / Preview 内核 `159…` | 真正打开网页的浏览器程序版本，按架构和通道提供 |
 
-不能用组件 `0.7.3` 和内核 `158…` 比大小，它们不是同一套版本号。查看版本时，要同时核对组件、架构和内核通道。
+不能用组件 `0.8.1` 和内核 `159…` 比大小，它们不是同一套版本号。查看版本时，要同时核对组件、架构和内核通道。
 
 ### 浏览器怎样更新
 

@@ -1,82 +1,82 @@
 {
   "schema": 1,
   "source": "https://github.com/AWdress/AWBotHub/wiki",
-  "snapshot_date": "2026-12-09",
-  "platform_version": "v2.0.4.5",
-  "source_commit": "69b834315bcf1b8551c982223c93f9b3d9bbb777",
+  "snapshot_date": "2026-12-30",
+  "platform_version": "v2.0.5.5",
+  "source_commit": "9abddf0af3afbdb91eac46812e90950b5a3145d0",
   "source_repository": "https://github.com/AWdress/AWBotHub.wiki.git",
   "hash_normalization": "utf8-lf-no-bom",
   "pages": [
     {
       "title": "AI 服务：从接入到排错",
       "slug": "AI-Service",
-      "sha256": "0f123e8e56def78b1e9947ab2acad64a6fbd9aa679977f8e8ec0bd5964624a76",
+      "sha256": "6f47a05f0bcf584a57e95f9d518f506e245db57fd4b086cfe6e5ccc5b554f505",
       "file": "AI-Service.md"
     },
     {
       "title": "账号登录与通知配置",
       "slug": "Accounts-and-Notifications",
-      "sha256": "2d44317e0c9f5856e8428129267ea1af2c39ea47105fe44cb49001ece685b8d9",
+      "sha256": "1f82d083095f11eba5f8babcf133c7a62cb39c80ab3c0922aa5b451846bb3e05",
       "file": "Accounts-and-Notifications.md"
     },
     {
       "title": "Cookie 同步与浏览器服务",
       "slug": "Cookies-and-Browser",
-      "sha256": "9f2068f727116dd2f3ae7462e5717e9acccbfb459e2f4613e45a3b94faf9b618",
+      "sha256": "3c2cf07c070800306aabc688ecc95d9832e46cc8d02b6eb2d60ede5508495e38",
       "file": "Cookies-and-Browser.md"
     },
     {
       "title": "首次使用",
       "slug": "First-Run",
-      "sha256": "3d167a574a19ec25f7369c7cd10a36aba390c877b052cdd822c079b893ee9726",
+      "sha256": "f78abde2be62611abe780bdf26f730e80517548f586a68954cf3d429b0b7d6a0",
       "file": "First-Run.md"
     },
     {
       "title": "AWBotHub 使用手册",
       "slug": "Home",
-      "sha256": "3ea1a451e526e7f57c6dc91d0943594780af670c0287927dc454d052b64c073e",
+      "sha256": "1c34286bf6366805623de11c868415c587bf936221165f1f4d15158ba35486cd",
       "file": "Home.md"
     },
     {
       "title": "安装与部署",
       "slug": "Installation",
-      "sha256": "94efa1bd6205f4592c4dc20825f8bbac094b1a66bd1cb7dd1f8d73bc4f3a2cfc",
+      "sha256": "590919df153beece0a69dd34d5a8d90f89f4b4d8e674987bc31fea9c2618316c",
       "file": "Installation.md"
     },
     {
       "title": "更新、备份与日常维护",
       "slug": "Maintenance",
-      "sha256": "51ef1214ff9184355d8adf0b09f093f175b2c916fb63f7ead2636d1e393768fc",
+      "sha256": "66d08ee3e598b105d21443a56906e439031992e6f83fd2d5ebe0144a8dc1c60e",
       "file": "Maintenance.md"
     },
     {
       "title": "开放 API",
       "slug": "Open-API",
-      "sha256": "1207d9e21e41b5f403bf9de8d1751d09757cd146dfb79f49c3f4cdbbcfd074d9",
+      "sha256": "9e04ebb8c0893ca96319d44b8a764bdcb26815cb898b3b1e3fe5eeb250041649",
       "file": "Open-API.md"
     },
     {
       "title": "插件开发入门",
       "slug": "Plugin-Development",
-      "sha256": "36db27919fd1431930dd03a7c36a02b3fd6a70467e30db9064d955a1535152b2",
+      "sha256": "797d7187bc8bb6033f7761bda1bcedcc66a8cbd9b24f5dd08a4c57a8ad6e53a0",
       "file": "Plugin-Development.md"
     },
     {
       "title": "插件安装与使用",
       "slug": "Plugins",
-      "sha256": "33e1527e763d8c508d923cdbf899ea072c4919f30913adba4223e1e1072ba749",
+      "sha256": "25bdcbb4132de97d0d2bb35d0fb1d2aef0ecb1acf8c1f639dd6bf08258d5a9c9",
       "file": "Plugins.md"
     },
     {
       "title": "系统助手：从第一次提问到排查问题",
       "slug": "System-Assistant",
-      "sha256": "62aec79afa04c35938306dd16cc3fac87dad4a8a646b53d969b3926b28b2907d",
+      "sha256": "a786daa880788eb5a96335b63cbb53bc359a80bb7e019f3fd3f43ca32f41d6c0",
       "file": "System-Assistant.md"
     },
     {
       "title": "常见问题与故障排查",
       "slug": "Troubleshooting",
-      "sha256": "196d602bac0eb10349bc7ad83763697e97821160e3401511268b4b696b32c0e7",
+      "sha256": "a6d00c6e91c3c4bc1b1d4a27c8e0da64f076e9c47619bd275a199d6205e22e40",
       "file": "Troubleshooting.md"
     },
     {

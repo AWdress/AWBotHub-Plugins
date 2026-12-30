@@ -34,11 +34,10 @@ API_ID 不是你的 Telegram 用户 ID；API_HASH 不是 Bot Token；管理员�
 
 ## 3. 登录 Telegram 用户账号
 
-![账号管理演示界面](https://raw.githubusercontent.com/AWdress/AWBotHub/main/docs/guide/images/accounts.jpg)
+![账号管理演示界面](https://raw.githubusercontent.com/AWdress/AWBotHub/f3149f01d70bac49b0445d74b7517bf13caf4944/docs/guide/images/accounts.jpg)
 
 1. 打开「账号管理」，点击「+ 登录新账号」。
-2. 填写「本地账号名称（英文，自定义）」，例如 `personal_account`。只使用英文字母、数字和下划线；这是系统保存会话时使用的名称，不是 Telegram 昵称。
-3. 选择「手机号登录」或「扫码登录」。
+2. 选择「手机号登录」或「扫码登录」。系统自动创建本地会话，登录后可通过 Telegram 昵称和用户 ID 核对账号。
 
 ### 手机号登录
 
@@ -52,7 +51,7 @@ API_ID 不是你的 Telegram 用户 ID；API_HASH 不是 Bot Token；管理员�
 
 ### 扫码登录
 
-1. 选择「扫码登录」，确认本地账号名称后，点击生成二维码。
+1. 选择「扫码登录」，点击生成二维码。
 2. 在已登录账号的手机 Telegram 中打开「设置 → 设备 → 连接桌面设备」。
 3. 扫描 AWBotHub 当前页面上的二维码，在手机上核对并确认登录。
 4. 开启了 Telegram 两步验证时，按网页提示填写两步验证密码。
@@ -62,9 +61,9 @@ API_ID 不是你的 Telegram 用户 ID；API_HASH 不是 Bot Token；管理员�
 
 手机上使用 AWBotHub 时，可改用手机号登录，或在另一台设备打开二维码后用手机 Telegram 扫描。
 
-![登录账号表单，手机号为界面内置格式示例](https://raw.githubusercontent.com/AWdress/AWBotHub/main/docs/guide/images/account-login.jpg)
+![登录账号表单，手机号为界面内置格式示例](https://raw.githubusercontent.com/AWdress/AWBotHub/f3149f01d70bac49b0445d74b7517bf13caf4944/docs/guide/images/account-login.jpg)
 
-账号卡片会显示头像、名称、用户 ID 和在线状态。已启用且适用该账号的插件会随账号上线恢复运行；插件自身仍需要正确配置。
+账号列表优先显示 Telegram 昵称，同时列出用户 ID、在线状态和登录信息。已启用且适用该账号的插件会随账号上线恢复运行；插件自身仍需要正确配置。
 
 ### 上线、下线和删除有什么区别？
 
@@ -108,7 +107,7 @@ socks5://用户名:密码@代理主机:端口
 
 ## 5. 添加 Telegram 通知 Bot
 
-![通知渠道演示界面](https://raw.githubusercontent.com/AWdress/AWBotHub/main/docs/guide/images/notifications.jpg)
+![通知渠道演示界面](https://raw.githubusercontent.com/AWdress/AWBotHub/f3149f01d70bac49b0445d74b7517bf13caf4944/docs/guide/images/notifications.jpg)
 
 已有渠道需要编辑时，点击卡片下半部分的类型名称或图标；右上角的 × 是删除，不是编辑。
 
@@ -159,7 +158,7 @@ Chat ID 留空时，系统先使用全局默认 Chat ID；仍未设置时尝试�
 
 **正常现象：** 插件产生通知后，指定成员可在企业微信应用中收到消息。
 
-![企业微信自建应用配置（演示数据）](https://raw.githubusercontent.com/AWdress/AWBotHub/main/docs/guide/images/wecom-channel.jpg)
+![企业微信自建应用配置（演示数据）](https://raw.githubusercontent.com/AWdress/AWBotHub/f3149f01d70bac49b0445d74b7517bf13caf4944/docs/guide/images/wecom-channel.jpg)
 
 群机器人 Webhook 只能用于群机器人通知，不能填入自建应用表单，也不能用来开启自建应用消息回调。网页中的企业微信渠道按自建应用配置。
 
@@ -193,7 +192,7 @@ https://你的系统域名/api/wecom/callback/渠道ID
 
 `EncodingAESKey` 必须为企业微信要求的 **43 位** Base64 字符。应用 Secret、回调 Token、EncodingAESKey、开放 API Key 和 Webhook Secret 是不同凭据，不要互相代替。
 
-![企业微信回调参数（演示数据）](https://raw.githubusercontent.com/AWdress/AWBotHub/main/docs/guide/images/wecom-callback.jpg)
+![企业微信回调参数（演示数据）](https://raw.githubusercontent.com/AWdress/AWBotHub/f3149f01d70bac49b0445d74b7517bf13caf4944/docs/guide/images/wecom-callback.jpg)
 
 *截图中的本地地址仅作演示，不能拿去填写企业微信回调；请使用自己可公网访问的 HTTPS 域名。*
 

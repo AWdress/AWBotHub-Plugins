@@ -24,7 +24,7 @@ https://你的域名/docs
 
 也可从「系统设置 → 开放接口 → 查看 API 文档」进入。
 
-![API 文档界面](https://raw.githubusercontent.com/AWdress/AWBotHub/main/docs/guide/images/api-docs.jpg)
+![API 文档界面](https://raw.githubusercontent.com/AWdress/AWBotHub/f3149f01d70bac49b0445d74b7517bf13caf4944/docs/guide/images/api-docs.jpg)
 
 *文档按系统、Telegram、插件管理、插件配置、插件数据、账号与日志分类。展开接口即可查看参数、响应和调试入口。*
 
@@ -37,7 +37,7 @@ https://你的域名/docs
 
 **关闭方式：清空 API Key 并保存。** 当前没有另一个独立的 API 开关。关闭后，开放 API 返回未配置提示；系统网页仍可正常使用。
 
-![开放接口设置，Webhook 密钥与 REST API Key 分开配置](https://raw.githubusercontent.com/AWdress/AWBotHub/main/docs/guide/images/open-api.jpg)
+![开放接口设置，Webhook 密钥与 REST API Key 分开配置](https://raw.githubusercontent.com/AWdress/AWBotHub/f3149f01d70bac49b0445d74b7517bf13caf4944/docs/guide/images/open-api.jpg)
 
 重新生成并保存会使旧密钥失效，记得同时更新自己的自动化脚本。不要把 Key 发给陌生人、写进公开仓库、贴到 issue 或保存在截图中。
 

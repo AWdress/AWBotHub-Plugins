@@ -13,10 +13,14 @@ from ._activity_stats import attempted as _activity_attempted, tracked as _track
 __plugin__ = {
     "name": "GPT-GOD 自动签到",
     "id": "gptgod_checkin",
-    "version": '2.1.7',
+    "version": '2.1.8',
     "author": "AWdress",
     "description": "使用平台托管浏览器为多个 GPT-GOD 账号定时自动签到，支持每日时分、Cron、独立会话复用、立即签到和汇总通知，通知附带各账号剩余积分。",
     "changelog": (
+        'v2.1.8 更新国内访问地址\n'
+        '- 登录、签到回执、Cookie 域和图标统一改用 gptgod.chat\n'
+        '- 新域名单独缓存会话，保留账号配置并自动重新登录，不复用旧域名 Cookie\n'
+        '\n'
         'v2.1.7 适配业务操作统计\n'
         '- 按实际业务提交结果上报，空检查、已完成和去重不计数，附带状态通知不重复计数。\n'
         '- 需要 AWBotHub 2.0.5.3 或更新版本。\n'
@@ -77,7 +81,7 @@ __plugin__ = {
         '- 兼容空 2xx、纯文本与 JSON 三类响应\n'
         '- 修复 JSON 解析失败时丢弃成功 HTTP 状态导致的误报失败'
     ),
-    "icon": "https://gptgod.online/favicon.ico",
+    "icon": "https://gptgod.chat/favicon.ico",
     "scope": "standalone",
     "min_platform_version": '2.0.5.3',
     "plugin_api_version": 2,
@@ -171,12 +175,13 @@ __plugin__ = {
 }
 
 
-LOGIN_URL = "https://gptgod.online/login"
-WELFARE_URL = "https://gptgod.online/token/welfare"
+SITE_ORIGIN = "https://gptgod.chat"
+LOGIN_URL = SITE_ORIGIN + "/login"
+WELFARE_URL = SITE_ORIGIN + "/token/welfare"
 HISTORY_KEY = "checkin_history"
 HISTORY_LIMIT = 30
-SESSION_KEY = "account_sessions"
-LEGACY_SESSION_KEY = "account_session"
+# Cookie 不跨域迁移；新站首次运行使用已有账号密码重新登录。
+SESSION_KEY = "account_sessions_gptgod_chat"
 _run_lock: asyncio.Lock | None = None
 _background_tasks: set[asyncio.Task] = set()
 
@@ -575,7 +580,7 @@ def _classify_checkin_response(response) -> tuple[str, str] | None:
     """只监听站点自己的签到提交，不采信预检、初始化或其他接口。"""
     if (response.request.method != "POST"
             or response.url.partition("?")[0].rstrip("/") not in {
-                "https://gptgod.online/api/user/checkin", "https://gptgod.online/user/checkin"
+                SITE_ORIGIN + "/api/user/checkin", SITE_ORIGIN + "/user/checkin"
             }):
         return None
     status = response.status
@@ -671,7 +676,7 @@ def _browser_cookies(raw):
     for pair in raw.split(";"):
         name, sep, value = pair.strip().partition("=")
         if sep and name and value:
-            cookies.append({"name": name, "value": value, "url": "https://gptgod.online/"})
+            cookies.append({"name": name, "value": value, "url": SITE_ORIGIN + "/"})
     return cookies or None
 
 
@@ -910,12 +915,6 @@ async def _run(ctx, source: str) -> dict:
             sessions = await ctx.storage.get(SESSION_KEY, {}) or {}
             if not isinstance(sessions, dict):
                 sessions = {}
-            legacy_session = await ctx.storage.get(LEGACY_SESSION_KEY, {}) or {}
-            if isinstance(legacy_session, dict):
-                legacy_email = str(legacy_session.get("email") or "").casefold()
-                legacy_cookie = str(legacy_session.get("cookie") or "")
-                if legacy_email and legacy_cookie and legacy_email not in sessions:
-                    sessions[legacy_email] = legacy_cookie
 
             account_results = []
             for index, account in enumerate(accounts, 1):
@@ -1006,7 +1005,6 @@ async def _run(ctx, source: str) -> dict:
                 account_results.append(item)
 
             await ctx.storage.set(SESSION_KEY, sessions)
-            await ctx.storage.delete(LEGACY_SESSION_KEY)
             success_count = sum(1 for item in account_results if item["ok"])
             failed_count = len(account_results) - success_count
             summary = f"多账号签到完成：成功 {success_count}，失败 {failed_count}"

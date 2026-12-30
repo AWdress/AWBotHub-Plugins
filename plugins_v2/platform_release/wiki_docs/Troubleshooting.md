@@ -84,7 +84,7 @@ docker logs --tail 100 AWBotHub
 
 ### 忘记密码，但你拥有服务器管理权限
 
-当前 V2 的管理员密码摘要保存在 `data/config.json`，没有可替代此配置的独立 `auth.json` 密码文件。**不要删除整个配置文件来重置密码。**
+管理员密码摘要保存在 `data/config.json`，没有可替代此配置的独立 `auth.json` 密码文件。**不要删除整个配置文件来重置密码。**
 
 以下方法仅供系统所有者或获授权的服务器管理员使用：
 
@@ -163,7 +163,7 @@ docker logs --tail 100 AWBotHub
 
 1. 非内置插件所需的系统授权是否有效；插件是否启用，配置是否已保存。
 2. 需要的账号、Cookie、AI 或通知服务是否可用。
-3. 到“运行概览”的定时任务区域，查看是否注册了任务、下次执行时间和当前进度。
+3. 打开顶部快捷菜单的“定时任务”，确认任务已注册。也可在“运行概览 → 即将执行”核对下次执行时间。
 4. 查看该插件日志，区分“没有触发”“正在等待”“开始后报错”。
 
 ### 已授权，但日志提示凭证过期或时间异常
@@ -240,7 +240,7 @@ docker logs --tail 100 AWBotHub
 
 1. 先确认系统版本、服务器架构和完整错误日志。
 2. 到“系统设置 → 运行环境 → 浏览器仿真”查看 CloakBrowser 状态。
-3. 核对组件应为 0.7.3，内核与容器架构对应；具体版本见 [Cookie 与浏览器](https://github.com/AWdress/AWBotHub/wiki/Cookies-and-Browser)。
+3. 核对组件应为 0.8.1，内核与容器架构对应；具体版本见 [Cookie 与浏览器](https://github.com/AWdress/AWBotHub/wiki/Cookies-and-Browser)。
 4. 提供插件名称、版本和脱敏日志，检查插件自己的依赖或环境设置。
 
 不要在运行中的容器里随手 `pip install` 覆盖镜像内组件。组件与内核通过系统镜像一起更新，不使用浏览器在线更新入口单独升级。
@@ -253,11 +253,11 @@ docker logs --tail 100 AWBotHub
 - 浏览器内核：系统镜像已包含当前架构的内核；插件固定其他版本或通道时应另行核对。
 - GeoIP 等资源：功能所需的额外数据库。
 
-这些不是同一种资源。使用系统自带 CloakBrowser 不需要首次另外下载组件或内核，也不需要填写 CloakBrowser Key；插件仍要求下载时，先检查它是否使用自己的环境。Linux AMD64 和 ARM64 都提供 Stable、Preview，版本号相同也不能混用不同架构的内核文件；Windows x64 原生包仅有 Stable。具体版本见 [Cookie 与浏览器](https://github.com/AWdress/AWBotHub/wiki/Cookies-and-Browser)。
+这些不是同一种资源。使用系统自带 CloakBrowser 不需要首次另外下载组件或内核，也不需要填写 CloakBrowser Key；插件仍要求下载时，先检查它是否使用自己的环境。Linux AMD64、Linux ARM64 和 Windows x64 原生包都提供 Stable、Preview，版本号相同也不能混用不同架构的内核文件。Docker 镜像仅支持两种 Linux 架构。具体版本见 [Cookie 与浏览器](https://github.com/AWdress/AWBotHub/wiki/Cookies-and-Browser)。
 
 若每次重建容器都重新下载，先核对 `data` 挂载和缓存路径；不要只持久化一个 `config.json` 而漏掉其余目录。
 
-### 组件是 `0.7.3`，插件却说浏览器是 `158…`
+### 组件是 `0.8.1`，插件却说浏览器是 `159…`
 
 一个是 Python 组件版本，一个是内核版本，本来就不能相互比较。核对版本时，同时查看架构和 Stable / Preview 通道。
 

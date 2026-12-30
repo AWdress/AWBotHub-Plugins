@@ -4,7 +4,7 @@
 
 建议先完成第 1 节，只用查询功能；熟悉操作预览后，再打开修改权限。人物、模型、渠道、预约、记忆和技能统一在「系统设置 → 系统助手」管理，对话窗口只用来聊天和处理操作确认。
 
-![系统助手](https://raw.githubusercontent.com/AWdress/AWBotHub/main/docs/guide/images/assistant.jpg)
+![系统助手](https://raw.githubusercontent.com/AWdress/AWBotHub/f3149f01d70bac49b0445d74b7517bf13caf4944/docs/guide/images/assistant.jpg)
 
 ## 1. 第一次使用：先让助手查一次状态
 
@@ -80,7 +80,9 @@
 - **暖橙**：暖橙短发的元气搭档。
 - **小枢**：蓝白机身的机器人助手。
 
-![系统助手人物外观](https://raw.githubusercontent.com/AWdress/AWBotHub/main/docs/guide/images/assistant-appearance.jpg)
+![系统助手人物外观](https://raw.githubusercontent.com/AWdress/AWBotHub/f3149f01d70bac49b0445d74b7517bf13caf4944/docs/guide/images/assistant-appearance.jpg)
+
+页面等待数据时，所选助手会以半身敲键盘的动作提示加载进度。关闭人物动效或在设备上启用“减少动态效果”时，加载提示会保持静止。
 
 「显示悬浮人物」控制电脑端人物是否出现，关闭它不会停用助手；仍可点击顶部助手图标打开对话。「人物动效」控制呼吸、眨眼和走路等动画，关闭后人物仍可点击，也能显示提示。系统会遵循浏览器的减少动态效果偏好。
 
