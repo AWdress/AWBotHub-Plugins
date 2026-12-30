@@ -7,12 +7,16 @@ __plugin__ = {
     'min_platform_version': '2.0.5.3',
  'name': 'NextFind 助手',
  'id': 'auto_subscribe',
- 'version': '2.4.9',
+ 'version': '2.5.0',
  'requirements': ['httpx>=0.27', 'beautifulsoup4>=4.12', 'python-multipart>=0.0.20'],
  'author': 'AWdress',
  'description': 'NextFind 资源订阅与本地媒体库联动，支持榜单订阅、缺集补全、缺集自动订阅、资源查询和管理。',
  'icon': 'https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/auto_subscribe/logo.png',
  'changelog': (
+        'v2.5.0 新订阅携带片名\n'
+        '- 榜单订阅、退订恢复与缺集补订一并提交已确认片名，空片名不写入请求\n'
+        '- 保留现有业务统计、权限、去重与取消保护，不批量修改已有订阅\n'
+        '\n'
         'v2.4.9 适配业务操作统计\n'
         '- 按实际业务提交结果上报，空检查、已完成和去重不计数，附带状态通知不重复计数。\n'
         '- 需要 AWBotHub 2.0.5.3 或更新版本。\n'

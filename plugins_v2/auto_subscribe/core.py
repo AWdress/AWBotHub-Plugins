@@ -28,11 +28,15 @@ from ._charts import DEFAULTS as CHART_DEFAULTS, CATALOG as CHART_CATALOG, SOURC
 __plugin__ = {
     "name": "NextFind 助手",
     "id": "auto_subscribe",
-    "version": '2.4.9',
+    "version": '2.5.0',
     "author": "AWdress",
     "description": "NextFind 资源、订阅与本地媒体库助手，支持榜单订阅、缺集补订、资源查询和管理。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/auto_subscribe/logo.png",
     "changelog": (
+        'v2.5.0 新订阅携带片名\n'
+        '- 榜单订阅、退订恢复与缺集补订一并提交已确认片名，空片名不写入请求\n'
+        '- 保留现有业务统计、权限、去重与取消保护，不批量修改已有订阅\n'
+        '\n'
         'v2.4.9 适配业务操作统计\n'
         '- 按实际业务提交结果上报，空检查、已完成和去重不计数，附带状态通知不重复计数。\n'
         '- 需要 AWBotHub 2.0.5.3 或更新版本。\n'
@@ -858,7 +862,8 @@ def _subscribe_missing_round(cfg: dict, items: list, log=None, cancel_event=None
         attempted.add(key)
         cfg.setdefault("_round_attempted", set()).add(key)
         try:
-            ok, message = client.add(tmdb_id, media_type, item.get("season"))
+            ok, message = client.add(tmdb_id, media_type, item.get("season"),
+                                     title=item.get("title") or item.get("name") or item.get("cn_name") or "")
             if ok:
                 stats["added"] += 1
                 added_titles.append(f"{title}(缺集)")
