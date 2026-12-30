@@ -382,7 +382,8 @@ watch(() => [props.host.route?.path, props.host.route?.query?.view], () => { if 
           <div class="ap-ios-stat"><div class="ap-ios-stat-n">{{ statusConfirmed ? ((status.today && status.today.reply_count) ?? '—') : '—' }}</div><div class="ap-ios-stat-l">今日回复</div></div>
           <div class="ap-ios-stat"><div class="ap-ios-stat-n">{{ statusConfirmed && status.today && status.today.checkin_success ? '✓' : '—' }}</div><div class="ap-ios-stat-l">今日签到</div></div>
           <div class="ap-ios-stat"><div class="ap-ios-stat-n">{{ statusConfirmed ? ((status.today && status.today.post_count) ?? '—') : '—' }}</div><div class="ap-ios-stat-l">今日发帖</div></div>
-          <div class="ap-ios-stat"><div class="ap-ios-stat-n" :style="{ color: !statusConfirmed ? 'var(--ios-secondary)' : cookie.valid ? 'var(--success, #28a56a)' : 'var(--warning, #b58118)' }">{{ !statusConfirmed ? '未确认' : cookie.exists ? (cookie.valid ? '有效' : '过期') : '无' }}</div><div class="ap-ios-stat-l">登录状态</div></div>
+          <div v-if="statusConfirmed && cookie.password_login" class="ap-ios-stat"><div class="ap-ios-stat-n">账密</div><div class="ap-ios-stat-l">登录方式</div></div>
+          <div v-else class="ap-ios-stat"><div class="ap-ios-stat-n" :style="{ color: !statusConfirmed ? 'var(--ios-secondary)' : cookie.valid ? 'var(--success, #28a56a)' : 'var(--warning, #b58118)' }">{{ !statusConfirmed ? '未确认' : cookie.exists ? (cookie.valid ? '已保存' : '过期') : '无' }}</div><div class="ap-ios-stat-l">登录状态</div></div>
         </div>
 
         <section v-if="statusConfirmed && status.user_info && status.user_info.user_group" class="ap-ios-card">
@@ -417,7 +418,6 @@ watch(() => [props.host.route?.path, props.host.route?.query?.view], () => { if 
                 <label class="ap-ios-row"><span>安全提问</span><select v-model="cfg.security_question_id" class="ap-ios-inp"><option v-for="o in SECURITY_QUESTIONS" :key="o.v" :value="o.v">{{ o.l }}</option></select></label>
                 <label class="ap-ios-row"><span>安全答案</span><input v-model="cfg.security_answer" class="ap-ios-inp" type="text" /></label>
               </div>
-              <p class="ap-ios-tip">可在「Cookie」页导入已登录的 storage_state。</p>
             </section>
           </template>
 
@@ -567,9 +567,9 @@ watch(() => [props.host.route?.path, props.host.route?.query?.view], () => { if 
             <button class="ap-ios-btn ap-ios-danger" :disabled="!cookie.exists" @click="deleteCookie">删除登录状态</button>
           </div>
         </section>
-        <section class="ap-ios-card">
+        <section v-if="!cookie.password_login" class="ap-ios-card">
           <div class="ap-ios-card-h">导入 storage_state</div>
-          <p class="ap-ios-tip">从本地浏览器/AWPulse 导出的 <code>storage_state.json</code> 全文粘贴到下方导入，可跳过账号登录、降低 Cloudflare 触发。</p>
+          <p class="ap-ios-tip">仅在未配置账号密码时使用已导入的会话。</p>
           <textarea v-model="cookieImport" class="ap-ios-inp ap-ios-json" rows="8" placeholder='粘贴 {"cookies":[...],"origins":[...]} JSON'></textarea>
           <div class="ap-ios-savebar"><button class="ap-ios-btn ap-ios-primary" @click="importCookie">导入</button></div>
         </section>

@@ -238,7 +238,7 @@ class PlaywrightAutoBot(BrowserMixin, AuthMixin, CheckinMixin, ReplyMixin):
             logged_in = False
             if self.is_cookie_valid():
                 logging.info("=" * 60)
-                logging.info("发现有效的登录状态")
+                logging.info("发现已保存的登录状态，等待官网核验")
                 logging.info("尝试使用已保存的登录状态...")
                 logging.info("=" * 60)
                 try:
@@ -248,16 +248,15 @@ class PlaywrightAutoBot(BrowserMixin, AuthMixin, CheckinMixin, ReplyMixin):
                         logging.info("登录状态验证成功！无需重新登录")
                         logged_in = True
                     else:
+                        if getattr(self, 'login_failure', ''):
+                            return False
                         if getattr(self, '_visit_confirmation_failed', False):
                             logging.error("官方访问确认尚未完成，保留登录状态并停止本轮")
                             return False
-                        logging.warning("登录状态已过期")
-                        self._cleanup_invalid_cookies()
+                        logging.warning("未确认登录，保留原会话，重新登录成功后再更新")
                 except Exception as e:
-                    logging.warning(f"验证登录状态失败: {e}")
-                    if getattr(self, '_visit_confirmation_failed', False):
-                        return False
-                    self._cleanup_invalid_cookies()
+                    logging.warning("登录状态核验异常（%s），保留原会话并停止本轮", type(e).__name__)
+                    return False
 
             if not logged_in:
                 logging.info("=" * 60)
@@ -268,6 +267,8 @@ class PlaywrightAutoBot(BrowserMixin, AuthMixin, CheckinMixin, ReplyMixin):
 
             logging.info("登录成功，等待 5-10 秒...")
             time.sleep(random.randint(5, 10))
+            if self.stop_flag():
+                return False
             return bool(self.run_auto_tasks())
         except Exception as e:
             logging.error(f"程序运行失败: {e}")

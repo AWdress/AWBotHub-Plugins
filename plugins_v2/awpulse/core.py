@@ -30,10 +30,16 @@ __plugin__ = {
 
     "name": "AWPulse 色花堂助手",
     "id": "awpulse",
-    "version": '2.1.3',
+    "version": '2.1.4',
     "author": "AWdress",
     "description": "色花堂论坛自动化：登录/每日签到/智能回复/平台AI回复与帖子过滤/自动发帖/消息统计。基于平台内置浏览器(headless)，定时运行+结果推送，自带 Vue 管理界面。",
     "changelog": (
+        'v2.1.4 修复账号密码自动登录\n'
+        '- 配置账号密码后，每轮从空白会话登录，不读取或覆盖已保存的 Cookie\n'
+        '- 登录验证码复用签到识别，换题最多 3 次；限频或停止后不再尝试\n'
+        '- 修复文字识别模式、提示目标误切分及验证结果过早判失败\n'
+        '- 同一表单内填写账号、密码和安全提问，仅提交一次，以官网真实状态确认登录\n'
+        '\n'
         'v2.1.3 适配业务操作统计\n'
         '- 按实际业务提交结果上报，空检查、已完成和去重不计数，附带状态通知不重复计数。\n'
         '- 需要 AWBotHub 2.0.5.3 或更新版本。\n'
@@ -284,12 +290,17 @@ def _stats(ctx):
 
 
 # ────────────────────────── 运行（整轮自动化） ──────────────────────────
-def _run_bot_sync(cfg: dict, base: str) -> bool:
+def _run_bot_sync(cfg: dict, base: str) -> tuple[bool, str]:
     """同步执行整轮：登录 → 回复 → 签到 → 发帖。跑在 to_thread 里，不碰事件循环。"""
     from ._core.playwright_auto_bot import PlaywrightAutoBot
     bot = PlaywrightAutoBot(config=cfg, data_dir=base)
     bot.stop_flag = lambda: _RUN["stop"]
-    return bool(bot.run())
+    if _RUN["task"] == "手动":
+        def on_slider(waiting):
+            _RUN["last_result"] = "正在自动处理官网登录验证码，完成后核验登录状态" if waiting else ""
+        bot.on_login_slider = on_slider
+    ok = bool(bot.run())
+    return ok, getattr(bot, "login_failure", "")
 
 
 async def _run(ctx, label: str) -> str:
@@ -323,7 +334,7 @@ async def _run(ctx, label: str) -> str:
     ctx.log.info("[AWPulse] 开始运行(%s)", label)
     ok = False
     try:
-        ok = await asyncio.to_thread(_run_bot_sync, cfg, base)
+        ok, login_failure = await asyncio.to_thread(_run_bot_sync, cfg, base)
     except Exception as e:  # noqa: BLE001
         ctx.log.error("[AWPulse] 运行异常：%s\n%s", e, traceback.format_exc())
         _RUN.update(running=False, finished_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -352,6 +363,8 @@ async def _run(ctx, label: str) -> str:
     except Exception:
         summary = "AWPulse · %s：%s" % (label, "完成" if ok else "失败")
 
+    if not ok and login_failure:
+        summary = f"AWPulse · {label}\n登录未完成：{login_failure}\n本轮未执行论坛任务"
     _RUN.update(running=False, finished_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                 last_result=summary)
     ctx.update_config({"last_run": _RUN["finished_at"]})
@@ -391,11 +404,13 @@ def _refresh_messages_sync(cfg: dict, base: str) -> dict:
                 time.sleep(2)
                 logged = bot.check_login_status()
             except Exception:
-                logged = False
+                return {"ok": False, "message": "会话核验异常，已保留原登录状态，请稍后重试"}
+            if getattr(bot, "login_failure", ""):
+                return {"ok": False, "message": bot.login_failure}
             if getattr(bot, "_visit_confirmation_failed", False):
                 return {"ok": False, "message": "官方访问确认尚未完成，已保留原登录状态，请稍后重试"}
         if not logged and not bot.login():
-            return {"ok": False, "message": "登录失败"}
+            return {"ok": False, "message": getattr(bot, "login_failure", "") or "登录失败"}
         # get_messages 返回 {success, messages:[...], total, unread}（不是列表）
         res = bot.message_service.get_messages(max_count=20) if bot.message_service else {}
         if not isinstance(res, dict):
@@ -427,21 +442,12 @@ def _read_messages_cache(ctx) -> dict:
 
 # ────────────────────────── Cookie(storage_state) 管理 ──────────────────────────
 def _cookie_status(ctx) -> dict:
-    path = _storage_state_path(ctx)
-    if not os.path.exists(path):
-        return {"exists": False, "valid": False, "message": "未导入登录状态"}
-    try:
-        days = (time.time() - os.path.getmtime(path)) / 86400.0
-        with open(path, "r", encoding="utf-8") as f:
-            cookies = json.load(f).get("cookies", [])
-        valid = days <= 7
-        return {
-            "exists": True, "valid": valid, "age_days": round(days, 1),
-            "cookie_count": len(cookies),
-            "message": ("有效（已保存 %.1f 天）" % days) if valid else ("已过期（%.1f 天）" % days),
-        }
-    except Exception as e:  # noqa: BLE001
-        return {"exists": True, "valid": False, "message": "读取失败：%s" % e}
+    from ._core.session_state import session_status
+    cfg = _effective_cfg(ctx)
+    if cfg.get("username") and cfg.get("password"):
+        return {"password_login": True, "exists": os.path.isfile(_storage_state_path(ctx)),
+                "valid": False, "message": "账号密码登录，不使用已保存的会话"}
+    return session_status(_storage_state_path(ctx), cfg["base_url"])
 
 
 # ────────────────────────── 定时任务注册 ──────────────────────────
@@ -643,14 +649,14 @@ async def setup(ctx):
             return {"ok": False, "message": "请粘贴 storage_state JSON 内容"}
         try:
             obj = raw if isinstance(raw, dict) else json.loads(raw)
-            if "cookies" not in obj:
+            if not isinstance(obj, dict) or not isinstance(obj.get("cookies"), list) or not obj["cookies"]:
                 return {"ok": False, "message": "内容不是有效的 storage_state（缺少 cookies）"}
             path = _storage_state_path(ctx)
-            with open(path, "w", encoding="utf-8") as f:
-                json.dump(obj, f, ensure_ascii=False, indent=2)
+            from ._core.session_state import write_state
+            write_state(path, obj)
             return {"ok": True, "message": "已导入 %d 个 cookie" % len(obj.get("cookies", []))}
-        except Exception as e:  # noqa: BLE001
-            return {"ok": False, "message": "解析失败：%s" % e}
+        except Exception:
+            return {"ok": False, "message": "无法导入登录状态，请检查 storage_state 格式和保存目录"}
 
     @ctx.on_api("/cookie/delete", methods=["POST"])
     async def _api_cookie_delete(req):

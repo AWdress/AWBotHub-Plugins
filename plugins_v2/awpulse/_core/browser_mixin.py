@@ -1,13 +1,12 @@
 # -*- coding: utf-8 -*-
 """浏览器生命周期管理 Mixin"""
 
-import json
 import logging as _logging
 logging = _logging.getLogger(__name__)
 import os
-import time
 
 import cloakbrowser
+from .session_state import session_status, write_state
 
 
 class BrowserMixin:
@@ -53,101 +52,58 @@ class BrowserMixin:
                 geoip=True,
             )
             
-            # 创建上下文
-            user_agent = self.browser_headers.get('user_agent')
-            
-            context_options = {
-                'user_agent': user_agent,
-                'viewport': {'width': 1920, 'height': 1080},
-                'locale': 'zh-CN',
-                'extra_http_headers': {
-                    'Accept-Language': self.browser_headers.get('accept_language', 'zh-CN,zh;q=0.9'),
-                }
-            }
-            
-            # 如果有保存的 storage state，加载它
-            if os.path.exists(self.storage_state_file) and self.is_cookie_valid():
-                try:
-                    context_options['storage_state'] = self.storage_state_file
-                    logging.info("使用已保存的登录状态创建浏览器上下文")
-                except Exception as e:
-                    logging.debug(f"加载storage state失败: {e}")
-            
-            self.context = self.browser.new_context(**context_options)
-            self.page = self.context.new_page()
-            
-            # 设置默认超时
-            self.page.set_default_timeout(30000)
-            
+            self._open_browser_context()
             logging.info("CloakBrowser 浏览器启动成功")
-            logging.debug(f"User-Agent: {user_agent}")
-            
-            # 初始化消息服务
-            self.init_message_service()
-            
             return True
             
         except Exception as e:
-            logging.error(f"浏览器启动失败: {e}")
-            import traceback
-            logging.debug(traceback.format_exc())
+            logging.error("浏览器启动失败（%s）", type(e).__name__)
             # launch() 成功而创建 Context/Page 失败时也必须释放 Browser，
             # 否则会占住平台治理的 CloakBrowser 免费会话席位。
             self.cleanup()
             return False
     
+    def _open_browser_context(self):
+        """配置账号密码后，每轮创建独立的空白上下文。"""
+        options = {
+            'user_agent': self.browser_headers.get('user_agent'),
+            'viewport': {'width': 1920, 'height': 1080},
+            'locale': 'zh-CN',
+            'extra_http_headers': {
+                'Accept-Language': self.browser_headers.get('accept_language', 'zh-CN,zh;q=0.9'),
+            },
+        }
+        if self.is_cookie_valid():
+            options['storage_state'] = self.storage_state_file
+            logging.info("使用已保存的登录状态创建浏览器上下文")
+        self.context = self.browser.new_context(**options)
+        self.page = self.context.new_page()
+        self.page.set_default_timeout(30000)
+        self.init_message_service()
+
     def is_cookie_valid(self):
-        """检查Cookie是否在有效期内"""
-        if not os.path.exists(self.storage_state_file):
+        """配置账号密码时不读取本地会话，消息刷新与整轮任务遵循同一规则。"""
+        if getattr(self, "username", "") and getattr(self, "password", ""):
             return False
-        
-        try:
-            file_time = os.path.getmtime(self.storage_state_file)
-            current_time = time.time()
-            days_old = (current_time - file_time) / 86400
-            
-            if days_old > 7:
-                logging.warning(f"Cookie已过期 ({days_old:.1f}天)")
-                return False
-            
-            logging.debug(f"Cookie有效 (已保存 {days_old:.1f}天)")
-            return True
-        except Exception as e:
-            logging.debug(f"Cookie检查失败: {e}")
-            return False
+        return session_status(self.storage_state_file, self.base_url)["valid"]
     
     def save_cookies(self):
         """保存登录状态"""
+        if getattr(self, "username", "") and getattr(self, "password", ""):
+            return False
         try:
             storage_state = self.context.storage_state()
             
-            with open(self.storage_state_file, 'w', encoding='utf-8') as f:
-                json.dump(storage_state, f, indent=2, ensure_ascii=False)
+            write_state(self.storage_state_file, storage_state)
             
             cookies = storage_state.get('cookies', [])
             logging.info(f"登录状态已保存 ({len(cookies)} 个cookies)")
             
-            # 检测关键cookie
-            key_cookies = ['cPNj_2132_auth', 'cPNj_2132_saltkey', 'cf_clearance']
-            found_keys = [c['name'] for c in cookies if c['name'] in key_cookies]
-            if found_keys:
-                logging.info(f"关键Cookie: {', '.join(found_keys)}")
-            
             return True
         except Exception as e:
-            logging.error(f"保存cookies失败: {e}")
+            logging.error("保存登录状态失败（%s）", type(e).__name__)
             return False
     
-    def _cleanup_invalid_cookies(self):
-        """清理无效的Cookie文件"""
-        try:
-            if os.path.exists(self.storage_state_file):
-                os.remove(self.storage_state_file)
-                logging.info("已清理无效Cookie文件")
-        except Exception as e:
-            logging.debug(f"清理Cookie失败: {e}")
-    
-
     def cleanup(self):
         """清理资源"""
         # 每项独立清理，确保 Page/Context 的异常不会阻止 Browser.close()。

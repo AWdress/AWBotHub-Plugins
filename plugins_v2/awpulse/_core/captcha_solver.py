@@ -8,6 +8,7 @@
 """
 
 import math
+import json
 import logging as _logging
 logging = _logging.getLogger(__name__)
 import random
@@ -15,6 +16,7 @@ import re
 import time
 from io import BytesIO
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import cv2
 import numpy as np
@@ -59,7 +61,9 @@ def _bezier_curve(p0, p1, p2, p3, steps):
 def generate_slide_track(distance):
     """贝塞尔三阶段轨迹: 加速 匀速 减速 + 高斯抖动 + 微回拉"""
     distance = int(round(distance))
-    if distance <= 0:
+    direction = -1 if distance < 0 else 1
+    distance = abs(distance)
+    if distance == 0:
         return [{'x': 0, 'y': 0, 't': 20}]
 
     mid1 = distance * random.uniform(0.55, 0.7)
@@ -89,6 +93,9 @@ def generate_slide_track(distance):
     pullback = distance - random.uniform(1, 4)
     track.append({'x': pullback, 'y': random.gauss(0, 0.5), 't': random.randint(30, 50)})
     track.append({'x': float(distance), 'y': random.gauss(0, 0.3), 't': random.randint(20, 35)})
+    if direction < 0:
+        for point in track:
+            point['x'] *= -1
     return track
 
 
@@ -102,6 +109,7 @@ class CaptchaSolver:
     def __init__(self, config=None):
         self.config = config or {}
         self._ocr = None
+        self._classifier = None
         self._verification_watch = None
 
     @staticmethod
@@ -112,8 +120,32 @@ class CaptchaSolver:
             resource_type = str(getattr(response.request, 'resource_type', '') or '').lower()
             if resource_type not in {'xhr', 'fetch'}:
                 return None
+            endpoint = urlsplit(url)
+            query = parse_qs(endpoint.query)
+            official = endpoint.path == '/misc.php' and query.get('mod') == ['captcha']
+            if official and query.get('action') != ['check']:
+                # 获取题图同样返回 code=200，不能误当成验证通过。
+                return None
             text = str(response.text() or '')[:8000]
         except Exception:
+            return None
+        if official:
+            # 官网 dialog.js：check 的成功条件是 data=ok 且有 ticket，
+            # 422/410 为答错/过期并自动换题。HTTP 200 本身不是验证成功。
+            if str(getattr(response.request, 'method', '')).upper() != 'POST':
+                return None
+            try:
+                payload = json.loads(text)
+            except (TypeError, ValueError):
+                return None
+            if not isinstance(payload, dict):
+                return None
+            if payload.get('code') in (410, 422, 429):
+                return False
+            if (getattr(response, 'status', None) == 200
+                    and payload.get('code') == 200 and payload.get('data') == 'ok'
+                    and isinstance(payload.get('ticket'), str) and payload['ticket'].strip()):
+                return True
             return None
         lowered = text.casefold()
         relevant = any(token in url for token in ('captcha', 'verify', 'validate', 'dd_sign', 'go-captcha'))
@@ -137,14 +169,57 @@ class CaptchaSolver:
         return None
 
     def _start_verification_watch(self, page):
-        watch = {'results': []}
+        watch = {'results': [], 'submitted': False, 'limited': False,
+                 'active': True, 'observed_requests': []}
+        self._last_verification_watch = None
+
+        def _official_check_url(value):
+            try:
+                endpoint = urlsplit(str(value or '').lower())
+                query = parse_qs(endpoint.query)
+                return (endpoint.path == '/misc.php' and query.get('mod') == ['captcha']
+                        and query.get('action') == ['check'])
+            except Exception:
+                return False
+
+        def _on_request(request):
+            if not watch['active']:
+                return
+            if str(getattr(request, 'resource_type', '')).lower() not in {'xhr', 'fetch'}:
+                return
+            # 兼容接口可能要读取回执才知道用途；仅保存本轮请求对象，不读请求正文。
+            if not any(request is known for known in watch['observed_requests']):
+                watch['observed_requests'].append(request)
+            if (_official_check_url(getattr(request, 'url', ''))
+                    and str(getattr(request, 'method', '')).upper() == 'POST'):
+                watch['submitted'] = True
 
         def _on_response(response):
+            if not watch['active']:
+                return
+            request = getattr(response, 'request', None)
+            # 官方及兼容回执均须属于本轮，拒绝启动监听前已发出的迟到请求。
+            if not any(request is known for known in watch['observed_requests']):
+                return
+            official = _official_check_url(getattr(response, 'url', ''))
+            if official:
+                watch['limited'] = watch['limited'] or getattr(response, 'status', None) == 429
+                try:
+                    payload = json.loads(str(response.text() or '')[:8000])
+                    if isinstance(payload, dict) and payload.get('code') == 429:
+                        watch['limited'] = True
+                except Exception:
+                    pass
             result = self._classify_verification_response(response)
             if result is not None:
                 watch['results'].append(result)
                 logging.info("验证码服务端结果：%s", "通过" if result else "未通过")
 
+        try:
+            page.on('request', _on_request)
+            watch['request_callback'] = _on_request
+        except Exception:
+            watch['request_callback'] = None
         try:
             page.on('response', _on_response)
             watch['callback'] = _on_response
@@ -154,21 +229,32 @@ class CaptchaSolver:
         return watch
 
     def _stop_verification_watch(self, page, watch):
-        callback = watch.get('callback') if watch else None
-        if callback:
-            try:
-                page.remove_listener('response', callback)
-            except Exception:
-                pass
+        if watch is not None:
+            watch['active'] = False
+            for event, key in (('request', 'request_callback'), ('response', 'callback')):
+                callback = watch.get(key)
+                if callback:
+                    try:
+                        page.remove_listener(event, callback)
+                    except Exception:
+                        pass
+                watch[key] = None
+            # 调用方只需内存中的提交/限频/结果状态，不保留请求正文或页面引用。
+            watch.get('observed_requests', []).clear()
+            self._last_verification_watch = watch
         if self._verification_watch is watch:
             self._verification_watch = None
 
     def _init_ddddocr(self):
-        if self._ocr is not None:
+        if self._ocr is not None and self._classifier is not None:
             return
         if ddddocr is None:
             raise RuntimeError('ddddocr not installed')
-        self._ocr = ddddocr.DdddOcr(det=True, ocr=True, show_ad=False)
+        if self._ocr is None:
+            self._ocr = ddddocr.DdddOcr(det=True, ocr=False, show_ad=False)
+        if self._classifier is None:
+            # ddddocr 的检测模式不能调用 classification，点选文字须使用独立识别实例。
+            self._classifier = ddddocr.DdddOcr(det=False, ocr=True, show_ad=False)
 
     def is_available(self):
         try:
@@ -278,16 +364,18 @@ class CaptchaSolver:
             return False
         return self._wait_captcha_closed(page)
 
-    def _wait_captcha_closed(self, page, timeout=6.0):
+    def _wait_captcha_closed(self, page, timeout=12.0):
         """验证码真正通过的标志: wrapper 持续消失, 而不是失败后被重置成新一题
         失败时 go-captcha 会关闭旧 wrapper 短暂不可见, 然后重新显示新题
         所以需要等更久, 并要求连续多次检测都不可见才判定成功
         """
-        deadline = time.time() + timeout
+        # 官网 check 请求允许等待 10 秒；预算还要覆盖回执后的消失确认。
+        # 正常成功/失败会提前返回，不固定等待整个预算。
+        deadline = time.monotonic() + timeout
         consecutive_gone = 0
         required = 5  # 连续 5 次 (>= 1.5s) 都不可见才算真消失
 
-        while time.time() < deadline:
+        while time.monotonic() < deadline:
             results = (self._verification_watch or {}).get('results', [])
             if False in results:
                 return False
@@ -302,16 +390,20 @@ class CaptchaSolver:
                     except Exception:
                         visible = False
                     if visible:
-                        # wrapper 又出现了, 说明只是被重置成新一题, 不是真通过
-                        return False
-                    consecutive_gone += 1
+                        # 提交结果尚未返回时仍会显示原题，不能立即重试。
+                        # 重新出现也须清零，不能把短暂卸载当成通过。
+                        consecutive_gone = 0
+                    else:
+                        consecutive_gone += 1
                 if consecutive_gone >= required and True in results:
                     return True
             except Exception:
                 consecutive_gone += 1
                 if consecutive_gone >= required and True in results:
                     return True
-            time.sleep(0.3)
+            remaining = deadline - time.monotonic()
+            if remaining > 0:
+                time.sleep(min(0.3, remaining))
         # 没拿到明确的服务端成功响应时返回 False。调用方会重新检测验证码是否仍可见，
         # 并最终以签到页状态为准，避免把弹窗短暂消失误报成通过。
         return False
@@ -398,7 +490,7 @@ class CaptchaSolver:
         return pos[0] if pos else None
 
     def _detect_gap_2d(self, target_bytes, background_bytes, tile_rect=None):
-        """返回 (gap_x, gap_y) 缺口中心坐标 (图像像素)"""
+        """返回缺口左上角 (gap_x, gap_y)，单位为背景截图像素。"""
         if not target_bytes:
             return None
         bg_for_match = self._mask_tile_in_bg(background_bytes, tile_rect) if tile_rect else background_bytes
@@ -411,28 +503,51 @@ class CaptchaSolver:
         except Exception:
             pass
 
-        # 方法2: ddddocr slide_match (只返回 x, y 取 tile 高度中心)
+        # 方法2: ddddocr 1.6 的 target_x/target_y 是中心，先统一为左上角。
         try:
             self._init_ddddocr()
             res = self._ocr.slide_match(target_bytes, bg_for_match, simple_target=True)
             if isinstance(res, dict):
-                x = res.get('target_x') or (res.get('target', [None])[0])
-                y = res.get('target_y') or (res.get('target', [None, None])[1] if len(res.get('target', [])) > 1 else None)
-                if x is not None and x > 0:
-                    cand_x = int(x)
-                    if tile_rect and abs(cand_x - (tile_rect[0] + tile_rect[2] // 2)) < tile_rect[2] // 2:
-                        pass
-                    else:
-                        tgt_arr = cv2.imdecode(np.frombuffer(target_bytes, np.uint8), cv2.IMREAD_GRAYSCALE)
-                        cand_y = int(y) if y else (tile_rect[1] + tile_rect[3] // 2 if tile_rect else (tgt_arr.shape[0] // 2 if tgt_arr is not None else 0))
-                        return (cand_x, cand_y)
+                target = res.get('target')
+                legacy_bbox = isinstance(target, (list, tuple)) and len(target) >= 4
+                explicit_center = res.get('target_x') is not None and res.get('target_y') is not None
+                if legacy_bbox:
+                    # 旧版 target_x/target_y 是裁图偏移，不是目标中心，优先取边界框。
+                    x, y = target[:2]
+                elif explicit_center:
+                    x, y = res['target_x'], res['target_y']
+                elif isinstance(target, (list, tuple)) and len(target) >= 2:
+                    x, y = target[:2]
+                else:
+                    return None
+                tgt_arr = cv2.imdecode(np.frombuffer(target_bytes, np.uint8), cv2.IMREAD_GRAYSCALE)
+                bg_arr = cv2.imdecode(np.frombuffer(background_bytes, np.uint8), cv2.IMREAD_GRAYSCALE)
+                if tgt_arr is None or bg_arr is None:
+                    return None
+                tgt_h, tgt_w = tgt_arr.shape
+                # 旧版四值 target 是边界框；新版两值 target 是中心点。
+                if not legacy_bbox:
+                    x, y = float(x) - tgt_w // 2, float(y) - tgt_h // 2
+                else:
+                    x, y = float(x), float(y)
+                if not (math.isfinite(x) and math.isfinite(y)):
+                    return None
+                cand_x, cand_y = int(round(x)), int(round(y))
+                if not (0 <= cand_x <= bg_arr.shape[1] - tgt_w and
+                        0 <= cand_y <= bg_arr.shape[0] - tgt_h):
+                    return None
+                if tile_rect:
+                    tx, ty, tw, th = tile_rect
+                    if abs(cand_x - tx) < tw / 2 and abs(cand_y - ty) < th / 2:
+                        return None
+                return (cand_x, cand_y)
         except Exception:
             pass
 
         return None
 
     def _cv2_edge_match_2d(self, target_bytes, background_bytes, tile_rect=None):
-        """OpenCV Canny 边缘检测 + matchTemplate, 返回 (center_x, center_y)"""
+        """多尺度轮廓定位，至少两种尺度一致才返回缺口左上角。"""
         bg_arr = cv2.imdecode(np.frombuffer(background_bytes, np.uint8), cv2.IMREAD_GRAYSCALE)
         tgt_arr = cv2.imdecode(np.frombuffer(target_bytes, np.uint8), cv2.IMREAD_GRAYSCALE)
         if bg_arr is None or tgt_arr is None:
@@ -442,23 +557,40 @@ class CaptchaSolver:
         if tgt_h > bg_h or tgt_w > bg_w:
             return None
 
-        bg_edge = cv2.Canny(cv2.GaussianBlur(bg_arr, (5, 5), 0), 50, 150)
-        tgt_edge = cv2.Canny(cv2.GaussianBlur(tgt_arr, (5, 5), 0), 50, 150)
+        peaks = []
+        for blur_size in (0, 3, 5):
+            bg = cv2.GaussianBlur(bg_arr, (blur_size, blur_size), 0) if blur_size else bg_arr
+            tgt = cv2.GaussianBlur(tgt_arr, (blur_size, blur_size), 0) if blur_size else tgt_arr
+            bg_edge = cv2.Canny(bg, 50, 150)
+            tgt_edge = cv2.Canny(tgt, 50, 150)
+            if not np.any(tgt_edge):
+                continue
+            if tile_rect:
+                tx, ty, tw, th = tile_rect
+                pad = 4
+                x1 = max(0, tx - pad); y1 = max(0, ty - pad)
+                x2 = min(bg_w, tx + tw + pad); y2 = min(bg_h, ty + th + pad)
+                bg_edge[y1:y2, x1:x2] = 0
+            result = cv2.matchTemplate(bg_edge, tgt_edge, cv2.TM_CCOEFF_NORMED)
+            _, max_val, _, max_loc = cv2.minMaxLoc(result)
+            if math.isfinite(max_val) and max_val >= 0.2:
+                peaks.append((int(max_loc[0]), int(max_loc[1])))
 
-        if tile_rect:
-            tx, ty, tw, th = tile_rect
-            pad = 4
-            x1 = max(0, tx - pad); y1 = max(0, ty - pad)
-            x2 = min(bg_w, tx + tw + pad); y2 = min(bg_h, ty + th + pad)
-            bg_edge[y1:y2, x1:x2] = 0
+        def agrees(first, second):
+            return abs(first[0] - second[0]) <= 3 and abs(first[1] - second[1]) <= 3
 
-        result = cv2.matchTemplate(bg_edge, tgt_edge, cv2.TM_CCOEFF_NORMED)
-        _, max_val, _, max_loc = cv2.minMaxLoc(result)
-        if max_val < 0.2:
+        pairs = [(first, second) for index, first in enumerate(peaks)
+                 for second in peaks[index + 1:] if agrees(first, second)]
+        if len(peaks) == 3 and all(agrees(peaks[i], peaks[j]) for i in range(3) for j in range(i + 1, 3)):
+            consensus = peaks
+        elif len(pairs) == 1:
+            consensus = pairs[0]
+        else:
+            # 单尺度低分假峰，或互相矛盾的重叠二元组，均交给备用识别器。
             return None
-        # 返回匹配区域的左上角 + 半个 tile 宽高 = 中心
-        # go-captcha tile 的 left/top 是左上角对齐, 所以返回左上角
-        return (int(max_loc[0]), int(max_loc[1]))
+        # go-captcha tile 的 left/top 是左上角对齐，与拖拽坐标计算保持一致。
+        return (int(round(float(np.median([point[0] for point in consensus])))),
+                int(round(float(np.median([point[1] for point in consensus])))))
 
     def _drag_by_displacement(self, page, gap_x):
         try:
@@ -468,20 +600,32 @@ class CaptchaSolver:
             tile_box = tile_loc.bounding_box()
             bg_loc = page.locator('img.gc-picture').first
             bg_box = bg_loc.bounding_box()
-            if not tile_box or not bg_box:
+            body_box = page.locator('div.gc-body').first.bounding_box()
+            handle_box = page.locator('div.gc-drag-block').first.bounding_box()
+            track_box = page.locator('div.gc-drag-slide-bar').first.bounding_box()
+            if not all((tile_box, bg_box, body_box, handle_box, track_box)):
                 return False
             bg_img = Image.open(BytesIO(bg_loc.screenshot()))
             scale_x = bg_box['width'] / bg_img.width
-            # gap_x 是缺口左上角 x (图像像素), 转为屏幕坐标
-            gap_screen_x = bg_box['x'] + gap_x * scale_x
-            # tile 当前左上角屏幕坐标
-            tile_screen_x = tile_box['x']
-            displacement = gap_screen_x - tile_screen_x
-
-            handle = page.locator('div.gc-drag-block').first
-            handle_box = handle.bounding_box()
-            if not handle_box:
+            # 官网 SlideComponent: thumbLeft = B + H * (X - N - B) / (X - G)。
+            # X=容器宽，N=拼图宽，B=当前拼图left，G=手柄宽，H=手柄目标left。
+            # 所有尺寸先统一到屏幕坐标，不能把拼图位移直接当成手柄位移。
+            width = body_box['width']
+            tile_left = tile_box['x'] - body_box['x']
+            remaining = width - tile_box['width'] - tile_left
+            travel = width - handle_box['width']
+            target_left = bg_box['x'] + gap_x * scale_x - body_box['x']
+            handle_left = handle_box['x'] - track_box['x']
+            values = (width, tile_left, remaining, travel, target_left, handle_left, scale_x)
+            if not all(math.isfinite(value) for value in values):
                 return False
+            if remaining <= 0 or travel <= 0 or scale_x <= 0:
+                return False
+            target_handle_left = (target_left - tile_left) * travel / remaining
+            if not 0 <= target_handle_left <= travel:
+                return False
+            # 官网 mousedown 会把当前手柄left计入H，非零起点时须扣除，支持反向调整。
+            displacement = target_handle_left - handle_left
             start_x = handle_box['x'] + handle_box['width'] / 2
             start_y = handle_box['y'] + handle_box['height'] / 2
             return self._drag_by_track(page, start_x, start_y, start_x + displacement, start_y)
@@ -519,23 +663,24 @@ class CaptchaSolver:
         """2D 拖拽: 同时有 x 和 y 方向位移"""
         page.mouse.move(start_x, start_y)
         time.sleep(random.uniform(0.08, 0.16))
-        page.mouse.down()
+        try:
+            page.mouse.down()
+            dx = end_x - start_x
+            dy = end_y - start_y
+            num_steps = max(15, int(abs(dx) / 8))
+            for i in range(1, num_steps + 1):
+                progress = i / num_steps
+                # ease-in-out
+                t = progress * progress * (3 - 2 * progress)
+                cx = start_x + dx * t + random.gauss(0, 0.8)
+                cy = start_y + dy * t + random.gauss(0, 0.8)
+                page.mouse.move(cx, cy, steps=2)
+                time.sleep(random.uniform(0.01, 0.025))
 
-        dx = end_x - start_x
-        dy = end_y - start_y
-        num_steps = max(15, int(abs(dx) / 8))
-        for i in range(1, num_steps + 1):
-            progress = i / num_steps
-            # ease-in-out
-            t = progress * progress * (3 - 2 * progress)
-            cx = start_x + dx * t + random.gauss(0, 0.8)
-            cy = start_y + dy * t + random.gauss(0, 0.8)
-            page.mouse.move(cx, cy, steps=2)
-            time.sleep(random.uniform(0.01, 0.025))
-
-        page.mouse.move(end_x, end_y, steps=3)
-        time.sleep(random.uniform(0.05, 0.1))
-        page.mouse.up()
+            page.mouse.move(end_x, end_y, steps=3)
+            time.sleep(random.uniform(0.05, 0.1))
+        finally:
+            page.mouse.up()
         time.sleep(random.uniform(0.3, 0.6))
         return True
 
@@ -563,15 +708,14 @@ class CaptchaSolver:
             if not header_bytes:
                 return False
 
-            boxes = self._ocr.detection(bg_bytes)
-            if not boxes or len(boxes) < 2:
-                return False
-
             templates = self._split_header_icons(header_bytes)
             if not templates:
                 return False
 
             bg_img = Image.open(BytesIO(bg_bytes))
+            boxes = self._distinct_click_boxes(
+                self._ocr.detection(bg_bytes), bg_img.width, bg_img.height,
+            )
             candidates = []
             for box in boxes:
                 x1, y1, x2, y2 = box[0], box[1], box[2], box[3]
@@ -589,24 +733,18 @@ class CaptchaSolver:
 
             scale_x = bg_box['width'] / bg_img.width
             scale_y = bg_box['height'] / bg_img.height
-            used = set()
             click_positions = []
-            for tpl in templates:
-                best_idx, best_score = -1, -1.0
-                for i, cand in enumerate(candidates):
-                    if i in used:
-                        continue
-                    score = self._template_similarity(tpl, cand['feat'])
-                    if score > best_score:
-                        best_score = score
-                        best_idx = i
-                if best_idx < 0:
-                    return False
-                used.add(best_idx)
+            matched_indices = self._match_icon_candidates(templates, candidates)
+            if matched_indices is None:
+                logging.warning("图片点选验证码匹配可信度不足或存在歧义，本轮不提交")
+                return False
+            for best_idx in matched_indices:
                 cand = candidates[best_idx]
                 px = bg_box['x'] + cand['cx'] * scale_x
                 py = bg_box['y'] + cand['cy'] * scale_y
                 click_positions.append((px, py))
+            if len(set(click_positions)) != len(click_positions):
+                return False
 
             for px, py in click_positions:
                 page.mouse.click(px, py)
@@ -622,35 +760,101 @@ class CaptchaSolver:
         finally:
             self._stop_verification_watch(page, watch)
 
+    def _match_icon_candidates(self, templates, candidates):
+        """拒绝低相关、相近分数或重复目标；阈值是保守提交门槛，不是通过率。"""
+        if not templates or len(candidates) < len(templates):
+            return None
+        selected = []
+        for tpl in templates:
+            scores = [self._template_similarity(tpl, candidate['feat']) for candidate in candidates]
+            if not all(math.isfinite(score) for score in scores):
+                return None
+            ranked = sorted(range(len(scores)), key=lambda index: scores[index], reverse=True)
+            best = ranked[0]
+            if scores[best] < 0.35:
+                return None
+            if len(ranked) > 1:
+                margin = scores[best] - scores[ranked[1]]
+                if margin < 0.08 and not math.isclose(margin, 0.08, rel_tol=0, abs_tol=1e-12):
+                    return None
+            if best in selected:
+                return None
+            selected.append(best)
+        return selected
+
     def _split_header_icons(self, header_bytes):
-        """提示图横向均分: 检测非空白列, 按等距切成 N 个图标"""
+        """由检测中心间距确认完整提示图的等距槽位，不按干扰线宽度猜数量。"""
         arr = cv2.imdecode(np.frombuffer(header_bytes, np.uint8), cv2.IMREAD_GRAYSCALE)
         if arr is None:
             return []
-        h = arr.shape[0]
-        # 列方差: 找有内容的列范围
-        col_std = arr.std(axis=0)
-        active_cols = np.where(col_std > 5)[0]
-        if len(active_cols) < 4:
+        h, width = arr.shape[:2]
+        if h < 8 or width < 16:
             return []
-        left, right = int(active_cols[0]), int(active_cols[-1]) + 1
-
-        # 估算图标个数: 约高度的整数倍
-        approx_count = max(2, min(6, round((right - left) / max(1, h))))
-        seg_w = (right - left) // approx_count
+        try:
+            detected = self._ocr.detection(header_bytes)
+            detected = [] if detected is None else list(detected)
+        except Exception as exc:
+            logging.debug("检测验证码提示图失败（%s）", type(exc).__name__)
+            return []
+        boxes = []
+        for box in detected:
+            try:
+                coordinates = np.asarray(box, dtype=np.float64)
+            except (TypeError, ValueError):
+                return []
+            if coordinates.shape != (4,) or not np.isfinite(coordinates).all():
+                return []
+            x1, y1, x2, y2 = coordinates
+            if not (0 <= x1 < x2 <= width and 0 <= y1 < y2 <= h):
+                return []
+            if x2 - x1 >= 6 and y2 - y1 >= 8:
+                boxes.append((x1, y1, x2, y2))
+        if not 2 <= len(boxes) <= 6:
+            return []
+        boxes.sort(key=lambda box: (box[0] + box[2]) / 2)
+        centers = np.array([(box[0] + box[2]) / 2 for box in boxes])
+        gaps = np.diff(centers)
+        spacing = float(np.median(gaps))
+        if spacing <= 0:
+            return []
+        count = round(width / spacing)
+        if not len(boxes) <= count <= 6:
+            return []
+        slot_width = width / count
+        slots = np.floor(centers / slot_width).astype(int)
+        # 漏掉一项时可以补齐对应槽；重复、跨槽或不规则间距不能猜成新目标。
+        if len(set(slots)) != len(slots) or np.any(slots < 0) or np.any(slots >= count):
+            return []
+        if np.any(np.abs(gaps - np.diff(slots) * slot_width) > slot_width * 0.25):
+            return []
+        offsets = centers - (slots + 0.5) * slot_width
+        if abs(float(np.median(offsets))) > slot_width * 0.4:
+            return []
+        if np.any(np.abs(offsets - np.median(offsets)) > slot_width * 0.25):
+            return []
+        if any(box[2] - box[0] > slot_width * 1.1 for box in boxes):
+            return []
+        y_centers = [(box[1] + box[3]) / 2 for box in boxes]
+        if max(y_centers) - min(y_centers) > h * 0.5:
+            return []
+        by_slot = dict(zip(slots, boxes))
         templates = []
-        for i in range(approx_count):
-            x1 = left + i * seg_w
-            x2 = left + (i + 1) * seg_w if i < approx_count - 1 else right
-            crop = arr[:, x1:x2]
-            # 去除上下空白
-            row_std = crop.std(axis=1)
-            active_rows = np.where(row_std > 5)[0]
-            if len(active_rows) > 2:
-                top, bot = int(active_rows[0]), int(active_rows[-1]) + 1
-                crop = crop[top:bot, :]
-            if crop.size == 0:
-                continue
+        for index in range(count):
+            box = by_slot.get(index)
+            if box is not None:
+                x1, y1, x2, y2 = box
+                crop = arr[max(0, int(y1) - 1):min(h, math.ceil(y2) + 1),
+                           max(0, int(x1) - 1):min(width, math.ceil(x2) + 1)]
+            else:
+                left, right = round(index * slot_width), round((index + 1) * slot_width)
+                crop = arr[:, left:right]
+                rows = np.flatnonzero(crop.std(axis=1) > 5)
+                columns = np.flatnonzero(crop.std(axis=0) > 5)
+                if len(rows) < 8 or len(columns) < 6:
+                    return []
+                crop = crop[rows[0]:rows[-1] + 1, columns[0]:columns[-1] + 1]
+            if crop.size == 0 or float(crop.std()) < 5:
+                return []
             templates.append(cv2.resize(crop, (40, 40)))
         return templates
 
@@ -681,54 +885,34 @@ class CaptchaSolver:
             if not bg_bytes or not bg_box:
                 return False
 
-            boxes = self._ocr.detection(bg_bytes)
-            if not boxes:
-                return False
-
             words = self._extract_click_words(page)
             if not words:
                 logging.warning("点选验证码未识别出提示文字，放弃本轮以等待新题")
                 return False
 
             bg_img = Image.open(BytesIO(bg_bytes))
+            boxes = self._distinct_click_boxes(
+                self._ocr.detection(bg_bytes), bg_img.width, bg_img.height,
+            )
+            if len(boxes) < len(words):
+                logging.warning("点选验证码有效目标框不足，本轮不提交")
+                return False
             candidates = []
             for box in boxes:
                 x1, y1, x2, y2 = box[0], box[1], box[2], box[3]
-                if x2 - x1 < 8 or y2 - y1 < 8:
-                    continue
                 crop = bg_img.crop((x1, y1, x2, y2))
                 buf = BytesIO()
                 crop.save(buf, format='PNG')
-                text = self._ocr.classification(buf.getvalue()).strip()
+                text = self._classifier.classification(buf.getvalue()).strip()
                 cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
                 candidates.append((cx, cy, text))
 
-            # 按提示文字的顺序点击。每个目标必须匹配成功；缺一个就放弃本轮，
-            # 不能像旧逻辑那样把所有检测框依次点一遍，否则会白白消耗验证码次数。
-            selected = []
-            for word in words:
-                matched = None
-                # 优先精确匹配，再接受 OCR 返回的短字符串中包含目标字。
-                for exact_only in (True, False):
-                    for cx, cy, text in candidates:
-                        if (cx, cy) in selected:
-                            continue
-                        normalized = self._normalize_candidate_text(text)
-                        if not normalized:
-                            continue
-                        ok = normalized == word if exact_only else word in normalized
-                        if ok:
-                            matched = (cx, cy)
-                            break
-                    if matched:
-                        break
-                if not matched:
-                    logging.warning(
-                        "点选验证码目标“%s”未匹配，候选=%s",
-                        word, [self._normalize_candidate_text(item[2]) for item in candidates],
-                    )
-                    return False
-                selected.append(matched)
+            # 必须有唯一的完整匹配，不能因贪心占用候选而漏字，
+            # 也不能在多个同样可信的顺序之间盲猜并提交。
+            selected = self._match_click_words(words, candidates)
+            if selected is None:
+                logging.warning("点选验证码目标匹配不完整或存在歧义，本轮不提交")
+                return False
 
             # 转换为屏幕坐标并点击
             scale_x = bg_box['width'] / bg_img.width
@@ -749,12 +933,117 @@ class CaptchaSolver:
         finally:
             self._stop_verification_watch(page, watch)
 
+    @staticmethod
+    def _distinct_click_boxes(boxes, width, height):
+        """校验检测框，并合并同一字形的重叠检测；不合并真正分离的同字。"""
+        valid = []
+        if boxes is None:
+            return valid
+        for box in boxes:
+            try:
+                values = np.asarray(box, dtype=np.float64)
+                if values.shape != (4,) or not np.isfinite(values).all():
+                    continue
+                x1, y1, x2, y2 = values
+                if not (0 <= x1 < x2 <= width and 0 <= y1 < y2 <= height):
+                    continue
+                x1, y1, x2, y2 = math.floor(x1), math.floor(y1), math.ceil(x2), math.ceil(y2)
+                if x2 - x1 < 8 or y2 - y1 < 8:
+                    continue
+                valid.append((x1, y1, x2, y2))
+            except (TypeError, ValueError, OverflowError):
+                continue
+        # 保留完整的字形框，避免同一对象的两个近似中心被当成两个目标。
+        valid.sort(key=lambda b: -((b[2] - b[0]) * (b[3] - b[1])))
+        distinct = []
+        for box in valid:
+            area = (box[2] - box[0]) * (box[3] - box[1])
+            duplicate = False
+            for kept in distinct:
+                overlap = max(0, min(box[2], kept[2]) - max(box[0], kept[0])) * max(
+                    0, min(box[3], kept[3]) - max(box[1], kept[1]),
+                )
+                smaller = min(area, (kept[2] - kept[0]) * (kept[3] - kept[1]))
+                if overlap / smaller >= 0.7:
+                    duplicate = True
+                    break
+            if not duplicate:
+                distinct.append(box)
+        return distinct
+
+    def _match_click_words(self, words, candidates):
+        """求唯一最优完整匹配：优先精确 OCR，相同目标的排列视为等价。"""
+        if not words or len(candidates) < len(words):
+            return None
+        normalized = [self._normalize_candidate_text(item[2]) for item in candidates]
+        choices = []
+        for word in words:
+            matches = [(index, int(text != word)) for index, text in enumerate(normalized)
+                       if text and word in text]
+            if not matches:
+                return None
+            choices.append(sorted(matches, key=lambda item: (item[1], item[0])))
+
+        best_cost = len(words) + 1
+        best_assignment = None
+        best_signatures = set()
+        assignment = []
+        used = set()
+        visited = 0
+        exhausted = False
+        floor_cost = sum(min(cost for _, cost in options) for options in choices)
+
+        def search(position, cost):
+            nonlocal best_cost, best_assignment, visited, exhausted
+            visited += 1
+            # OCR 噪声可能产生大量模糊候选，穷举必须有界；预算耗尽时不猜答案。
+            if visited > 4096:
+                exhausted = True
+                return
+            if cost > best_cost or (len(best_signatures) > 1 and best_cost == floor_cost):
+                return
+            if position == len(words):
+                groups = {}
+                for word, index in zip(words, assignment):
+                    groups.setdefault(word, []).append(index)
+                signature = tuple(sorted((word, tuple(sorted(indices))) for word, indices in groups.items()))
+                if cost < best_cost:
+                    best_cost = cost
+                    best_signatures.clear()
+                    best_assignment = list(assignment)
+                best_signatures.add(signature)
+                return
+            previous_same = next((i for i in range(position - 1, -1, -1)
+                                  if words[i] == words[position]), None)
+            for index, penalty in choices[position]:
+                if index in used or (previous_same is not None and index <= assignment[previous_same]):
+                    continue
+                used.add(index)
+                assignment.append(index)
+                search(position + 1, cost + penalty)
+                assignment.pop()
+                used.remove(index)
+                if exhausted:
+                    return
+
+        search(0, 0)
+        if exhausted or best_assignment is None or len(best_signatures) != 1:
+            return None
+        selected = [(candidates[index][0], candidates[index][1]) for index in best_assignment]
+        # 相交或异常检测框可能不满足面积去重阈值，但最终落点仍不能重复。
+        return selected if len(set(selected)) == len(selected) else None
+
     def _extract_click_hint(self, page):
-        hint = self._get_visible_text(page, [
+        for selector in (
             'div.gc-word', 'div.gc-header', 'div.gc-tips',
             'div.gc-head', 'div.gc-info',
-        ])
-        return re.sub(r'\s+', ' ', hint).strip() if hint else ''
+        ):
+            hint = self._get_visible_text(page, [selector])
+            hint = re.sub(r'\s+', ' ', hint).strip() if hint else ''
+            # 较早的节点可能只有操作说明，不能遮蔽后面的真实目标。
+            if self._normalize_words(hint):
+                return hint
+        return ''
 
     def _extract_click_words(self, page):
         """读取点选顺序：优先 DOM 文本，取不到时 OCR 提示小图。"""
@@ -773,34 +1062,64 @@ class CaptchaSolver:
                 image_bytes = locator.screenshot()
                 if not image_bytes:
                     continue
-                recognized = self._ocr.classification(image_bytes).strip()
-                words = self._normalize_words(recognized)
+                recognized = self._classifier.classification(image_bytes).strip()
+                # 独立提示图是目标本身；其中的“请”“验证”“click”也可能是目标，
+                # 不应再按完整操作说明删除。整块容器截图则仍须解析说明前缀。
+                words = self._normalize_words(recognized, raw_targets=selector != 'div.gc-word')
                 if words:
                     logging.info("点选验证码提示识别：%s", " ".join(words))
                     return words
             except Exception as exc:
-                logging.debug("读取点选验证码提示图失败（%s）: %s", selector, exc)
+                logging.debug("读取点选验证码提示图失败（%s，%s）", selector, type(exc).__name__)
         return []
 
-    def _normalize_words(self, hint):
+    def _normalize_words(self, hint, *, raw_targets=False):
         if not hint:
             return []
-        text = str(hint)
-        # go-captcha 常见提示为“请依次点击春花秋月”，目标汉字之间不一定有空格。
-        # 先移除指令用语，再把连续中文拆成单字，保留原始点击顺序。
-        text = re.sub(
-            r'(?i)please|tap|click|请选择|请依次|依次|按照顺序|按顺序|顺序|点击|选出|完成|验证|文字|字符|下图|图中|请',
-            ' ', text,
-        )
-        tokens = re.findall(r'[\u3400-\u9fff]|[A-Za-z0-9]+', text)
-        words = []
-        for token in tokens:
-            if re.fullmatch(r'[\u3400-\u9fff]', token):
-                words.append(token)
-            else:
-                # 英文/数字点选也按单字符顺序处理；验证码目标通常是单个字形。
-                words.extend(list(token.casefold()))
-        return words
+        text = re.sub(r'\s+', ' ', str(hint)).strip()
+        if not raw_targets:
+            # 只移除开头完整的操作短语；绝不全局删除与指令同形的目标字。
+            chinese = re.match(
+                r'^(?:请(?:您|先)?\s*)?(?:(?:按(?:照)?顺序|依次|顺序)\s*)?'
+                r'(?:点击|点选|选出|选择)\s*', text,
+            )
+            english = re.match(r'(?i)^(?:please\s+)?(?:tap|click|select|choose)(?=\s|[:：]|$)\s*', text)
+            if chinese:
+                text = text[chinese.end():].strip()
+                explicit_targets = text.startswith((':', '：', '「', '『', '“', '‘', '"', '【', '(', '['))
+                text = text.lstrip(' :：')
+                if not explicit_targets:
+                    text = re.sub(r'^(?:下图|图中|图片中|图内|下面|以下)(?:中)?(?:的)?\s*', '', text)
+                    # 没有目标的说明必须触发提示图回退，不能把“中的”等残字当目标。
+                    if re.fullmatch(
+                        r'(?:文字|汉字|字符|字母|数字|目标|图标)?\s*'
+                        r'(?:(?:来|以)?(?:完成|进行)?(?:安全)?验证)?\s*[:：。.!！]?', text,
+                    ):
+                        return []
+                    text = re.sub(
+                        r'^(?:文字|汉字|字符|字母|数字|目标|图标)'
+                        r'(?:\s*[:：]\s*|\s+(?=\S)|\s*(?=[「『“‘\"【(\[]))', '', text,
+                    )
+            elif english:
+                text = text[english.end():].strip()
+                explicit_targets = text.startswith((':', '：', '"', "'", '(', '['))
+                text = text.lstrip(' :：')
+                if not explicit_targets:
+                    order_prefix = re.match(r'(?i)^in\s+order\b\s*([:：]?)\s*', text)
+                    if order_prefix:
+                        explicit_targets = bool(order_prefix.group(1))
+                        text = text[order_prefix.end():]
+                    if not explicit_targets:
+                        text = re.sub(
+                            r'(?i)^(?:the\s+)?(?:following\s+)?'
+                            r'(?:characters?|letters?|numbers?|words?|targets?)\b\s*'
+                            r'(?:in\s+order\b\s*)?[:：]?\s*', '', text,
+                        )
+            elif re.fullmatch(r'请(?:您|先)?(?:完成|进行)(?:安全)?验证[。.!！]?', text):
+                return []
+        # 当前点选提示以 1–6 个字形作保守边界。整段说明或异常 OCR 不应被盲点。
+        words = re.findall(r'[\u3400-\u9fffA-Za-z0-9]', text.casefold())
+        return words if 1 <= len(words) <= 6 else []
 
     @staticmethod
     def _normalize_candidate_text(text):
@@ -955,8 +1274,13 @@ class CaptchaSolver:
             if not handle_box or not track_box:
                 return False
 
-            ratio = max(0, min(360, float(degree))) / 360.0
+            degree = float(degree)
+            if not math.isfinite(degree):
+                return False
             usable_w = track_box['width'] - handle_box['width']
+            if usable_w <= 0 or handle_box['width'] <= 0 or handle_box['height'] <= 0:
+                return False
+            ratio = max(0, min(360, degree)) / 360.0
             target_x = track_box['x'] + handle_box['width'] / 2 + ratio * usable_w
             start_x = handle_box['x'] + handle_box['width'] / 2
             start_y = handle_box['y'] + handle_box['height'] / 2
@@ -971,12 +1295,14 @@ class CaptchaSolver:
     def _drag_by_track(self, page, start_x, start_y, end_x, end_y):
         page.mouse.move(start_x, start_y)
         time.sleep(random.uniform(0.08, 0.16))
-        page.mouse.down()
-        track = generate_slide_track(end_x - start_x)
-        for pt in track:
-            page.mouse.move(start_x + pt['x'], end_y + pt['y'], steps=2)
-            time.sleep(pt['t'] / 1000.0)
-        page.mouse.up()
+        try:
+            page.mouse.down()
+            track = generate_slide_track(end_x - start_x)
+            for pt in track:
+                page.mouse.move(start_x + pt['x'], end_y + pt['y'], steps=2)
+                time.sleep(pt['t'] / 1000.0)
+        finally:
+            page.mouse.up()
         time.sleep(random.uniform(0.3, 0.6))
         return True
 
@@ -990,6 +1316,43 @@ class CaptchaSolver:
                 sel = sel.strip()
                 loc = page.locator(sel)
                 if loc.count() > 0 and loc.first.is_visible():
+                    try:
+                        source = loc.first.get_attribute('src')
+                    except Exception:
+                        source = None
+                    if isinstance(source, str) and source[:5].casefold() == 'data:':
+                        # 元素截图是合成后的页面像素，旋转内圈会遮住外圈中心。
+                        # 官网内联原图可直接读取，不能把遮挡层再当作外圈参与匹配。
+                        # 仅解码当前受控元素的常见位图，不请求 src 或扩大图片选择范围。
+                        import base64
+
+                        if len(source) > 4 * 1024 * 1024:
+                            return None
+                        header, separator, payload = source.partition(',')
+                        image_format = {
+                            'data:image/png;base64': 'PNG',
+                            'data:image/jpeg;base64': 'JPEG',
+                            'data:image/jpg;base64': 'JPEG',
+                            'data:image/webp;base64': 'WEBP',
+                        }.get(header.casefold())
+                        if not separator or not image_format or not payload:
+                            return None
+                        try:
+                            original = base64.b64decode(payload, validate=True)
+                            if not original or len(original) > 3 * 1024 * 1024:
+                                return None
+                            with Image.open(BytesIO(original)) as image:
+                                width, height = image.size
+                                if (image.format != image_format or width < 1 or height < 1
+                                        or width > 2048 or height > 2048
+                                        or width * height > 2048 * 2048
+                                        or getattr(image, 'n_frames', 1) != 1):
+                                    return None
+                                image.verify()
+                            return original
+                        except Exception:
+                            # 坏图/超限数据不回退截图，否则会绕过边界并重新读取遮挡像素。
+                            return None
                     return loc.first.screenshot()
         except Exception:
             pass

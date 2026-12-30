@@ -3,12 +3,10 @@
 
 import logging as _logging
 logging = _logging.getLogger(__name__)
-import os
 import re
 import time
 
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
-from .human_simulation import human_like_delay
 
 
 class AuthMixin:
@@ -175,8 +173,265 @@ class AuthMixin:
             return False
 
     
+    def _login_controls(self):
+        """Discuz 顶栏/主登录表单可并存，账号、密码和按钮必须属于同一表单。"""
+        candidates = []
+        forms = self.page.locator("form")
+        for index in range(forms.count()):
+            form = forms.nth(index)
+            usernames = form.locator('input[name="username"]:visible')
+            passwords = form.locator('input[name="password"][type="password"]:visible')
+            if usernames.count() != 1 or passwords.count() != 1:
+                continue
+            buttons = form.locator('button[name="loginsubmit"]:visible, input[name="loginsubmit"]:visible')
+            if not buttons.count():
+                buttons = form.get_by_role("button", name=re.compile(r"^\s*(?:登\s*录|Log\s*in|Sign\s*in)\s*$", re.I))
+            visible = [buttons.nth(i) for i in range(buttons.count()) if buttons.nth(i).is_visible()]
+            if len(visible) != 1 or not visible[0].is_enabled():
+                continue
+            form_id = str(form.get_attribute("id") or "").lower()
+            priority = 1 if form_id.startswith("loginform") else 0
+            candidates.append((priority, form, usernames.first, passwords.first, visible[0]))
+        if not candidates:
+            return None
+        priority = max(row[0] for row in candidates)
+        matches = [row[1:] for row in candidates if row[0] == priority]
+        return matches[0] if len(matches) == 1 else None
+
+    def _login_authenticated(self):
+        """只认真实可见的退出链接，不把脚本、通用资料页或 URL 当作登录成功。"""
+        links = self.page.locator('a[href*="mod=logging"][href*="action=logout"]:visible')
+        return any(links.nth(i).is_visible() for i in range(links.count()))
+
+    _slider_message = "官网滑块拼图尚未通过，账号密码登录未完成"
+
+    def _login_error(self):
+        """仅返回受控错误分类，不记录服务器回显的账号、Token 或页面内容。"""
+        controls = self.page.locator('#messagetext, [id^="returnmessage"], .alert_error, [role="alert"]')
+        messages = []
+        for index in range(controls.count()):
+            control = controls.nth(index)
+            if control.is_visible():
+                messages.append(control.inner_text(timeout=2000))
+        text = "\n".join(messages)
+        captcha_controls = self.page.locator(".site-captcha:visible, div.gc-wrapper:visible")
+        captcha_messages = [captcha_controls.nth(i).inner_text(timeout=2000)
+                            for i in range(captcha_controls.count())]
+        # 弹窗的加载/操作提示不是登录错误，只纳入限频、封禁等致命回执检测。
+        fatal_text = "\n".join([text, *captcha_messages])
+        for pattern, message, fatal in (
+            (r"双重验证|动态口令|两步验证|2FA", "官网要求双重验证，账号密码登录未完成", False),
+            (r"(?:验证(?:码)?|登录).{0,12}(?:次数|额度).{0,12}(?:用完|用尽|耗尽|超[过出]|上限|受限)|(?:验证(?:码)?|登录).{0,12}过于频繁", "登录或验证码次数受限，请稍后重试", True),
+            (r"登录失败超过限制|密码错误次数|尝试次数|请.*(?:分钟|秒).*再", "登录次数受限，请稍后重试", True),
+            (r"密码错误|密码不正确|用户名或密码|登录失败，您还可以尝试", "账号或密码错误", True),
+            (r"用户名错误|用户不存在", "账号不存在", True),
+            (r"安全提问|安全问题|答案不正确", "安全提问未通过，请核对配置", True),
+            (r"账号已被禁止|账户已被禁止|账号被封", "账号已被禁止登录", True),
+            (r"验证失败|验证未通过|验证码错误|验证已过期", "官网验证未通过，本轮未再次提交登录", False),
+            (r"拖动滑块|完成拼图", self._slider_message, False),
+            (r"验证码|安全验证|人机验证", "官网要求额外验证，尚未完成登录", False),
+            (r"表单.*(?:过期|无效)|请求.*(?:过期|无效)|非法请求|来路不正确", "登录表单已失效，请稍后重试", False),
+        ):
+            if re.search(pattern, fatal_text if fatal else text):
+                if fatal:
+                    self.fatal_error = message
+                return message
+        if captcha_controls.count():
+            return self._slider_message
+        return None
+
+    def _login_failed(self, reason):
+        self.login_failure = reason
+        logging.error("登录未完成：%s", reason)
+        return False
+
+    def _prepare_login_captcha(self):
+        """题目出现前初始化现有签到识别器，避免冷启动消耗题目有效期。"""
+        self._login_captcha_attempts = 0
+        self._login_captcha_solver = None
+        self._login_captcha_ready = False
+        try:
+            from .captcha_solver import CaptchaSolver
+            solver = getattr(self, "captcha_solver", None) or CaptchaSolver(self.config)
+            self._login_captcha_solver = solver
+            self._login_captcha_ready = solver.is_available()
+        except Exception as exc:
+            logging.warning("登录验证码识别器未就绪（%s）", type(exc).__name__)
+
+    def _login_captcha_fingerprint(self):
+        """仅在内存比较当前题图地址；不保存或输出可能携带凭据的 src。"""
+        try:
+            import hashlib
+            sources = self.page.locator('div.gc-wrapper:visible img').evaluate_all(
+                "images => images.map(image => image.getAttribute('src') || '')",
+            )
+            if not isinstance(sources, (list, tuple)) or not sources:
+                return None
+            if not all(isinstance(source, str) and source.strip() for source in sources):
+                return None
+            return hashlib.sha256(repr(tuple(sources)).encode('utf-8', errors='surrogatepass')).digest()
+        except Exception:
+            # DOM 正在刷新、没有图片或测试替身不提供 src 时，保留原有编排。
+            return None
+
+    def _complete_login_captcha(self, deadline):
+        """复用签到识别器处理当前官方验证码，不重新点击账号密码登录。"""
+        solver = getattr(self, "_login_captcha_solver", None)
+        if not solver or not self._login_captcha_ready:
+            return self._login_failed("登录验证码识别依赖不可用")
+        methods = {
+            "slider": "solve_slider_captcha",
+            "drag_tile": "solve_slider_captcha",
+            "click": "solve_click_captcha",
+            "icon_click": "solve_icon_click_captcha",
+            "rotate": "solve_rotate_captcha",
+        }
+        loading_deadline = min(deadline, time.monotonic() + 15)
+        last_fingerprint = None
+        next_question_deadline = None
+        last_rejected = False
+        while time.monotonic() < deadline:
+            if getattr(self, "stop_flag", lambda: False)():
+                return False
+            if self._login_authenticated():
+                return True
+            self._login_error()
+            if getattr(self, "fatal_error", None):
+                return self._login_failed(self.fatal_error)
+            if not self.page.locator(".site-captcha:visible, div.gc-wrapper:visible").count():
+                if not last_rejected:
+                    return True
+                # 答错会短暂卸载旧题；不能把这段不可见窗口当作验证通过。
+                remaining = next_question_deadline - time.monotonic()
+                if remaining <= 0:
+                    return self._login_failed("登录验证码失败后题目未更新，本轮停止")
+                time.sleep(min(0.25, remaining))
+                continue
+            if self._login_captcha_attempts >= 3:
+                return self._login_failed("登录验证码连续 3 次未通过，本轮停止")
+            fingerprint = self._login_captcha_fingerprint()
+            if fingerprint is not None and fingerprint == last_fingerprint:
+                # 未提交的本地识别失败，或明确答错但尚未换题，都不能反复处理同一张图。
+                remaining = next_question_deadline - time.monotonic()
+                if remaining <= 0:
+                    return self._login_failed("登录验证码当前题目未更新，本轮未重复处理")
+                time.sleep(min(0.25, remaining))
+                continue
+            captcha_type = solver.detect_captcha_type(self.page)
+            if captcha_type == "none":
+                if time.monotonic() >= loading_deadline:
+                    return self._login_failed("官网登录验证码未加载完成或类型无法识别")
+                time.sleep(0.25)
+                continue
+            method = methods.get(captcha_type)
+            if method is None:
+                return self._login_failed("官网显示未支持的登录验证码")
+            if getattr(self, "stop_flag", lambda: False)():
+                return False
+            self._login_captcha_attempts += 1
+            if fingerprint is None:
+                fingerprint = self._login_captcha_fingerprint()
+            last_fingerprint = fingerprint
+            logging.info("自动处理登录验证码（第 %s/3 次，类型 %s）",
+                         self._login_captcha_attempts, captcha_type)
+            try:
+                # is_available 失败等路径可能没建立本轮 watch，不能消费上一次的回执。
+                solver._last_verification_watch = None
+                getattr(solver, method)(self.page)
+            except Exception as exc:
+                logging.warning("登录验证码处理异常（%s）", type(exc).__name__)
+            finally:
+                # solver 中途异常或插件停止后仍释放鼠标，避免残留按下状态。
+                try:
+                    self.page.mouse.up()
+                except Exception:
+                    pass
+            if getattr(self, "stop_flag", lambda: False)():
+                return False
+            watch = getattr(solver, "_last_verification_watch", None)
+            results = watch.get('results') if isinstance(watch, dict) else None
+            if isinstance(watch, dict) and watch.get('limited') is True:
+                self.fatal_error = "登录或验证码次数受限，请稍后重试"
+                return self._login_failed(self.fatal_error)
+            if self._login_authenticated():
+                return True
+            if (isinstance(watch, dict) and watch.get('submitted') is True
+                    and not (isinstance(results, list) and any(result is True or result is False for result in results))):
+                return self._login_failed("登录验证码已提交但回执未确认，本轮不再重提")
+            last_rejected = isinstance(results, list) and any(result is False for result in results)
+            # 明确答错后官网会请求下一题，沿用原有 15 秒加载预算覆盖其 10 秒请求超时；
+            # 未提交的本地识别失败则只短等 5 秒，不反复处理同一张图。
+            next_question_deadline = min(deadline, time.monotonic() + (15 if last_rejected else 5))
+            if (not last_rejected
+                    and not self.page.locator(".site-captcha:visible, div.gc-wrapper:visible").count()):
+                return True
+            loading_deadline = min(deadline, time.monotonic() + 15)
+            remaining = deadline - time.monotonic()
+            if remaining > 0:
+                time.sleep(min(1, remaining))
+        return self._login_failed("官网登录验证码处理超时")
+
+    def _wait_login_result(self):
+        deadline = time.monotonic() + 20
+        slider_deadline = None
+        closed_at = None
+        on_slider = getattr(self, "on_login_slider", None)
+        while time.monotonic() < deadline:
+            if getattr(self, "stop_flag", lambda: False)():
+                return False
+            try:
+                if self._login_authenticated():
+                    logging.info("登录成功")
+                    self.save_cookies()
+                    return True
+                error = self._login_error()
+                if error == self._slider_message:
+                    if slider_deadline is None:
+                        slider_deadline = time.monotonic() + 90
+                        if on_slider:
+                            on_slider(True)
+                    if not self._complete_login_captcha(slider_deadline):
+                        return False
+                    closed_at = time.monotonic()
+                    deadline = closed_at + 20
+                    logging.info("登录验证码处理结束，等待官网确认登录结果")
+                elif error:
+                    return self._login_failed(error)
+                elif slider_deadline is not None and closed_at is None:
+                    # 与签到一致，弹窗消失不代表服务器已接受登录。
+                    closed_at = time.monotonic()
+                    deadline = closed_at + 20
+                    logging.info("验证窗口已关闭，等待官网登录结果，不再次提交")
+            except Exception as exc:
+                if not isinstance(exc, PlaywrightTimeout) and "execution context was destroyed" not in str(exc).lower():
+                    raise
+            time.sleep(0.5)
+
+        if getattr(self, "stop_flag", lambda: False)():
+            return False
+        if slider_deadline is not None and closed_at is None:
+            return self._login_failed(self._slider_message)
+        error = self._login_error()
+        if error:
+            return self._login_failed(error)
+        logging.info("等待 20 秒仍未确认登录，访问个人中心核对一次")
+        if closed_at is None:
+            self._goto_with_retry(self.base_url + "home.php?mod=space", purpose="个人中心", timeout_ms=60000, retries=2)
+        else:
+            self.page.goto(self.base_url + "home.php?mod=space&do=profile",
+                           wait_until="domcontentloaded", timeout=15000)
+        if getattr(self, "stop_flag", lambda: False)():
+            return False
+        if self._login_authenticated():
+            logging.info("登录成功")
+            self.save_cookies()
+            return True
+        reason = "验证窗口已关闭，但官网未确认登录" if closed_at is not None else "未发现已登录标记，请检查官网验证状态"
+        return self._login_failed(self._login_error() or reason)
+
     def login(self):
         """自动登录"""
+        self.login_failure = ""
         try:
             logging.info("开始自动登录...")
             
@@ -193,179 +448,95 @@ class AuthMixin:
             # 等待CF验证
             logging.debug("等待页面加载...")
             max_wait = 60
-            start_time = time.time()
+            start_time = time.monotonic()
+            controls = None
             
-            while time.time() - start_time < max_wait:
+            while time.monotonic() - start_time < max_wait:
+                if getattr(self, "stop_flag", lambda: False)():
+                    return False
                 # CF 自行放行后也可能才出现访问确认页。
                 if not self.handle_visit_confirmation(destination=login_url):
                     return False
                 content = self.page.content()
                 
                 if "Checking your browser" in content or "Just a moment" in content:
-                    elapsed = int(time.time() - start_time)
+                    elapsed = int(time.monotonic() - start_time)
                     logging.info(f"等待Cloudflare验证... ({elapsed}秒)")
                     time.sleep(3)
                     continue
                 
-                # 检查是否找到登录表单
-                try:
-                    if self.page.locator('input[name="username"]').count() > 0:
-                        elapsed = int(time.time() - start_time)
-                        logging.info(f"页面加载完成 (耗时 {elapsed}秒)")
-                        break
-                except:
-                    pass
-                
                 # 检查是否已登录
-                if "logging&action=logout" in content or "退出" in content:
+                if self._login_authenticated():
                     logging.info("检测到已登录状态")
                     return True
+
+                controls = self._login_controls()
+                if controls:
+                    elapsed = int(time.monotonic() - start_time)
+                    logging.info(f"登录表单已就绪 (耗时 {elapsed}秒)")
+                    break
                 
                 time.sleep(3)
             
-            # 填写表单
+            if not controls:
+                return self._login_failed("未找到唯一可用的完整登录表单，未提交账号密码")
+            form, username_input, password_input, login_button = controls
+            # 填写同一表单，避免填入顶栏后却点击主登录按钮。
             logging.debug("填写登录表单...")
             
             try:
                 # 用户名
-                username_input = self.page.locator('input[name="username"]').first
                 username_input.fill(self.username, timeout=30000)
-                logging.debug(f"填写用户名: {self.username}")
+                logging.debug("已填写登录用户名")
                 
                 # 密码
-                password_input = self.page.locator('input[type="password"]').first
                 password_input.fill(self.password, timeout=30000)
                 logging.debug("填写密码")
             except Exception as e:
-                logging.error(f"填写登录表单失败: {e}")
-                # 保存调试信息
-                try:
-                    debug_dir = os.path.join(self.data_dir, 'debug')
-                    os.makedirs(debug_dir, exist_ok=True)
-                    self.page.screenshot(path=os.path.join(debug_dir, 'login_form_timeout.png'))
-                    with open(os.path.join(debug_dir, 'login_form_timeout.html'), 'w', encoding='utf-8') as f:
-                        f.write(self.page.content())
-                    logging.info("已保存调试信息到 debug/ 目录")
-                except Exception as debug_error:
-                    logging.error(f"保存调试信息失败: {debug_error}")
-                return False
+                # 页面/Playwright 错误可能含已填账号、密码或隐藏表单凭据。
+                return self._login_failed("填写登录表单失败（%s），未提交登录" % type(e).__name__)
             
             # 安全提问
-            if self.security_question_id and self.security_answer:
+            if self.security_question_id and str(self.security_question_id) != "0":
+                if not self.security_answer:
+                    return self._login_failed("已设置安全提问但缺少答案，未提交登录")
                 try:
-                    question_select = self.page.locator('select[name="questionid"]').first
-                    if question_select.is_visible(timeout=2000):
-                        question_select.select_option(self.security_question_id)
-                        logging.debug(f"选择安全提问: {self.security_question_id}")
-                        time.sleep(1)
-                        
-                        answer_input = self.page.locator('input[name="answer"]').first
-                        answer_input.fill(self.security_answer)
-                        logging.debug("填写安全提问答案")
-                        time.sleep(2)
-                except:
-                    logging.debug("ℹ未发现安全提问")
-            
-            time.sleep(3)
-            
-            # 查找并点击登录按钮
-            logging.debug("查找登录按钮...")
-            
-            login_selectors = [
-                'button[name="loginsubmit"]',
-                'input[name="loginsubmit"]',
-                'button.pn.pnc',
-                'input[value="登录"]',
-                'button:has-text("登录")',
-            ]
-            
-            login_button = None
-            for selector in login_selectors:
-                try:
-                    button = self.page.locator(selector).first
-                    if button.is_visible(timeout=2000):
-                        login_button = button
-                        logging.debug(f"找到登录按钮: {selector}")
-                        break
-                except:
-                    continue
-            
-            if not login_button:
-                logging.error("找不到登录按钮")
-                # 保存调试信息
-                try:
-                    debug_dir = os.path.join(self.data_dir, 'debug')
-                    os.makedirs(debug_dir, exist_ok=True)
-                    self.page.screenshot(path=os.path.join(debug_dir, 'login_failed.png'))
-                    with open(os.path.join(debug_dir, 'login_page_debug.html'), 'w', encoding='utf-8') as f:
-                        f.write(self.page.content())
-                    logging.info("已保存调试信息")
-                except:
-                    pass
+                    question_select = form.locator('select[name="questionid"]').first
+                    if not question_select.is_visible(timeout=2000):
+                        return self._login_failed("当前表单缺少安全提问，未提交登录")
+                    question_select.select_option(str(self.security_question_id))
+                    answer_input = form.locator('input[name="answer"]').first
+                    answer_input.fill(self.security_answer)
+                except Exception:
+                    return self._login_failed("无法在当前登录表单填写安全提问，未提交登录")
+
+            if getattr(self, "stop_flag", lambda: False)():
                 return False
-            
-            # 点击登录
-            login_button.click()
-            logging.debug("点击登录按钮")
-            time.sleep(5)
-            
-            # 检查登录结果
-            content = self.page.content()
-            
-            # 检查错误提示
-            error_indicators = {
-                "密码错误": "账号密码错误",
-                "用户名错误": "账号不存在",
-                "安全提问答案不正确": "安全提问答案错误",
-                "登录失败超过限制": "登录失败次数过多",
-                "您的账号已被禁止": "账号已被封禁",
-            }
-            
-            for error_keyword, error_msg in error_indicators.items():
-                if error_keyword in content:
-                    logging.error(f"{error_msg}")
-                    self.fatal_error = error_msg
-                    return False
-            
-            # 检查是否登录成功
-            if "logging&action=logout" in content or "退出" in content or "home.php" in self.page.url:
-                logging.info("=" * 60)
-                logging.info("登录成功！")
-                logging.info("=" * 60)
-                
-                # 保存登录状态
-                self.save_cookies()
-                
-                return True
-            else:
-                logging.warning("登录状态不明确，尝试访问个人中心确认...")
-                self._goto_with_retry(self.base_url + "home.php?mod=space", purpose="个人中心", timeout_ms=60000, retries=2)
-                time.sleep(3)
-                
-                content = self.page.content()
-                if "退出" in content or "logging&action=logout" in content:
-                    logging.info("登录成功")
-                    self.save_cookies()
-                    return True
-                else:
-                    logging.error("登录失败")
-                    return False
+            self._prepare_login_captcha()
+            if getattr(self, "stop_flag", lambda: False)():
+                return False
+            # 只提交一次；等待可见结果，不用 HTTP 200 或跳转 URL 冒充成功。
+            try:
+                login_button.click()
+            except PlaywrightTimeout:
+                logging.warning("登录点击等待超时，仅核对官网结果，不再次点击")
+            logging.info("等待官网登录结果，不重复点击")
+            try:
+                return self._wait_login_result()
+            finally:
+                if getattr(self, "on_login_slider", None):
+                    self.on_login_slider(False)
                     
         except Exception as e:
-            logging.error(f"登录失败: {e}")
-            import traceback
-            logging.debug(traceback.format_exc())
-            return False
+            return self._login_failed("登录页面或网络异常（%s），未再次提交" % type(e).__name__)
     
     def check_login_status(self):
         """检查登录状态"""
         try:
             if not self.handle_visit_confirmation(destination=self.base_url + "home.php?mod=space&do=profile"):
                 return False
-            content = self.page.content()
-            
-            if "member.php?mod=logging&action=logout" in content or "退出" in content:
-                logging.info(f"已登录 (用户: {self.username})")
+            if self._login_authenticated():
+                logging.info("已登录")
                 return True
             
             # 访问个人中心确认
@@ -373,10 +544,9 @@ class AuthMixin:
             self._goto_with_retry(self.base_url + "home.php?mod=space&do=profile", purpose="登录状态检查", timeout_ms=60000, retries=2)
             time.sleep(2)
             
-            content = self.page.content()
             current_url = self.page.url
             
-            if "退出" in content or "个人资料" in content or "member.php?mod=logging&action=logout" in content:
+            if self._login_authenticated():
                 logging.info("登录状态有效")
                 return True
             
@@ -388,8 +558,7 @@ class AuthMixin:
             return False
             
         except Exception as e:
-            logging.error(f"检查登录状态失败: {e}")
-            return False
+            return self._login_failed("会话核验异常（%s），已保留原登录状态" % type(e).__name__)
 
     
     def get_user_info(self):
