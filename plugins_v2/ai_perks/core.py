@@ -46,6 +46,49 @@ def reason(error):
     return str(error) if isinstance(error, feeds.FetchError) else type(error).__name__
 
 
+def ai_reason(error):
+    """Describe host AI failures without exposing provider text, prompts or credentials."""
+    labels = {
+        "authentication": "AI 服务密钥认证失败，请检查平台 AI 服务凭据",
+        "permission": "AI 服务拒绝访问，请检查服务商及模型权限",
+        "configuration": "平台 AI 配置不可用，请检查文本模型和服务设置",
+        "model_not_found": "模型不存在或无权使用，请检查平台文本模型",
+        "endpoint_not_found": "AI 接口路径不存在，请检查平台 AI 接口地址和协议",
+        "protocol_mismatch": "请求参数或接口协议不兼容，请核对平台模型与协议设置",
+        "invalid_request": "AI 请求参数不兼容，请查看平台 AI 调用失败日志",
+        "rate_limit": "AI 服务限流或配额不足，请检查服务商额度",
+        "upstream": "AI 上游服务异常",
+        "invalid_response": "AI 未返回可读取的文字或响应格式不匹配，请检查模型输出和接口协议",
+        "timeout": "AI 请求超时",
+        "network": "AI 网络连接失败",
+        "budget": "平台 AI 调用预算不足，请检查平台资源配置",
+        "http_error": "AI HTTP 请求失败，请查看平台 AI 调用失败日志",
+        "incomplete_stream": "AI 响应未完整返回",
+    }
+    category = getattr(error, "category", None)
+    code = getattr(error, "status_code", None)
+    status = f"，HTTP {code}" if type(code) is int and 100 <= code <= 599 else ""
+    if isinstance(category, str) and category in labels:
+        detail = labels[category]
+        # Only mention fixed parameter names, never the upstream error body.
+        if category in {"invalid_request", "protocol_mismatch"}:
+            text = str(error).lower()
+            parameters = [p for p in ("temperature", "max_tokens", "max_completion_tokens", "max_output_tokens")
+                          if re.search(r"(?<![a-z_])" + p + r"(?![a-z_])", text)]
+            if parameters:
+                detail += "（涉及参数 " + "/".join(parameters) + "）"
+        return f"{detail}（{category}{status}）"
+    if isinstance(error, PermissionError):
+        return "平台 AI 不可用或未授权"
+    if isinstance(error, TimeoutError):
+        return "AI 请求超时（含插件 25 秒识别等待上限）"
+    if isinstance(error, json.JSONDecodeError):
+        return "AI 返回的活动分类不是有效 JSON"
+    if isinstance(error, ValueError):
+        return "AI 分类未通过活动证据或字段校验"
+    return type(error).__name__ + status + "，请查看平台 AI 调用失败日志"
+
+
 def enabled(item, cfg):
     return (cfg["products"].intersection(item["products"])
             and cfg["kinds"].intersection(item["kinds"]))
@@ -233,6 +276,7 @@ class Monitor:
                 self.state.pop("delivery_retry", None)
             await self.analyze(cfg, now)
             await self.deliver(cfg, int(time.time()))
+            self.issues = list(dict.fromkeys(self.issues))
             if self.issues[:10] != self.state.get("issues"):
                 if self.issues and self.issues[:10] != self.state.get("issues"):
                     self.ctx.log.warning("AI 福利快讯 %s", "，".join(self.issues[:5]))
@@ -408,11 +452,13 @@ class Monitor:
             try:
                 result = await classify(self.ctx, item, self.state["events"], now)
             except Exception as exc:
-                self.issues.append("平台 AI 待重试 " + reason(exc))
+                detail = ai_reason(exc)
+                self.issues.append("平台 AI 待重试 " + detail)
                 item["retry"] = now + 900
+                item["error"] = detail
                 await self.save()
                 self.ctx.log.info("AI 福利快讯 AI 识别未完成：来源 %s，%s，15 分钟后重试",
-                                  item["source"], "平台 AI 不可用或未授权" if isinstance(exc, PermissionError) else reason(exc))
+                                  item["source"], detail)
                 if isinstance(exc, PermissionError):
                     break
                 continue
@@ -613,12 +659,16 @@ class Monitor:
                     rows.append("置顶失败 · " + post["pin_error"])
                 if post.get("error"):
                     rows.append("投递异常 · " + post["error"])
+        failures = list(dict.fromkeys((item["source"], item["error"], item["retry"])
+                                     for item in self.state["queue"].values() if item.get("error")))
+        for source, error, retry in failures[:5]:
+            rows.append(f"待识别 · {source} · {error} · 重试不早于 {when(retry)} 北京时间")
         issues = list(self.state.get("issues", []))
         if self.state.get("blocked"):
             issues.append(self.state["blocked"])
         if any(p.get("uncertain") for e in self.state["events"].values() for p in e["posts"].values()):
             issues.append("有未确认的投递，请核对群内消息，未自动补发")
-        return {"ok": not issues and not any(s.get("error") for s in sources.values()),
+        return {"ok": not issues and not failures and not any(s.get("error") for s in sources.values()),
                 "message": "\n".join(rows + issues)}
 
     async def overview(self):

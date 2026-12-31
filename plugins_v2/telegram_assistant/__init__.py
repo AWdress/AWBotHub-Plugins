@@ -9,18 +9,40 @@ from ._command_runtime import require_priority
 __plugin__ = {
     "id": "telegram_assistant",
     "name": "Telegram 助手",
-    "version": '0.1.7',
+    "version": '0.1.8',
     "min_platform_version": '2.0.5.3',
     "author": "AWdress",
     "scope": "user",
     "plugin_api_version": 2,
     "requirements": ["Pillow>=10.0"],
     "render_mode": "vue",
-    "description": "Telegram 消息与账号工具集合：转发、删除消息、查询 ID、消息结构导出、消息贴图、自动换头像和自动报时昵称。",
+    "description": "Telegram 私聊防护、消息转发与删除、查询 ID、消息结构导出、消息贴图、自动换头像和自动报时昵称。",
     "icon": "https://cdn.simpleicons.org/telegram/26A5E4",
     "tags": ["Telegram", "消息工具", "贴纸生成", "账号自动化"],
     "resources": {"timeout_seconds": 300, "max_concurrency": 8, "max_background_tasks": 32},
     "config_schema": {
+        "guard_enabled": {"type":"boolean","default":False,"label":"启用私聊防护","section":"私聊防护","order":80},
+        "guard_mode": {"type":"string","default":"smart","label":"防护模式","section":"私聊防护","order":81,"enum":["observe","smart","verify","strict"]},
+        "guard_action": {"type":"string","default":"archive","label":"广告处理","section":"私聊防护","order":82,"enum":["record","read","mute","archive","delete","clear","block","block_clear"]},
+        "guard_risk_action": {"type":"string","default":"block","label":"高风险处理","section":"私聊防护","order":83,"enum":["record","read","mute","archive","delete","clear","block","block_clear"]},
+        "guard_trust": {"type":"multiselect","default":["contacts","initiated","mutual","bots","verified","passed"],"label":"自动放行","section":"私聊防护","order":84,"options":[{"value":"contacts","label":"联系人"},{"value":"initiated","label":"我主动私聊过的人"},{"value":"mutual","label":"已有双向聊天记录"},{"value":"bots","label":"普通机器人"},{"value":"verified","label":"蓝标认证账号"},{"value":"premium","label":"Premium 会员"},{"value":"common","label":"有共同群组"},{"value":"passed","label":"验证通过后自动放行"}]},
+        "guard_rules": {"type":"multiselect","default":["words","links","hidden","unicode","forward","mentions","name","repeat","burst","file","risk"],"label":"检测规则","section":"私聊防护","order":85,"options":[{"value":"words","label":"广告关键词"},{"value":"links","label":"网址与邀请链接"},{"value":"hidden","label":"隐藏链接"},{"value":"unicode","label":"字符混淆"},{"value":"forward","label":"转发推广"},{"value":"mentions","label":"大量用户名"},{"value":"name","label":"昵称广告"},{"value":"repeat","label":"重复消息"},{"value":"burst","label":"连续刷屏"},{"value":"media","label":"首次发送纯图片或视频"},{"value":"file","label":"高风险文件"},{"value":"risk","label":"诈骗或仿冒标记"}]},
+        "guard_words": {"type":"string","default":"","label":"自定义广告词","section":"私聊防护","order":86},
+        "guard_suspect": {"type":"integer","default":30,"label":"可疑分数","section":"私聊防护","order":87,"min":1,"max":999},
+        "guard_ad": {"type":"integer","default":60,"label":"广告分数","section":"私聊防护","order":88,"min":2,"max":1000},
+        "guard_risk": {"type":"integer","default":100,"label":"高风险分数","section":"私聊防护","order":89,"min":3,"max":1001},
+        "guard_verify": {"type":"boolean","default":False,"label":"可疑消息验证","section":"私聊防护","order":90},
+        "guard_timeout": {"type":"integer","default":300,"label":"验证有效秒数","section":"私聊防护","order":91,"min":30,"max":3600},
+        "guard_attempts": {"type":"integer","default":3,"label":"最多错误次数","section":"私聊防护","order":92,"min":1,"max":10},
+        "guard_days": {"type":"integer","default":0,"label":"放行天数（0 为永久）","section":"私聊防护","order":93,"min":0,"max":3650},
+        "guard_template": {"type":"string","default":"私聊安全验证\n\n请计算 {question}，在 {seconds} 秒内回复结果。","label":"验证文案","section":"私聊防护","order":94},
+        "guard_clean": {"type":"boolean","default":True,"label":"自动清理验证题","section":"私聊防护","order":95},
+        "guard_fail_action": {"type":"string","default":"archive","label":"验证失败","section":"私聊防护","order":96,"enum":["record","read","mute","archive","delete","clear","block","block_clear"]},
+        "guard_timeout_action": {"type":"string","default":"archive","label":"验证超时","section":"私聊防护","order":97,"enum":["record","read","mute","archive","delete","clear","block","block_clear"]},
+        "guard_prefix": {"type":"string","default":".","label":"命令前缀","section":"私聊防护","order":98},
+        "guard_notify": {"type":"boolean","default":False,"label":"拦截通知","section":"私聊防护","order":99},
+        "guard_daily": {"type":"boolean","default":False,"label":"每日汇总","section":"私聊防护","order":100},
+        "guard_retention": {"type":"integer","default":30,"label":"记录保留天数","section":"私聊防护","order":101,"min":1,"max":180},
         "forward_enable": {"type": "boolean", "default": False, "label": "启用规则转发", "section": "消息转发", "order": 1},
         "forward_album": {"type": "boolean", "default": False, "label": "整组转发相册", "section": "消息转发", "order": 2},
         "forward_backfill_limit": {"type": "integer", "default": 50, "min": 1, "max": 500, "label": "遗漏补全回查条数", "section": "消息转发", "order": 3},
@@ -72,6 +94,11 @@ __plugin__ = {
         "nickname_weather_interval": {"type": "number", "default": 30, "min": 10, "max": 120, "step": 5, "label": "天气刷新间隔（分钟）", "section": "报时昵称", "order": 74},
     },
     "changelog": (
+        'v0.1.8 新增私聊防护\n'
+        '- 本地广告识别、陌生人验证、按账号管理名单和拦截记录，默认关闭\n'
+        '- 默认放行联系人、主动私聊及已有双向聊天的用户，保护 Telegram 官方通知\n'
+        '- 支持防护命令、独立管理页面、仪表盘与每日汇总\n'
+        '\n'
         'v0.1.7 避免无规则的自动补漏空调度\n'
         '- 开启自动补漏但缺少有效来源和目标时不注册任务，仅提示一次\n'
         '- 保留补漏周期、发送顺序、去重、限流和原有人形命令\n'
@@ -369,7 +396,8 @@ def _restore_defaults(ctx):
     # 识别旧表单产生的“所有文本为空 + 数值为空 + 开关全关”配置快照。
     text_keys = [k for k, s in schema.items() if s.get("type") == "string" and k in saved]
     number_keys = [k for k, s in schema.items() if s.get("type") in {"number", "integer", "slider"} and k in saved]
-    true_defaults = [k for k, s in schema.items() if s.get("default") is True and k in saved]
+    true_defaults = [k for k, s in schema.items() if s.get("default") is True and k in saved
+                     and not k.startswith("guard_")]
     blank_text = sum(not str(saved.get(k) or "").strip() for k in text_keys)
     blank_number = sum(saved.get(k) in (None, "") for k in number_keys)
     stale_snapshot = (len(text_keys) >= 5 and blank_text >= 3 and len(number_keys) >= 5
@@ -411,6 +439,10 @@ async def setup(ctx):
     ]
     initialized = []
     try:
+        if ctx.config.get("guard_enabled") is True:
+            from ._components import guard
+            await guard.setup(ctx, __plugin__["config_schema"])
+            initialized.append(guard)
         for module, mapping, switches in modules:
             if not any(bool(ctx.config.get(key, False)) for key in switches):
                 continue
@@ -427,6 +459,9 @@ async def setup(ctx):
 
 
 async def teardown(ctx):
+    guard = getattr(ctx, "_private_guard", None)
+    if guard:
+        guard.close()
     for module in (auto_changename, auto_avatar, message_sticker, getmsg, id_plugin, self_delete, msg_forward):
         try:
             await module.teardown(_ModuleContext(ctx, {}))

@@ -10,7 +10,7 @@ export default defineConfig({
     federation({
       name: 'awbotnest_telegram_assistant',
       filename: 'remoteEntry.js',
-      exposes: {'./Config': './src/Config.vue'},
+      exposes: {'./Config': './src/Config.vue', './Overview': './src/Overview.vue'},
       shared: {vue: {singleton: true, requiredVersion: false, generate: false}},
       format: 'esm',
     }),

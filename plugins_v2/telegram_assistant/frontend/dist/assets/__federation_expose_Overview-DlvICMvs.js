@@ -1,0 +1,1 @@
+import{importShared as t}from"./__federation_fn_import-E6wRZccp.js";import{I as o,G as r}from"./GuardCenter-Dv74ZMdR.js";const{createVNode:a,withCtx:c,openBlock:s,createBlock:n}=await t("vue"),p={__name:"Overview",props:{host:{type:Object,required:!0}},setup(e){return(u,_)=>(s(),n(o,null,{default:c(()=>[a(r,{host:e.host},null,8,["host"])]),_:1}))}};export{p as default};

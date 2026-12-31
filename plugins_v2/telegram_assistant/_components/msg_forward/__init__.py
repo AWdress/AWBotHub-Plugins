@@ -371,6 +371,9 @@ async def _deliver_rule(client,target,messages,rule,sent,log,delivery_lock=None,
             await _forward(client,target,pending,log,delivery)
         sent.add(key)
         for message in pending:sent.add(f"{canonical_source}:{canonical_target}:{message.id}")
+        guard = getattr(activity_ctx, "_private_guard", None)
+        if guard is not None:
+            guard.remember_delivery(client, canonical_target, delivery.get("message_ids"))
         if persist_sent is not None:
             try:await persist_sent()
             except asyncio.CancelledError:raise

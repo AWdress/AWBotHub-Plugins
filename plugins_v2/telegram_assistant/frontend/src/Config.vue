@@ -3,6 +3,8 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import IosSettings from '../../../_frontend/IosSettings.vue'
 import { useHostUi } from '../../../_frontend/hostUi.js'
 import HostField from '../../../_frontend/HostField.vue'
+import GuardCenter from './GuardCenter.vue'
+import { actions, guardDefaults, modes, rules, trust, validateGuard } from './guard.js'
 
 const props = defineProps({
   pluginId: {type: String, required: true},
@@ -13,6 +15,7 @@ const { LoadingState, ErrorState, EmptyState } = useHostUi(props.host)
 const TABS = [
   {key: 'forward', label: '消息转发'},
   {key: 'tools', label: '消息工具'},
+  {key: 'guard', label: '私聊防护'},
   {key: 'avatar', label: '自动头像'},
   {key: 'nickname', label: '报时昵称'},
 ]
@@ -33,6 +36,7 @@ const MESSAGE_TYPES = [
 
 function defaults() {
   return {
+    ...structuredClone(guardDefaults),
     forward_enable: false,
     forward_album: false,
     forward_backfill_limit: 50,
@@ -124,6 +128,7 @@ function snapshot() {
 const dirty = computed(() => !loading.value && snapshot() !== savedSnapshot.value)
 const enabledCount = computed(() => [
   form.forward_enable,
+  form.guard_enabled,
   form.forward_repeat_enabled,
   form.delete_enabled,
   form.id_enabled,
@@ -136,6 +141,7 @@ const enabledCount = computed(() => [
 function tabEnabled(key) {
   if (key === 'forward') return form.forward_enable || form.forward_repeat_enabled
   if (key === 'tools') return form.delete_enabled || form.id_enabled || form.getmsg_enabled || form.sticker_enabled
+  if (key === 'guard') return form.guard_enabled
   if (key === 'avatar') return form.avatar_enabled
   return form.nickname_enabled
 }
@@ -148,7 +154,29 @@ function removeRule(index) {
   form.forward_rules.splice(index, 1)
 }
 
+const activeGuard = computed(() => JSON.parse(savedSnapshot.value || '{}').guard_enabled)
+const guardPage = ref('settings')
+const guardRevision = ref(0)
+const verification = computed(() => form.guard_mode === 'verify' || (form.guard_mode === 'smart' && form.guard_verify))
+const guardActions = computed(() => {
+  if (form.guard_mode === 'observe') return {}
+  return {
+    guard_action: form.guard_mode === 'strict' ? '陌生人处理' : '广告处理',
+    guard_risk_action: '高风险处理',
+    ...(verification.value ? {guard_fail_action: '验证失败', guard_timeout_action: '验证超时'} : {}),
+  }
+})
+const destructive = computed(() => form.guard_enabled && Object.keys(guardActions.value)
+  .some(key => ['delete', 'clear', 'block_clear'].includes(form[key])))
+
 function validate() {
+  const guardError = validateGuard(form)
+  if (guardError) {
+    toast('error', guardError)
+    activeTab.value = 'guard'
+    guardPage.value = 'settings'
+    return false
+  }
   for (const {key, label} of STICKER_COLORS) {
     if (form[key] && !isColor(form[key])) {
       toast('error', label + '颜色请填写 #RRGGBB 或留空')
@@ -242,6 +270,12 @@ async function save() {
   saving.value = true
   try {
     const payload = JSON.parse(JSON.stringify(form))
+    const saved = JSON.parse(savedSnapshot.value || '{}')
+    if (destructive.value && Object.keys(guardDefaults).some(k => JSON.stringify(payload[k]) !== JSON.stringify(saved[k]))) {
+      const accepted = await useHostUi(props.host).confirm({title: '启用自动删除？',
+        message: '命中所选规则后，仅删除当前账号一侧的消息或会话历史。此操作无法撤销。', confirmText: '保存并启用', danger: true})
+      if (!accepted) return
+    }
     payload.forward_rules = payload.forward_rules.map(normalizeRule)
     const targets = rulesTargetKey(payload.forward_rules)
     if (targets !== resolvedRulesSnapshot.value) payload.forward_resolved_chat_names = ''
@@ -257,6 +291,7 @@ async function save() {
       }
     } catch (_) { /* 名称读取失败不影响规则保存 */ }
     savedSnapshot.value = snapshot()
+    guardRevision.value++
     toast('success', 'Telegram 助手配置已保存并应用')
   } catch (error) {
     toast('error', `保存失败：${error.message || error}`)
@@ -440,6 +475,82 @@ onMounted(load)
           </div>
         </template>
 
+        <template v-else-if="activeTab === 'guard'">
+          <div class="tga-panel-head guard-head">
+            <h3>私聊防护</h3>
+            <button v-if="activeGuard" type="button" class="tga-secondary" @click="guardPage = guardPage === 'settings' ? 'records' : 'settings'">
+              {{ guardPage === 'settings' ? '名单与记录' : '防护设置' }}
+            </button>
+          </div>
+          <GuardCenter v-if="activeGuard && guardPage === 'records'" :key="guardRevision" :host="host" embedded />
+          <div v-else class="guard-settings">
+            <div class="tga-switch-grid">
+              <label class="tga-switch"><span><b>启用私聊防护</b><small>本地检测陌生人消息，放行 Telegram 官方通知</small></span>
+                <input v-model="form.guard_enabled" type="checkbox" role="switch"><i aria-hidden="true"></i>
+              </label>
+            </div>
+            <template v-if="form.guard_enabled">
+              <div class="guard-group">
+                <div class="guard-modes">
+                  <button v-for="(title, mode) in modes" :key="mode" type="button" :aria-pressed="form.guard_mode === mode" @click="form.guard_mode = mode">{{ title }}</button>
+                </div>
+                <p class="guard-hint">{{ {observe: '只记录可疑消息。', smart: '根据本地规则评分，达到广告阈值后处理。', verify: '向陌生人发送数学题，广告直接处理。', strict: '所有未放行的陌生人都将被处理。'}[form.guard_mode] }}</p>
+                <label v-if="form.guard_mode === 'smart'" class="tga-inline-check"><input v-model="form.guard_verify" type="checkbox" role="switch"><span>可疑消息验证</span></label>
+                <div v-if="form.guard_mode !== 'observe'" class="tga-form-grid">
+                  <label v-for="(label, key) in guardActions" :key="key"><span>{{ label }}</span>
+                    <select v-model="form[key]"><option v-for="(title, value) in actions" :key="value" :value="value">{{ title }}</option></select>
+                  </label>
+                </div>
+                <p v-if="destructive" class="guard-danger">自动删除会清除自己一侧的消息或会话历史，无法撤销。</p>
+              </div>
+              <details class="guard-group" open>
+                <summary>自动放行</summary>
+                <div class="guard-options">
+                  <label v-for="(label, key) in trust" :key="key" class="tga-inline-check"><input v-model="form.guard_trust" type="checkbox" :value="key"><span>{{ label }}</span></label>
+                </div>
+              </details>
+              <details class="guard-group">
+                <summary>检测规则与评分</summary>
+                <div class="guard-options">
+                  <label v-for="(label, key) in rules" :key="key" class="tga-inline-check"><input v-model="form.guard_rules" type="checkbox" :value="key"><span>{{ label }}</span></label>
+                </div>
+                <label v-if="form.guard_rules.includes('words')" class="guard-text">自定义广告词
+                  <textarea v-model="form.guard_words" maxlength="4000" rows="3" placeholder="每行一个，或用逗号分隔" />
+                </label>
+                <div class="tga-form-grid tga-three">
+                  <label><span>可疑分数</span><input v-model.number="form.guard_suspect" type="number" min="1" max="999"></label>
+                  <label><span>广告分数</span><input v-model.number="form.guard_ad" type="number" min="2" max="1000"></label>
+                  <label><span>高风险分数</span><input v-model.number="form.guard_risk" type="number" min="3" max="1001"></label>
+                </div>
+              </details>
+              <details v-if="verification" class="guard-group" open>
+                <summary>陌生人验证</summary>
+                <div class="tga-form-grid tga-three">
+                  <label><span>有效期（秒）</span><input v-model.number="form.guard_timeout" type="number" min="30" max="3600"></label>
+                  <label><span>最多错误次数</span><input v-model.number="form.guard_attempts" type="number" min="1" max="10"></label>
+                  <label v-if="form.guard_trust.includes('passed')"><span>放行天数 · 0 为永久</span><input v-model.number="form.guard_days" type="number" min="0" max="3650"></label>
+                </div>
+                <label class="guard-text">验证文案<textarea v-model="form.guard_template" rows="3" maxlength="512" /></label>
+                <p class="guard-hint">{question} 题目　{seconds} 有效秒数</p>
+                <label class="tga-inline-check"><input v-model="form.guard_clean" type="checkbox" role="switch"><span>结束后撤回验证题</span></label>
+              </details>
+              <details class="guard-group">
+                <summary>通知、记录和命令</summary>
+                <div class="guard-options">
+                  <label class="tga-inline-check"><input v-model="form.guard_notify" type="checkbox" role="switch"><span>拦截通知</span></label>
+                  <label class="tga-inline-check"><input v-model="form.guard_daily" type="checkbox" role="switch"><span>每日汇总 · 00:05</span></label>
+                </div>
+                <div class="tga-form-grid">
+                  <label><span>记录保留天数</span><input v-model.number="form.guard_retention" type="number" min="1" max="180"></label>
+                  <label><span>命令前缀</span><input v-model.trim="form.guard_prefix" maxlength="3"></label>
+                </div>
+                <p class="guard-hint guard-commands">{{ ['放行','取消放行','拉黑','解黑','防护','白名单','拦截记录'].map(word => form.guard_prefix + word).join('　') }}</p>
+              </details>
+              <p v-if="!activeGuard" class="guard-hint">保存启用后可管理名单、查看拦截记录。</p>
+            </template>
+          </div>
+        </template>
+
         <template v-else-if="activeTab === 'avatar'">
           <div class="tga-panel-head"><div><h3>自动头像</h3></div></div>
           <label class="tga-feature-switch tga-primary-switch"><span><b>启用自动换头像</b><small>定时从当前账号的图片池随机更换头像</small></span><input v-model="form.avatar_enabled" type="checkbox" role="switch"><i aria-hidden="true"></i></label>
@@ -488,8 +599,8 @@ onMounted(load)
 .tga-alert { margin-bottom: 20px !important; padding: 14px 18px; border: 1px solid var(--ios-line); border-radius: 16px; color: var(--danger, #bd2733); background: var(--ios-surface); font-size: 13px; overflow-wrap: anywhere; }
 .tga-loading { padding: 40px 20px; text-align: center; color: var(--ios-secondary); font-size: 13px; }
 .tga-workspace { display: flex; flex-direction: column; align-items: stretch; gap: 24px; min-width: 0; }
-.tga-section-nav { position: relative; isolation: isolate; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; width: 100%; max-width: 680px; padding: 4px; border-radius: 16px; background: var(--ios-inset); }
-.tga-section-nav::before { content: ''; position: absolute; inset: 4px auto 4px 4px; width: calc((100% - 20px) / 4); border-radius: 12px; background: var(--ios-control); box-shadow: 0 2px 5px rgb(0 0 0 / .08); transform: translateX(calc(var(--tga-tab-index) * (100% + 4px))); transition: transform var(--ios-duration) var(--ios-ease); pointer-events: none; z-index: -1; }
+.tga-section-nav { position: relative; isolation: isolate; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; width: 100%; max-width: 680px; padding: 4px; border-radius: 16px; background: var(--ios-inset); }
+.tga-section-nav::before { content: ''; position: absolute; inset: 4px auto 4px 4px; width: calc((100% - 24px) / 5); border-radius: 12px; background: var(--ios-control); box-shadow: 0 2px 5px rgb(0 0 0 / .08); transform: translateX(calc(var(--tga-tab-index) * (100% + 4px))); transition: transform var(--ios-duration) var(--ios-ease); pointer-events: none; z-index: -1; }
 .tga-section-nav button { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-width: 0; min-height: 44px; padding: 9px 12px; border: 0; border-radius: 12px; background: transparent; color: var(--ios-secondary); font-weight: 500; white-space: nowrap; cursor: pointer; }
 .tga-section-nav button.active { color: var(--ios-text); font-weight: 650; }
 .tga-section-nav button:hover { color: var(--ios-text); }
@@ -590,9 +701,9 @@ onMounted(load)
 @container (max-width: 480px) {
   .tga-form-grid, .tga-form-grid.tga-three { grid-template-columns: minmax(0, 1fr); }
   .tga-section-nav { gap: 2px; }
-  .tga-section-nav::before { width: calc((100% - 14px) / 4); transform: translateX(calc(var(--tga-tab-index) * (100% + 2px))); }
-  .tga-section-nav button { gap: 5px; padding: 9px 6px; font-size: 12px; }
-  .tga-section-nav i { flex-basis: 5px; width: 5px; height: 5px; }
+  .tga-section-nav::before { width: calc((100% - 16px) / 5); transform: translateX(calc(var(--tga-tab-index) * (100% + 2px))); }
+  .tga-section-nav button { gap: 2px; padding: 9px 1px; font-size: 12px; }
+  .tga-section-nav i { display: none; }
   .tga-inline-check { min-height: 52px; }
   .tga-subsection-head { align-items: flex-start; }
   .tga-rule-actions { width: 100%; }
@@ -614,5 +725,31 @@ onMounted(load)
   .tga-shell .tga-inline-check input[type='checkbox'] { appearance: auto; -webkit-appearance: auto; }
   .tga-shell .tga-inline-check input::before { display: none; }
   .tga-section-nav::before { border: 2px solid Highlight; }
+}
+.guard-settings { display: grid; gap: 14px; }
+.guard-head { display: flex; align-items: center; justify-content: space-between; }
+.guard-group { min-width: 0; padding: 15px 20px; border-radius: 20px; border: 1px solid var(--ios-line); background: var(--ios-surface); }
+.guard-group summary { cursor: pointer; font-weight: 600; }
+.guard-group summary::marker { color: var(--ios-secondary); }
+.guard-group[open] summary { margin-bottom: 12px; }
+.guard-group .tga-form-grid { margin: 12px 0 0; padding: 0; border: none; }
+.guard-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; }
+.guard-group .tga-inline-check { min-height: 48px; justify-content: space-between; flex-direction: row-reverse; }
+.guard-modes { display: flex; background: var(--ios-inset); padding: 4px; border-radius: 14px; }
+.guard-modes button { flex: 1; border: 0; border-radius: 11px; padding: 7px 1px; background: transparent; color: var(--ios-secondary); cursor: pointer; }
+.guard-modes button[aria-pressed=true] { background: var(--ios-control); box-shadow: 0 1px 4px #0002; color: var(--ios-accent-text); font-weight: 650; }
+.guard-text { display: grid; gap: 8px; margin-top: 14px; }
+.guard-text textarea { resize: vertical; color: var(--ios-text); background: var(--ios-inset); border: 1px solid var(--ios-line); padding: 12px; border-radius: 12px; width: 100%; }
+.tga-shell .guard-hint, .tga-shell .guard-danger { margin-top: 10px; color: var(--ios-secondary); font-size: 13px; }
+.tga-shell .guard-danger { color: var(--danger,#c63530); }
+@container(max-width: 540px) {
+  .guard-options { grid-template-columns: minmax(0, 1fr); }
+  .guard-group { padding-inline: 14px; }
+  .tga-section-nav i { display: none; }
+}
+@container(max-width: 276px) {
+  .tga-section-nav { overflow-x: auto; grid-template-columns: repeat(5, 64px); }
+  .tga-section-nav::before { display: none; }
+  .tga-section-nav .active { background: var(--ios-control); }
 }
 </style>
