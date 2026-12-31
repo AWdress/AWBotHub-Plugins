@@ -45,10 +45,16 @@ class Redpack:
     callback: bytes | None = None
 
 
+def slash_prefixed(text):
+    """识别命令前缀，不改写原文；空白或不可见格式字符不能绕过检查。"""
+    candidate = "".join(ch for ch in text if unicodedata.category(ch) != "Cf").lstrip()
+    return candidate.startswith(("/", "／"))
+
+
 def _safe_code(code):
     """检查原始口令，但不改写它，不引入零宽字符或转账指令。"""
     candidate = "".join(ch for ch in code if unicodedata.category(ch) != "Cf").strip()
-    return bool(candidate and not candidate.startswith(("/", "／"))
+    return bool(candidate and not slash_prefixed(code)
                 and not re.fullmatch(r"\+\s*[0-9]+(?:\.[0-9]+)?(?:\s*-\s*[0-9]+(?:\.[0-9]+)?)?", candidate)
                 and not any(ord(char) < 32 or ord(char) == 127 for char in code))
 
@@ -107,6 +113,11 @@ def _participation_callback(message, label):
                   if "".join(char for char in str(getattr(button, "text", "") or "")
                              if not char.isspace() and unicodedata.category(char) != "Cf") == label]
     return candidates[0] if len(candidates) == 1 else None
+
+
+def is_command_message(message):
+    # 仅检查实际正文；明确的引用命令已由 _activity_text 剥离，绝不执行引用内容。
+    return slash_prefixed(_activity_text(message))
 
 
 def parse_lottery(message) -> Lottery | None:

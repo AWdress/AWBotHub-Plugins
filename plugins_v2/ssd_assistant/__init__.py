@@ -7,7 +7,7 @@ __plugin__ = {
 
     "id": "ssd_assistant",
     "name": "SpringSunDay助手",
-    "version": '0.1.3',
+    "version": '0.1.4',
     "author": "AWdress",
     "scope": "user",
     "instance_mode": "account",
@@ -17,6 +17,11 @@ __plugin__ = {
     "description": "自动参与官方按钮或口令抽奖、领取普通及拼手气红包，操作后通知；保留本人转账确认、持久去重和消息编辑复核，不发起转账。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/ssd_assistant/icon.png?v=0.0.2",
     "changelog": (
+        'v0.1.4 明确跳过斜杠命令\n'
+        '- 正文或参与口令以 / 开头时直接跳过，兼容前导空白、不可见字符和全角斜杠\n'
+        '- 发送前再次检查，不读取命令回复链、不发送口令或点击确认\n'
+        '- 引用区的原始命令仍只忽略，不影响正常抽奖和红包\n'
+        '\n'
         'v0.1.3 更名 SpringSunDay助手，扩展官方活动\n'
         '- 支持按钮与口令抽奖、普通及拼手气红包、口令红包与口令拼手气红包\n'
         '- 抽奖和红包操作后默认发送平台通知，保留独立开关和随机等待\n'

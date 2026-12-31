@@ -10,7 +10,7 @@ import time
 from ._parsers import (
     BOT_ID, GROUPS, parse_lottery, parse_redpack, transfer_request, confirmation_pending,
     confirmation_amount, confirmation_button, raw_text,
-    keyboard, callback_data, button_url,
+    keyboard, callback_data, button_url, slash_prefixed, is_command_message,
 )
 from ._state import ActionJournal
 from ._activity_stats import attempted as _activity_attempted, tracked as _tracked
@@ -291,6 +291,8 @@ class SSDAssistant:
             if not text:
                 self.checked(message, "empty", "官方消息没有可读取的正文")
                 return
+            if is_command_message(message):
+                return
             lottery = parse_lottery(message)
             redpack = parse_redpack(message) if lottery is None else None
             if lottery is not None:
@@ -388,6 +390,9 @@ class SSDAssistant:
         return await asyncio.wait_for(message.click(data=data), timeout=10)
 
     async def _participate(self, client, message, chat_id, account_id, activity, kind):
+        if activity.callback is None and slash_prefixed(activity.code):
+            self.checked(message, kind, "参与口令以斜杠开头，已跳过")
+            return
         label = "抽奖" if kind == "lottery" else "红包"
         enabled_key = "lottery_enabled" if kind == "lottery" else "redpack_enabled"
         parser = parse_lottery if kind == "lottery" else parse_redpack
