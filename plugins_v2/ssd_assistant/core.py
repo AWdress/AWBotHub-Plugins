@@ -373,11 +373,24 @@ class SSDAssistant:
         label = "抽奖" if row["kind"] == "lottery" else "红包"
         identifier = row.get("lottery_id") or row.get("redpack_id")
         link = f"https://t.me/c/{str(row['chat_id'])[4:]}/{row['message_id']}"
-        text = (f"SpringSunDay助手 · {label}\n活动：{identifier}\n"
-                f"账号：{row.get('account_id', '当前账号')}\n{row['detail']}\n群消息：{link}")
+        status = {"sent": "口令已发送", "clicked": "参与按钮已点击" if row["kind"] == "lottery"
+                  else "领取按钮已点击", "uncertain": "结果待核对"}[row["status"]]
+        rows = [["状态", status], ["活动编号", str(identifier)],
+                ["账号", str(row.get("account_id") or "当前账号")],
+                ["详情", str(row["detail"])], ["群消息", link]]
+        options = {"level": "warning" if row["status"] == "uncertain" else "info",
+                   "category": "SpringSunDay助手", "count_activity": False}
         try:
-            await asyncio.wait_for(
-                self.ctx.notify(text, category="SpringSunDay助手", count_activity=False), timeout=20)
+            notify_table = getattr(self.ctx, "notify_table", None)
+            if callable(notify_table):
+                notice = notify_table(
+                    ["项目", "内容"], rows, caption=f"SpringSunDay助手 · {label}",
+                    bordered=True, striped=True, align=["left", "left"], **options)
+            else:
+                # 兼容仅有 notify 的宿主，交由平台转换和降级；只选择一次投递方式。
+                notice = self.ctx.notify(
+                    [{"项目": name, "内容": value} for name, value in rows], **options)
+            await asyncio.wait_for(notice, timeout=20)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
