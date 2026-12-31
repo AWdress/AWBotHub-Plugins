@@ -1,4 +1,4 @@
-"""SSD 助手独立插件入口，不依赖多站点转账插件。"""
+"""SpringSunDay 助手独立插件入口，不依赖多站点转账插件。"""
 from .core import DEFAULTS, setup, teardown
 
 
@@ -6,17 +6,23 @@ __plugin__ = {
     'min_platform_version': '2.0.5.3',
 
     "id": "ssd_assistant",
-    "name": "SSD助手",
-    "version": '0.1.2',
+    "name": "SpringSunDay助手",
+    "version": '0.1.3',
     "author": "AWdress",
     "scope": "user",
     "instance_mode": "account",
     "plugin_api_version": 2,
     "render_mode": "vue",
     "default_enabled": False,
-    "description": "自动参与 SSD 官方口令抽奖，独立控制本人转账的单次或五分钟确认；持久去重，支持消息编辑，不发起转账。",
+    "description": "自动参与官方按钮或口令抽奖、领取普通及拼手气红包，操作后通知；保留本人转账确认、持久去重和消息编辑复核，不发起转账。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/ssd_assistant/icon.png?v=0.0.2",
     "changelog": (
+        'v0.1.3 更名 SpringSunDay助手，扩展官方活动\n'
+        '- 支持按钮与口令抽奖、普通及拼手气红包、口令红包与口令拼手气红包\n'
+        '- 抽奖和红包操作后默认发送平台通知，保留独立开关和随机等待\n'
+        '- 忽略引用中的原始命令，操作前复核状态与按钮，结果不明确不重复操作\n'
+        '- 保留插件 ID、旧配置、转账确认及操作记录\n'
+        '\n'
         'v0.1.2 适配业务操作统计\n'
         '- 按实际业务提交结果上报，空检查、已完成和去重不计数，附带状态通知不重复计数。\n'
         '- 需要 AWBotHub 2.0.5.3 或更新版本。\n'
@@ -68,7 +74,7 @@ __plugin__ = {
         '- 单次/五分钟确认、中文分组配置与操作记录；两功能默认关闭\n'
         '- 校验官方 Bot、本人原请求和金额，发送/点击结果不明时不自动重试'
     ),
-    "tags": ["SSD", "SpringSunday", "抽奖", "转账确认"],
+    "tags": ["SSD", "SpringSunDay", "抽奖", "红包", "转账确认"],
     "requirements": [],
     "config_schema": {},
     "resources": {"timeout_seconds": 120, "max_concurrency": 8, "max_background_tasks": 0},

@@ -1,4 +1,4 @@
-"""SSD 官方抽奖参与与本人转账确认，不发起转账、不记账。"""
+"""SpringSunDay 官方活动参与与本人转账确认，不发起转账、不记账。"""
 from __future__ import annotations
 
 import asyncio
@@ -8,7 +8,7 @@ import random
 import time
 
 from ._parsers import (
-    BOT_ID, GROUPS, parse_lottery, transfer_request, confirmation_pending,
+    BOT_ID, GROUPS, parse_lottery, parse_redpack, transfer_request, confirmation_pending,
     confirmation_amount, confirmation_button, raw_text,
     keyboard, callback_data, button_url,
 )
@@ -19,6 +19,8 @@ from ._ssd_rich import RichButton, content
 
 DEFAULTS = {
     "lottery_enabled": False,
+    "redpack_enabled": False,
+    "notify_enabled": True,
     "lottery_delay_min_seconds": 2,
     "lottery_delay_max_seconds": 5,
     "ssd_click_mode": "off",
@@ -152,7 +154,7 @@ class SSDAssistant:
         return complete
 
     async def inspect_recent(self):
-        """只读检查当前实例的两个官方群，不调用 handle、join、confirm 或操作记录。"""
+        """只读检查当前实例的两个官方群，不参与活动、转账或写操作记录。"""
         async with self.check_lock:
             client = self.ctx.user
             if self.closed or client is None:
@@ -165,7 +167,7 @@ class SSDAssistant:
                     messages = await asyncio.wait_for(
                         client.get_messages(group, limit=30, from_user=BOT_ID), timeout=12)
                     official = [m for m in messages if self.trusted(m, group)]
-                    draws = matched = prompts = buttons = empty = rich = 0
+                    draws = matched = packs = matched_packs = prompts = buttons = empty = rich = 0
                     fragments = restored = media_only = 0
                     fetch_error = None
                     # 历史检查限制额外请求量，遇到网络错误或限流就停止补读。
@@ -199,6 +201,11 @@ class SSDAssistant:
                             if draw is not None or "进行中" in text:
                                 draws += 1
                                 matched += int(draw is not None)
+                        elif "红包" in text:
+                            pack = parse_redpack(msg)
+                            if pack is not None or "进行中" in text:
+                                packs += 1
+                                matched_packs += int(pack is not None)
                         elif "请确认转账" in text or "转出金额" in text:
                             prompts += 1
                             buttons += int(confirmation_pending(msg) and confirmation_amount(msg) is not None)
@@ -212,6 +219,7 @@ class SSDAssistant:
                     if empty:
                         parts.append(f"无可读正文 {empty} 条")
                     parts.append(f"进行中抽奖识别 {matched}/{draws}" if draws else "未见进行中抽奖")
+                    parts.append(f"进行中红包识别 {matched_packs}/{packs}" if packs else "未见进行中红包")
                     parts.append(f"确认卡识别 {buttons}/{prompts}" if prompts else "未见确认卡")
                     return f"群 {group} · " + " · ".join(parts)
                 except Exception as exc:
@@ -272,7 +280,8 @@ class SSDAssistant:
             media = getattr(message, "media", None)
             missing = not text and (media is None or type(media).__name__ in ("MessageMediaEmpty", "MessageMediaUnsupported"))
             if ((_partial(message) or missing)
-                    and (self.mode() != "off" or _enabled(self.ctx.config.get("lottery_enabled", False)))):
+                    and (self.mode() != "off" or _enabled(self.ctx.config.get("lottery_enabled", False))
+                         or _enabled(self.ctx.config.get("redpack_enabled", False)))):
                 latest = await self._latest(client, message, chat_id)
                 if self.closed or latest is None:
                     self.checked(message, "empty", "未能取回完整的官方消息")
@@ -283,12 +292,20 @@ class SSDAssistant:
                 self.checked(message, "empty", "官方消息没有可读取的正文")
                 return
             lottery = parse_lottery(message)
+            redpack = parse_redpack(message) if lottery is None else None
             if lottery is not None:
                 if not _enabled(self.ctx.config.get("lottery_enabled", False)):
                     self.checked(message, "lottery", "抽奖开关已关闭")
                     return
+            elif redpack is not None:
+                if not _enabled(self.ctx.config.get("redpack_enabled", False)):
+                    self.checked(message, "redpack", "红包开关已关闭")
+                    return
             elif "的抽奖" in text and "进行中" in text:
-                self.checked(message, "lottery", "未能核实活动编号、参与人数或唯一口令")
+                self.checked(message, "lottery", "未能核实活动编号、参与人数或唯一参与方式")
+                return
+            elif "红包" in text and "进行中" in text:
+                self.checked(message, "redpack", "未能核实红包编号、剩余额度或唯一领取方式")
                 return
             elif self.mode() == "off":
                 if "请确认转账" in text:
@@ -305,22 +322,25 @@ class SSDAssistant:
             while len(self.current) > 256:
                 self.current.pop(next(iter(self.current)))
             if lottery is not None:
-                self.checked(message, "lottery", "已识别，发送情况见执行记录")
+                self.checked(message, "lottery", "已识别，参与情况见执行记录")
                 await self.join(client, message, chat_id, account_id, lottery)
+            elif redpack is not None:
+                self.checked(message, "redpack", "已识别，领取情况见执行记录")
+                await self.claim(client, message, chat_id, account_id, redpack)
             else:
                 await self.confirm(client, message, chat_id, account_id)
         except asyncio.CancelledError:
             raise
         except Exception:
             self.checked(message, "error", "处理异常，请查看插件日志")
-            self.ctx.log.exception("SSD 助手处理失败（群 %s，消息 %s），未自动补发或重试", chat_id, message.id)
+            self.ctx.log.exception("SpringSunDay 助手处理失败（群 %s，消息 %s），未自动补发或重试", chat_id, message.id)
 
     async def _finish(self, key, status, detail, **values):
         try:
             await self.journal.finish(key, status, detail, **values)
             self.show_action(key)
         except Exception:
-            self.ctx.log.exception("SSD 助手保存操作结果失败，保留防重占位，请核对群内结果")
+            self.ctx.log.exception("SpringSunDay 助手保存操作结果失败，保留防重占位，请核对群内结果")
 
     async def _latest(self, client, message, chat_id):
         """排队中的编辑回调可能尚未运行，操作前从 Telegram 重读当前消息。"""
@@ -337,11 +357,47 @@ class SSDAssistant:
         return None
 
     async def join(self, client, message, chat_id, account_id, lottery):
+        await self._participate(client, message, chat_id, account_id, lottery, "lottery")
+
+    async def claim(self, client, message, chat_id, account_id, redpack):
+        await self._participate(client, message, chat_id, account_id, redpack, "redpack")
+
+    async def _notify_activity(self, key):
+        if self.closed or not _enabled(self.ctx.config.get("notify_enabled", True)):
+            return
+        row = self.journal.items.get(key)
+        if not row or row.get("status") not in ("sent", "clicked", "uncertain"):
+            return
+        label = "抽奖" if row["kind"] == "lottery" else "红包"
+        identifier = row.get("lottery_id") or row.get("redpack_id")
+        link = f"https://t.me/c/{str(row['chat_id'])[4:]}/{row['message_id']}"
+        text = (f"SpringSunDay助手 · {label}\n活动：{identifier}\n"
+                f"账号：{row.get('account_id', '当前账号')}\n{row['detail']}\n群消息：{link}")
+        try:
+            await asyncio.wait_for(
+                self.ctx.notify(text, category="SpringSunDay助手", count_activity=False), timeout=20)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            self.ctx.log.warning("SpringSunDay %s %s 通知未送达（%s），参与操作不会重试",
+                                 label, identifier, type(exc).__name__)
+
+    @_tracked(success=lambda result: result is not None)
+    async def _click_activity(self, message, data):
+        _activity_attempted()
+        return await asyncio.wait_for(message.click(data=data), timeout=10)
+
+    async def _participate(self, client, message, chat_id, account_id, activity, kind):
+        label = "抽奖" if kind == "lottery" else "红包"
+        enabled_key = "lottery_enabled" if kind == "lottery" else "redpack_enabled"
+        parser = parse_lottery if kind == "lottery" else parse_redpack
+        identifier_key = "lottery_id" if kind == "lottery" else "redpack_id"
+        identifier = getattr(activity, identifier_key)
         delay = lottery_delay(self.ctx.config)
-        key = f"lottery:{account_id}:{chat_id}:{lottery.lottery_id}"
+        key = f"{kind}:{account_id}:{chat_id}:{identifier}"
         if not await self.journal.reserve(
-            key, kind="lottery", chat_id=chat_id, message_id=message.id,
-            lottery_id=lottery.lottery_id, detail="已登记，等待发送抽奖口令",
+            key, kind=kind, chat_id=chat_id, message_id=message.id, account_id=account_id,
+            **{identifier_key: identifier}, detail=f"已登记，等待{label}参与",
         ):
             self.show_action(key)
             return
@@ -349,33 +405,46 @@ class SSDAssistant:
             await asyncio.sleep(delay)
             snapshot = self.current.get((account_id, chat_id, message.id))
             if self.closed or snapshot is None:
-                await self._finish(key, "skipped", "插件已停用或消息快照失效，本次未发送")
+                await self._finish(key, "skipped", "插件已停用或消息快照失效，本次未操作")
                 return
             latest = await self._latest(client, message, chat_id)
-            current = parse_lottery(latest)
-            if (self.closed or not _enabled(self.ctx.config.get("lottery_enabled", False))
-                    or not self.trusted(latest, chat_id) or current != lottery):
-                await self._finish(key, "skipped", "抽奖状态或口令已变化，或功能已关闭，本次未发送")
+            current = parser(latest)
+            if (self.closed or not _enabled(self.ctx.config.get(enabled_key, False))
+                    or not self.trusted(latest, chat_id) or current != activity):
+                await self._finish(key, "skipped", f"{label}状态或参与方式已变化，或功能已关闭，本次未操作")
                 return
             if not _fresh(latest, 72 * 3600):
-                await self._finish(key, "skipped", "抽奖消息发布超过 72 小时，本次未发送")
+                await self._finish(key, "skipped", f"{label}消息发布超过 72 小时，本次未操作")
                 return
             observed = self.current.get((account_id, chat_id, message.id))
-            if (self.closed or not _enabled(self.ctx.config.get("lottery_enabled", False))
-                    or not self.trusted(observed, chat_id) or _partial(observed) or parse_lottery(observed) != lottery):
-                await self._finish(key, "skipped", "复核期间抽奖状态或设置已变化，本次未发送")
+            if (self.closed or not _enabled(self.ctx.config.get(enabled_key, False))
+                    or not self.trusted(observed, chat_id) or _partial(observed) or parser(observed) != activity):
+                await self._finish(key, "skipped", f"复核期间{label}状态或设置已变化，本次未操作")
                 return
-            # 独立发送原始口令；不加零宽字符，不附加格式，不发起任何 +转账请求。
-            sent = await asyncio.wait_for(client.send_message(chat_id, lottery.code, parse_mode=None), timeout=20)
-            await self._finish(key, "sent", "参与口令已发送；是否参与成功以 SSD 官方机器人为准",
-                               sent_message_id=getattr(sent, "id", None))
-            self.ctx.log.info("SSD 抽奖 %s：参与口令已发送（群 %s）", lottery.lottery_id, chat_id)
+            if activity.callback is not None:
+                result = await self._click_activity(latest, activity.callback)
+                if result is None:
+                    await self._finish(key, "uncertain", f"{label}按钮未返回结果；请核对官方回执，不自动重试")
+                else:
+                    action_label = "参与" if kind == "lottery" else "领取"
+                    await self._finish(key, "clicked", f"{label}{action_label}按钮已点击；不代表中奖或到账，以官方回执为准")
+            else:
+                # 发送原始口令；不加零宽字符、不附格式，不执行引用中的 /red 或 +转账命令。
+                sent = await asyncio.wait_for(client.send_message(chat_id, activity.code, parse_mode=None), timeout=20)
+                if not _id(getattr(sent, "id", None)):
+                    await self._finish(key, "uncertain", f"{label}口令发送回执不明确；请到群内核对，不自动补发")
+                else:
+                    await self._finish(key, "sent", f"{label}参与口令已发送；是否参与或领取成功以官方回执为准",
+                                       sent_message_id=sent.id)
+            self.ctx.log.info("SpringSunDay %s %s：%s（群 %s）", label, identifier,
+                              self.journal.items[key]["detail"], chat_id)
         except asyncio.CancelledError:
             # 发送可能已经到达 Telegram，持久占位保持不重试。
             raise
         except Exception as exc:
-            await self._finish(key, "uncertain", "口令发送异常，结果未确认；请到群内核对，不自动补发")
-            self.ctx.log.warning("SSD 抽奖 %s 发送异常（%s），未补发", lottery.lottery_id, type(exc).__name__)
+            await self._finish(key, "uncertain", f"{label}参与异常，结果未确认；请到群内核对，不自动补发或点击")
+            self.ctx.log.warning("SpringSunDay %s %s 参与异常（%s），未重试", label, identifier, type(exc).__name__)
+        await self._notify_activity(key)
 
     async def _request(self, client, message, chat_id, account_id):
         if not _local_reply(message, chat_id):
@@ -516,11 +585,12 @@ async def setup(ctx):
     from ._surfaces import register
     async def dashboard_overview():
         rows = [row for row in assistant.journal.items.values() if isinstance(row, dict)]
-        return {"metrics": [{"label": "已发送参与口令", "value": sum(row.get("kind") == "lottery" and row.get("status") == "sent" for row in rows), "unit": "次"},
+        return {"metrics": [{"label": "已提交抽奖参与", "value": sum(row.get("kind") == "lottery" and row.get("status") in ("sent", "clicked") for row in rows), "unit": "次"},
+                            {"label": "已提交红包领取", "value": sum(row.get("kind") == "redpack" and row.get("status") in ("sent", "clicked") for row in rows), "unit": "次"},
                             {"label": "已点击转账确认", "value": sum(row.get("kind") == "transfer" and row.get("status") == "clicked" for row in rows), "unit": "次"},
                             {"label": "待核对或失败", "value": sum(row.get("status") in ("prepared", "uncertain", "failed") for row in rows), "unit": "条"}],
                 "message": "仅当前主上下文可见的操作记录，不跨账号汇总；无记录时不代表其他账号没有执行。点击确认不等同于到账。"}
-    register(ctx, dashboard_overview, title="SSD 助手状态")
+    register(ctx, dashboard_overview, title="SpringSunDay助手状态")
 
     @ctx.on_edited_message(chats=list(GROUPS))
     @ctx.on_message(incoming=True, chats=list(GROUPS))
@@ -538,13 +608,17 @@ async def setup(ctx):
     @ctx.on_api("/status", methods=["GET"])
     async def status(_request):
         return {"lottery_enabled": _enabled(ctx.config.get("lottery_enabled", False)),
+                "redpack_enabled": _enabled(ctx.config.get("redpack_enabled", False)),
+                "notify_enabled": _enabled(ctx.config.get("notify_enabled", True)),
                 "ssd_click_mode": assistant.mode(), "bot_id": BOT_ID, "groups": list(GROUPS),
                 "history_count": len(assistant.journal.items),
                 "received": assistant.received, "last_check": assistant.last_check}
 
-    ctx.log.info("SSD 助手已加载，抽奖=%s，转账确认=%s",
-                 _enabled(ctx.config.get("lottery_enabled", False)), assistant.mode())
+    ctx.log.info("SpringSunDay 助手已加载，抽奖=%s，红包=%s，转账确认=%s，通知=%s",
+                 _enabled(ctx.config.get("lottery_enabled", False)),
+                 _enabled(ctx.config.get("redpack_enabled", False)), assistant.mode(),
+                 _enabled(ctx.config.get("notify_enabled", True)))
 
 
 async def teardown(ctx):
-    ctx.log.info("SSD 助手已停用")
+    ctx.log.info("SpringSunDay 助手已停用")

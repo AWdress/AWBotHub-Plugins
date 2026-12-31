@@ -24,14 +24,14 @@ class ActionJournal:
             return
         if (not isinstance(raw, dict) or raw.get("version") != 1
                 or not isinstance(raw.get("items"), list)):
-            raise ValueError("SSD 助手操作记录格式异常，为防重复操作，已停止启用")
+            raise ValueError("SpringSunDay助手操作记录格式异常，为防重复操作，已停止启用")
         for row in raw["items"]:
             if (not isinstance(row, dict) or not isinstance(row.get("key"), str)
-                    or row.get("kind") not in ("lottery", "transfer")
+                    or row.get("kind") not in ("lottery", "redpack", "transfer")
                     or row.get("status") not in ("prepared", "sent", "clicked", "uncertain", "failed", "skipped")
                     or type(row.get("created_at")) not in (int, float)
                     or not math.isfinite(row["created_at"])):
-                raise ValueError("SSD 助手操作记录损坏，为防重复操作，已停止启用")
+                raise ValueError("SpringSunDay助手操作记录损坏，为防重复操作，已停止启用")
             row = copy.deepcopy(row)
             if row["status"] == "prepared":
                 row["status"] = "uncertain"
@@ -46,7 +46,7 @@ class ActionJournal:
             retained = {name: row for name, row in self.items.items()
                         if now - row["created_at"] < _TTL}
             if len(retained) >= _LIMIT:
-                raise RuntimeError("SSD 助手操作记录已达安全上限，本次不执行，请联系开发者核对")
+                raise RuntimeError("SpringSunDay助手操作记录已达安全上限，本次不执行，请联系开发者核对")
             retained[key] = {**values, "key": key, "status": "prepared",
                              "created_at": now, "updated_at": now}
             # 写入异常也保留内存占位；不确定是否落盘时绝不重复发送。

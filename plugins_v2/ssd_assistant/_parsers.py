@@ -35,13 +35,85 @@ def raw_text(message) -> str:
 class Lottery:
     lottery_id: str
     code: str
+    callback: bytes | None = None
+
+
+@dataclass(frozen=True)
+class Redpack:
+    redpack_id: str
+    code: str
+    callback: bytes | None = None
+
+
+def _safe_code(code):
+    """检查原始口令，但不改写它，不引入零宽字符或转账指令。"""
+    candidate = "".join(ch for ch in code if unicodedata.category(ch) != "Cf").strip()
+    return bool(candidate and not candidate.startswith(("/", "／"))
+                and not re.fullmatch(r"\+\s*[0-9]+(?:\.[0-9]+)?(?:\s*-\s*[0-9]+(?:\.[0-9]+)?)?", candidate)
+                and not any(ord(char) < 32 or ord(char) == 127 for char in code))
+
+
+def _without_deleted_quote(lines):
+    # 官方卡片可能回复一条已删除的消息；仅接受这个明确、单行的引用占位。
+    if lines and lines[0] in ("消息已删除", "> 消息已删除"):
+        return lines[1:]
+    return lines
+
+
+def _command_quote(text):
+    quoted = [line.strip() for line in text.splitlines() if line.strip()]
+    request = r"/[A-Za-z0-9_]{1,32}(?:@[A-Za-z][A-Za-z0-9_]{4,31})?(?:[ \t]+[^\x00-\x1f\x7f]{1,128})?"
+    return (1 <= len(quoted) <= 2 and sum(bool(re.fullmatch(request, line)) for line in quoted) == 1
+            and not any(len(line) > 160 or line.startswith("/") and not re.fullmatch(request, line)
+                        for line in quoted))
+
+
+def _activity_text(message):
+    """仅剥离明确前置引用中的 Telegram 命令，不执行引用或从普通正文猜测删除行。"""
+    body = content(message)
+    blocks = getattr(getattr(message, "rich_message", None), "blocks", None)
+    if blocks and len(blocks) >= 2 and type(blocks[0]).__name__ in (
+        "PageBlockBlockquote", "PageBlockBlockquoteBlocks", "PageBlockPullquote",
+    ):
+        from ._ssd_rich import _render
+        remainder = _render(blocks[1:]).text
+        if _command_quote(_render(blocks[:1]).text) and re.match(r"\s*(?:🧧|🎁)", remainder):
+            return remainder
+        return body.text
+    encoded = body.text.encode("utf-16-le")
+    matches = []
+    for entity in body.entities:
+        if type(entity).__name__ != "MessageEntityBlockquote":
+            continue
+        offset, length = getattr(entity, "offset", None), getattr(entity, "length", None)
+        if (type(offset) is not int or type(length) is not int or offset < 0 or length <= 0
+                or offset + length > len(encoded) // 2):
+            continue
+        try:
+            before = encoded[:offset * 2].decode("utf-16-le")
+            quoted = encoded[offset * 2:(offset + length) * 2].decode("utf-16-le")
+            remainder = encoded[(offset + length) * 2:].decode("utf-16-le")
+        except UnicodeDecodeError:
+            continue
+        if (not before.strip() and _command_quote(quoted)
+                and (quoted.endswith(("\n", "\r")) or remainder.startswith(("\n", "\r")))
+                and re.match(r"\s*(?:🧧|🎁)", remainder)):
+            matches.append(remainder)
+    return matches[0] if len(matches) == 1 else body.text
+
+
+def _participation_callback(message, label):
+    candidates = [callback_data(button) for row in keyboard(message) for button in row
+                  if "".join(char for char in str(getattr(button, "text", "") or "")
+                             if not char.isspace() and unicodedata.category(char) != "Cf") == label]
+    return candidates[0] if len(candidates) == 1 else None
 
 
 def parse_lottery(message) -> Lottery | None:
-    text = raw_text(message)
+    text = _activity_text(message)
     if not text or len(text) > 16000:
         return None
-    lines = [value for line in text.splitlines() if (value := _layout(line).strip())]
+    lines = _without_deleted_quote([value for line in text.splitlines() if (value := _layout(line).strip())])
     if not lines or not re.fullmatch(r"🎁\ufe0f?\s*.+的抽奖(?:\s*[·•・]\s*进行中)?", lines[0]):
         return None
     if any(marker in text for marker in (
@@ -67,6 +139,13 @@ def parse_lottery(message) -> Lottery | None:
         return None
     if not any(re.fullmatch(r"已参与\s*[0-9]+\s*人", line) for line in fields[join + 2:]):
         return None
+    if re.fullmatch(r"点击下方按钮参与[。.]?", fields[join + 1]):
+        if any(line.startswith("发送口令") for line in fields):
+            return None
+        callback = _participation_callback(message, "参与抽奖")
+        if callback is None:
+            return None
+        return Lottery(identifier[1].upper(), "", callback)
     if sum(line.startswith("发送口令") for line in fields) != 1:
         return None
     match = re.fullmatch(
@@ -76,13 +155,57 @@ def parse_lottery(message) -> Lottery | None:
     if not match:
         return None
     code = next(part for part in match.groups() if part)
-    # 不改写口令来规避命令：带斜杠或控制字符的口令保守跳过。
-    candidate = "".join(ch for ch in code if unicodedata.category(ch) != "Cf").strip()
-    if (not candidate or candidate.startswith(("/", "／"))
-            or re.fullmatch(r"\+\s*[0-9]+(?:\.[0-9]+)?(?:\s*-\s*[0-9]+(?:\.[0-9]+)?)?", candidate.strip())
-            or any(ord(char) < 32 or ord(char) == 127 for char in code)):
+    if not _safe_code(code):
         return None
     return Lottery(identifier[1].upper(), code)
+
+
+def parse_redpack(message) -> Redpack | None:
+    text = _activity_text(message)
+    if not text or len(text) > 16000:
+        return None
+    # 布局可以标准化，口令字段必须从原行提取，不能吞掉其标点或空格。
+    lines = _without_deleted_quote([line.strip() for line in text.splitlines() if line.strip()])
+    if not lines or not (title := re.fullmatch(
+        r"🧧\ufe0f?\s*.+的(普通|拼手气|口令|口令拼手气)红包\s*[·•・]\s*进行中", _layout(lines[0]),
+    )):
+        return None
+    if any(marker in text for marker in (
+        "已领完", "已抢完", "已结束", "已过期", "已取消", "活动结束", "领取结束", "红包结束",
+    )):
+        return None
+    fields = {}
+    for line in lines[1:]:
+        match = re.match(r"(总额|可领|口令|ID)\s*[:：]", _layout(line))
+        if match:
+            name = match[1]
+            if name in fields:
+                return None
+            fields[name] = line
+    has_code = title[1].startswith("口令")
+    if set(fields) != ({"总额", "可领", "口令", "ID"} if has_code else {"总额", "可领", "ID"}):
+        return None
+    total = re.fullmatch(r"总额\s*[:：]\s*(" + _NUMBER
+                         + r")\s*茉莉(?:\s*[（(][^（）()\r\n]{1,20}[）)])?\s*[·•・]\s*([0-9]+)\s*份", _layout(fields["总额"]))
+    remaining = re.fullmatch(r"可领\s*[:：]\s*(" + _NUMBER
+                             + r")\s*茉莉\s*/\s*([0-9]+)\s*份", _layout(fields["可领"]))
+    identifier = re.fullmatch(r"ID\s*[:：]\s*([A-Fa-f0-9]{12})", _layout(fields["ID"]))
+    if not (total and remaining and identifier):
+        return None
+    total_amount = Decimal(total[1].replace(",", ""))
+    remaining_amount = Decimal(remaining[1].replace(",", ""))
+    if not 0 < remaining_amount <= total_amount or not 0 < int(remaining[2]) <= int(total[2]):
+        return None
+    if has_code:
+        code = re.fullmatch(r"口令\s*[:：][ \t]*(.{1,128})", fields["口令"])
+        if (not code or not _safe_code(code[1])
+                or not any(re.fullmatch(r"在群里发送完整口令就能领取[。.]?", _layout(line)) for line in lines[1:])):
+            return None
+        return Redpack(identifier[1].upper(), code[1])
+    if not any(re.fullmatch(r"(?:点|点击)下方按钮领取[。.]?", _layout(line)) for line in lines[1:]):
+        return None
+    callback = _participation_callback(message, "领取红包")
+    return Redpack(identifier[1].upper(), "", callback) if callback is not None else None
 
 
 def transfer_request(message) -> tuple[Decimal, Decimal] | None:

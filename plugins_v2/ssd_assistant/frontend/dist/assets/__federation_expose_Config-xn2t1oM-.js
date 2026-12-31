@@ -178,76 +178,86 @@ const _hoisted_6 = {
 const _hoisted_7 = { class: "ssd-section-head" };
 const _hoisted_8 = { class: "ssd-lottery-toggle" };
 const _hoisted_9 = { class: "ssd-lottery-toggle-state" };
-const _hoisted_10 = {
+const _hoisted_10 = { class: "ssd-section-head ssd-section-row" };
+const _hoisted_11 = { class: "ssd-lottery-toggle" };
+const _hoisted_12 = { class: "ssd-lottery-toggle-state" };
+const _hoisted_13 = {
   class: "ssd-field ssd-range-field",
   role: "group",
   "aria-labelledby": "ssd-lottery-delay-label"
 };
-const _hoisted_11 = { class: "ssd-number-field" };
-const _hoisted_12 = {
+const _hoisted_14 = { class: "ssd-number-field" };
+const _hoisted_15 = {
   class: "ssd-section",
   "aria-labelledby": "ssd-transfer-title"
 };
-const _hoisted_13 = { class: "ssd-section-head" };
-const _hoisted_14 = {
+const _hoisted_16 = { class: "ssd-section-head" };
+const _hoisted_17 = {
   class: "ssd-field",
   for: "ssd-transfer-mode"
 };
-const _hoisted_15 = ["value"];
-const _hoisted_16 = {
+const _hoisted_18 = ["value"];
+const _hoisted_19 = {
   class: "ssd-field",
   for: "ssd-confirm-delay"
 };
-const _hoisted_17 = { class: "ssd-number-field" };
-const _hoisted_18 = {
+const _hoisted_20 = { class: "ssd-number-field" };
+const _hoisted_21 = {
   key: 0,
   class: "ssd-warning",
   role: "note"
 };
-const _hoisted_19 = { class: "ssd-savebar" };
-const _hoisted_20 = {
+const _hoisted_22 = {
+  class: "ssd-section",
+  "aria-labelledby": "ssd-notify-title"
+};
+const _hoisted_23 = { class: "ssd-section-head" };
+const _hoisted_24 = { class: "ssd-lottery-toggle" };
+const _hoisted_25 = { class: "ssd-lottery-toggle-state" };
+const _hoisted_26 = { class: "ssd-savebar" };
+const _hoisted_27 = {
   key: 0,
   class: "ssd-error",
   role: "alert"
 };
-const _hoisted_21 = {
+const _hoisted_28 = {
   key: 1,
   class: "ssd-save-result",
   role: "status"
 };
-const _hoisted_22 = ["disabled"];
-const _hoisted_23 = {
+const _hoisted_29 = ["disabled"];
+const _hoisted_30 = {
   key: 1,
   class: "ssd-history-pane"
 };
-const _hoisted_24 = { class: "ssd-toolbar" };
-const _hoisted_25 = {
+const _hoisted_31 = { class: "ssd-toolbar" };
+const _hoisted_32 = {
   class: "ssd-filter",
   for: "ssd-history-filter"
 };
-const _hoisted_26 = ["disabled"];
-const _hoisted_27 = { class: "ssd-history-notes" };
-const _hoisted_28 = {
+const _hoisted_33 = ["disabled"];
+const _hoisted_34 = { class: "ssd-history-notes" };
+const _hoisted_35 = {
   key: 0,
   class: "ssd-tip"
 };
-const _hoisted_29 = {
+const _hoisted_36 = {
   key: 0,
   class: "ssd-diagnostics"
 };
-const _hoisted_30 = { class: "ssd-toolbar" };
-const _hoisted_31 = ["disabled"];
-const _hoisted_32 = {
+const _hoisted_37 = { class: "ssd-toolbar" };
+const _hoisted_38 = ["disabled"];
+const _hoisted_39 = {
   key: 4,
   class: "ssd-records"
 };
-const _hoisted_33 = { class: "ssd-record-head" };
-const _hoisted_34 = {
+const _hoisted_40 = { class: "ssd-record-head" };
+const _hoisted_41 = {
   key: 0,
   class: "ssd-lottery-id"
 };
-const _hoisted_35 = { class: "ssd-record-detail" };
-const _hoisted_36 = { class: "ssd-record-meta" };
+const _hoisted_42 = { class: "ssd-record-detail" };
+const _hoisted_43 = { class: "ssd-record-meta" };
 
 const {computed,onMounted,reactive,ref,watch} = await importShared('vue');
 
@@ -264,6 +274,8 @@ const props = __props;
 const { LoadingState, ErrorState, EmptyState } = useHostUi(props.host);
 const DEFAULTS = {
   lottery_enabled: false,
+  redpack_enabled: false,
+  notify_enabled: true,
   lottery_delay_min_seconds: 2,
   lottery_delay_max_seconds: 5,
   ssd_click_mode: 'off',
@@ -301,7 +313,7 @@ async function inspectRecent() {
   } finally { inspecting.value = false; }
 }
 const checks = computed(() => Object.entries(runtime.value?.last_check || {})
-  .map(([kind, value]) => ({ ...value, kind, label: ({ lottery: '抽奖', transfer: '转账' })[kind] || '收件' }))
+  .map(([kind, value]) => ({ ...value, kind, label: ({ lottery: '抽奖', redpack: '红包', transfer: '转账' })[kind] || '收件' }))
   .sort((a, b) => b.at - a.at));
 const visibleHistory = computed(() => history.value.filter(item => historyFilter.value === 'all' || item.kind === historyFilter.value));
 const formError = computed(() => {
@@ -332,6 +344,8 @@ async function loadConfig() {
     }
     delete cfg.lottery_delay_seconds;
     cfg.lottery_enabled = asBoolean(cfg.lottery_enabled);
+    cfg.redpack_enabled = asBoolean(cfg.redpack_enabled);
+    cfg.notify_enabled = asBoolean(cfg.notify_enabled);
     ready.value = true;
   } catch (error) {
     loadError.value = '读取配置失败：' + errorText(error);
@@ -346,6 +360,8 @@ async function save() {
   try {
     const values = {
       lottery_enabled: cfg.lottery_enabled,
+      redpack_enabled: cfg.redpack_enabled,
+      notify_enabled: cfg.notify_enabled,
       lottery_delay_min_seconds: Number(cfg.lottery_delay_min_seconds),
       lottery_delay_max_seconds: Number(cfg.lottery_delay_max_seconds),
       ssd_click_mode: cfg.ssd_click_mode,
@@ -379,8 +395,11 @@ function switchTab(value) {
   if (value === 'history' && !historyLoaded.value) loadHistory();
 }
 function statusText(item) {
-  const names = { prepared: '已登记，待核对', sent: '口令已发送', clicked: '确认已点击', uncertain: '结果待核对', failed: '执行失败', skipped: '已跳过' };
+  const names = { prepared: '已登记，待核对', sent: '口令已发送', clicked: item.kind === 'lottery' ? '参与已点击' : item.kind === 'redpack' ? '领取已点击' : '确认已点击', uncertain: '结果待核对', failed: '执行失败', skipped: '已跳过' };
   return names[item.status] || String(item.status || '未知状态')
+}
+function kindText(kind) {
+  return ({ lottery: '自动参与抽奖', redpack: '自动领红包', transfer: '自动确认转账' })[kind] || '活动操作'
 }
 function formatTime(value) {
   if (!value) return '时间未知'
@@ -397,14 +416,14 @@ return (_ctx, _cache) => {
         _createElementVNode("div", {
           class: "ssd-tabs",
           style: _normalizeStyle({ '--ssd-tab-index': tab.value === 'settings' ? 0 : 1 }),
-          "aria-label": "SSD 助手页面"
+          "aria-label": "SpringSunDay助手页面"
         }, [
           _createElementVNode("button", {
             type: "button",
             class: _normalizeClass(['ssd-tab', { on: tab.value === 'settings' }]),
             "aria-pressed": tab.value === 'settings',
             onClick: _cache[0] || (_cache[0] = $event => (switchTab('settings')))
-          }, [...(_cache[9] || (_cache[9] = [
+          }, [...(_cache[11] || (_cache[11] = [
             _createElementVNode("svg", {
               viewBox: "0 0 24 24",
               "aria-hidden": "true"
@@ -428,7 +447,7 @@ return (_ctx, _cache) => {
             class: _normalizeClass(['ssd-tab', { on: tab.value === 'history' }]),
             "aria-pressed": tab.value === 'history',
             onClick: _cache[1] || (_cache[1] = $event => (switchTab('history')))
-          }, [...(_cache[10] || (_cache[10] = [
+          }, [...(_cache[12] || (_cache[12] = [
             _createElementVNode("svg", {
               viewBox: "0 0 24 24",
               "aria-hidden": "true"
@@ -462,12 +481,12 @@ return (_ctx, _cache) => {
                       }, [
                         _createElementVNode("section", _hoisted_6, [
                           _createElementVNode("div", _hoisted_7, [
-                            _cache[12] || (_cache[12] = _createElementVNode("div", null, [
+                            _cache[14] || (_cache[14] = _createElementVNode("div", null, [
                               _createElementVNode("h3", { id: "ssd-lottery-title" }, "自动参与抽奖"),
                               _createElementVNode("p", {
                                 id: "ssd-lottery-help",
                                 class: "ssd-tip"
-                              }, "发送一次参与口令，发完即结束。")
+                              }, "发送口令或点击参与按钮，仅操作一次。")
                             ], -1)),
                             _createElementVNode("label", _hoisted_8, [
                               _withDirectives(_createElementVNode("input", {
@@ -479,7 +498,7 @@ return (_ctx, _cache) => {
                               }, null, 512), [
                                 [_vModelCheckbox, cfg.lottery_enabled]
                               ]),
-                              _cache[11] || (_cache[11] = _createElementVNode("span", {
+                              _cache[13] || (_cache[13] = _createElementVNode("span", {
                                 class: "ssd-lottery-toggle-track",
                                 "aria-hidden": "true"
                               }, null, -1)),
@@ -487,12 +506,35 @@ return (_ctx, _cache) => {
                             ])
                           ]),
                           _createElementVNode("div", _hoisted_10, [
-                            _cache[15] || (_cache[15] = _createElementVNode("div", { class: "ssd-field-label" }, [
-                              _createElementVNode("span", { id: "ssd-lottery-delay-label" }, "参与前随机等待")
+                            _cache[16] || (_cache[16] = _createElementVNode("div", null, [
+                              _createElementVNode("h3", { id: "ssd-redpack-title" }, "自动领红包"),
+                              _createElementVNode("p", { class: "ssd-tip" }, "支持普通、拼手气及口令红包。")
                             ], -1)),
-                            _createElementVNode("span", _hoisted_11, [
+                            _createElementVNode("label", _hoisted_11, [
                               _withDirectives(_createElementVNode("input", {
-                                "onUpdate:modelValue": _cache[3] || (_cache[3] = $event => ((cfg.lottery_delay_min_seconds) = $event)),
+                                "onUpdate:modelValue": _cache[3] || (_cache[3] = $event => ((cfg.redpack_enabled) = $event)),
+                                class: "ssd-lottery-toggle-input",
+                                type: "checkbox",
+                                role: "switch",
+                                "aria-label": "开启自动领红包"
+                              }, null, 512), [
+                                [_vModelCheckbox, cfg.redpack_enabled]
+                              ]),
+                              _cache[15] || (_cache[15] = _createElementVNode("span", {
+                                class: "ssd-lottery-toggle-track",
+                                "aria-hidden": "true"
+                              }, null, -1)),
+                              _createElementVNode("span", _hoisted_12, _toDisplayString(cfg.redpack_enabled ? '开启' : '关闭'), 1)
+                            ])
+                          ]),
+                          _createElementVNode("div", _hoisted_13, [
+                            _cache[19] || (_cache[19] = _createElementVNode("div", { class: "ssd-field-label" }, [
+                              _createElementVNode("span", { id: "ssd-lottery-delay-label" }, "参与前随机等待"),
+                              _createElementVNode("span", { class: "ssd-field-note" }, "抽奖与红包共用")
+                            ], -1)),
+                            _createElementVNode("span", _hoisted_14, [
+                              _withDirectives(_createElementVNode("input", {
+                                "onUpdate:modelValue": _cache[4] || (_cache[4] = $event => ((cfg.lottery_delay_min_seconds) = $event)),
                                 type: "number",
                                 min: "0",
                                 max: "60",
@@ -507,9 +549,9 @@ return (_ctx, _cache) => {
                                   { number: true }
                                 ]
                               ]),
-                              _cache[13] || (_cache[13] = _createElementVNode("span", null, "～", -1)),
+                              _cache[17] || (_cache[17] = _createElementVNode("span", null, "～", -1)),
                               _withDirectives(_createElementVNode("input", {
-                                "onUpdate:modelValue": _cache[4] || (_cache[4] = $event => ((cfg.lottery_delay_max_seconds) = $event)),
+                                "onUpdate:modelValue": _cache[5] || (_cache[5] = $event => ((cfg.lottery_delay_max_seconds) = $event)),
                                 type: "number",
                                 min: "0",
                                 max: "60",
@@ -524,13 +566,13 @@ return (_ctx, _cache) => {
                                   { number: true }
                                 ]
                               ]),
-                              _cache[14] || (_cache[14] = _createElementVNode("span", null, "秒", -1))
+                              _cache[18] || (_cache[18] = _createElementVNode("span", null, "秒", -1))
                             ])
                           ])
                         ]),
-                        _createElementVNode("section", _hoisted_12, [
-                          _createElementVNode("div", _hoisted_13, [
-                            _cache[16] || (_cache[16] = _createElementVNode("div", null, [
+                        _createElementVNode("section", _hoisted_15, [
+                          _createElementVNode("div", _hoisted_16, [
+                            _cache[20] || (_cache[20] = _createElementVNode("div", null, [
                               _createElementVNode("h3", { id: "ssd-transfer-title" }, "自动确认转账"),
                               _createElementVNode("p", {
                                 id: "ssd-transfer-help",
@@ -546,21 +588,21 @@ return (_ctx, _cache) => {
                             name: "ssd_click_mode",
                             spec: { type: 'select', label: '确认方式', options: MODES },
                             value: cfg.ssd_click_mode,
-                            onUpdate: _cache[6] || (_cache[6] = $event => (cfg.ssd_click_mode = $event))
+                            onUpdate: _cache[7] || (_cache[7] = $event => (cfg.ssd_click_mode = $event))
                           }, {
                             default: _withCtx(() => [
-                              _createElementVNode("label", _hoisted_14, [
-                                _cache[17] || (_cache[17] = _createElementVNode("span", { class: "ssd-field-label" }, "确认方式", -1)),
+                              _createElementVNode("label", _hoisted_17, [
+                                _cache[21] || (_cache[21] = _createElementVNode("span", { class: "ssd-field-label" }, "确认方式", -1)),
                                 _withDirectives(_createElementVNode("select", {
                                   id: "ssd-transfer-mode",
-                                  "onUpdate:modelValue": _cache[5] || (_cache[5] = $event => ((cfg.ssd_click_mode) = $event)),
+                                  "onUpdate:modelValue": _cache[6] || (_cache[6] = $event => ((cfg.ssd_click_mode) = $event)),
                                   "aria-describedby": "ssd-transfer-help"
                                 }, [
                                   (_openBlock(), _createElementBlock(_Fragment, null, _renderList(MODES, (mode) => {
                                     return _createElementVNode("option", {
                                       key: mode.value,
                                       value: mode.value
-                                    }, _toDisplayString(mode.label), 9, _hoisted_15)
+                                    }, _toDisplayString(mode.label), 9, _hoisted_18)
                                   }), 64))
                                 ], 512), [
                                   [_vModelSelect, cfg.ssd_click_mode]
@@ -569,12 +611,12 @@ return (_ctx, _cache) => {
                             ]),
                             _: 1
                           }, 8, ["host", "spec", "value"]),
-                          _createElementVNode("label", _hoisted_16, [
-                            _cache[19] || (_cache[19] = _createElementVNode("span", { class: "ssd-field-label" }, "点击前等待", -1)),
-                            _createElementVNode("span", _hoisted_17, [
+                          _createElementVNode("label", _hoisted_19, [
+                            _cache[23] || (_cache[23] = _createElementVNode("span", { class: "ssd-field-label" }, "点击前等待", -1)),
+                            _createElementVNode("span", _hoisted_20, [
                               _withDirectives(_createElementVNode("input", {
                                 id: "ssd-confirm-delay",
-                                "onUpdate:modelValue": _cache[7] || (_cache[7] = $event => ((cfg.confirm_delay_seconds) = $event)),
+                                "onUpdate:modelValue": _cache[8] || (_cache[8] = $event => ((cfg.confirm_delay_seconds) = $event)),
                                 type: "number",
                                 min: "0",
                                 max: "10",
@@ -588,15 +630,39 @@ return (_ctx, _cache) => {
                                   { number: true }
                                 ]
                               ]),
-                              _cache[18] || (_cache[18] = _createElementVNode("span", null, "秒", -1))
+                              _cache[22] || (_cache[22] = _createElementVNode("span", null, "秒", -1))
                             ])
                           ]),
                           (cfg.ssd_click_mode === '5min')
-                            ? (_openBlock(), _createElementBlock("p", _hoisted_18, "后续 5 分钟转账可能不再提示确认。"))
+                            ? (_openBlock(), _createElementBlock("p", _hoisted_21, "后续 5 分钟转账可能不再提示确认。"))
                             : _createCommentVNode("", true)
+                        ]),
+                        _createElementVNode("section", _hoisted_22, [
+                          _createElementVNode("div", _hoisted_23, [
+                            _cache[25] || (_cache[25] = _createElementVNode("div", null, [
+                              _createElementVNode("h3", { id: "ssd-notify-title" }, "抽奖与红包通知"),
+                              _createElementVNode("p", { class: "ssd-tip" }, "通过平台通知渠道告知操作结果。")
+                            ], -1)),
+                            _createElementVNode("label", _hoisted_24, [
+                              _withDirectives(_createElementVNode("input", {
+                                "onUpdate:modelValue": _cache[9] || (_cache[9] = $event => ((cfg.notify_enabled) = $event)),
+                                class: "ssd-lottery-toggle-input",
+                                type: "checkbox",
+                                role: "switch",
+                                "aria-label": "开启抽奖与红包通知"
+                              }, null, 512), [
+                                [_vModelCheckbox, cfg.notify_enabled]
+                              ]),
+                              _cache[24] || (_cache[24] = _createElementVNode("span", {
+                                class: "ssd-lottery-toggle-track",
+                                "aria-hidden": "true"
+                              }, null, -1)),
+                              _createElementVNode("span", _hoisted_25, _toDisplayString(cfg.notify_enabled ? '开启' : '关闭'), 1)
+                            ])
+                          ])
                         ])
                       ], 8, _hoisted_5),
-                      _cache[20] || (_cache[20] = _createElementVNode("details", { class: "ssd-help" }, [
+                      _cache[26] || (_cache[26] = _createElementVNode("details", { class: "ssd-help" }, [
                         _createElementVNode("summary", null, [
                           _createElementVNode("span", null, "使用说明"),
                           _createElementVNode("svg", {
@@ -607,32 +673,33 @@ return (_ctx, _cache) => {
                           ])
                         ]),
                         _createElementVNode("div", { class: "ssd-help-content" }, [
-                          _createElementVNode("p", null, "使用已登录的 Telegram 用户账号，仅处理 SSD 内置群的官方机器人消息。"),
-                          _createElementVNode("p", null, "跳过 / 开头或转账格式的口令，不自动领奖；发送或点击结果不明时不重试。转账以官方回执为准。")
+                          _createElementVNode("p", null, "使用已登录的 Telegram 用户账号，仅处理 SpringSunDay 内置群的官方机器人消息。"),
+                          _createElementVNode("p", null, "跳过 / 开头或转账格式的口令；发送或点击结果不明时不重试。通知仅代表已操作，不等于中奖或到账。")
                         ])
                       ], -1)),
-                      _createElementVNode("div", _hoisted_19, [
+                      _createElementVNode("div", _hoisted_26, [
                         (formError.value)
-                          ? (_openBlock(), _createElementBlock("p", _hoisted_20, _toDisplayString(formError.value), 1))
-                          : (_openBlock(), _createElementBlock("p", _hoisted_21, _toDisplayString(saveResult.value), 1)),
+                          ? (_openBlock(), _createElementBlock("p", _hoisted_27, _toDisplayString(formError.value), 1))
+                          : (_openBlock(), _createElementBlock("p", _hoisted_28, _toDisplayString(saveResult.value), 1)),
                         _createElementVNode("button", {
                           type: "submit",
                           class: "ssd-button ssd-primary",
                           disabled: saving.value || !ready.value || !!formError.value
-                        }, _toDisplayString(saving.value ? '正在保存…' : '保存配置'), 9, _hoisted_22)
+                        }, _toDisplayString(saving.value ? '正在保存…' : '保存配置'), 9, _hoisted_29)
                       ])
                     ], 32))
             ]))
-          : (_openBlock(), _createElementBlock("div", _hoisted_23, [
-              _createElementVNode("div", _hoisted_24, [
-                _createElementVNode("label", _hoisted_25, [
-                  _cache[22] || (_cache[22] = _createElementVNode("span", null, "记录类型", -1)),
+          : (_openBlock(), _createElementBlock("div", _hoisted_30, [
+              _createElementVNode("div", _hoisted_31, [
+                _createElementVNode("label", _hoisted_32, [
+                  _cache[28] || (_cache[28] = _createElementVNode("span", null, "记录类型", -1)),
                   _withDirectives(_createElementVNode("select", {
                     id: "ssd-history-filter",
-                    "onUpdate:modelValue": _cache[8] || (_cache[8] = $event => ((historyFilter).value = $event))
-                  }, [...(_cache[21] || (_cache[21] = [
+                    "onUpdate:modelValue": _cache[10] || (_cache[10] = $event => ((historyFilter).value = $event))
+                  }, [...(_cache[27] || (_cache[27] = [
                     _createElementVNode("option", { value: "all" }, "全部", -1),
                     _createElementVNode("option", { value: "lottery" }, "自动参与抽奖", -1),
+                    _createElementVNode("option", { value: "redpack" }, "自动领红包", -1),
                     _createElementVNode("option", { value: "transfer" }, "自动确认转账", -1)
                   ]))], 512), [
                     [_vModelSelect, historyFilter.value]
@@ -644,31 +711,31 @@ return (_ctx, _cache) => {
                   disabled: historyLoading.value,
                   onClick: loadHistory
                 }, [
-                  _cache[23] || (_cache[23] = _createElementVNode("svg", {
+                  _cache[29] || (_cache[29] = _createElementVNode("svg", {
                     viewBox: "0 0 24 24",
                     "aria-hidden": "true"
                   }, [
                     _createElementVNode("path", { d: "M20 7v5h-5M4 17v-5h5M6 7a7 7 0 0 1 11.5-2L20 8M4 16l2.5 3A7 7 0 0 0 18 17" })
                   ], -1)),
                   _createTextVNode(_toDisplayString(historyLoading.value ? '读取中…' : '刷新记录'), 1)
-                ], 8, _hoisted_26)
+                ], 8, _hoisted_33)
               ]),
-              _createElementVNode("div", _hoisted_27, [
-                _cache[24] || (_cache[24] = _createElementVNode("p", { class: "ssd-tip" }, "最近 100 条；结果以官方机器人为准。", -1)),
+              _createElementVNode("div", _hoisted_34, [
+                _cache[30] || (_cache[30] = _createElementVNode("p", { class: "ssd-tip" }, "最近 100 条；结果以官方机器人为准。", -1)),
                 (runtime.value)
-                  ? (_openBlock(), _createElementBlock("p", _hoisted_28, "运行中：抽奖" + _toDisplayString(runtime.value.lottery_enabled ? '开启' : '关闭') + " · 转账" + _toDisplayString(runtime.value.ssd_click_mode === 'off' ? '关闭' : MODES.find(item => item.value === runtime.value.ssd_click_mode)?.label || '未知'), 1))
+                  ? (_openBlock(), _createElementBlock("p", _hoisted_35, "运行中：抽奖" + _toDisplayString(runtime.value.lottery_enabled ? '开启' : '关闭') + " · 红包" + _toDisplayString(runtime.value.redpack_enabled ? '开启' : '关闭') + " · 转账" + _toDisplayString(runtime.value.ssd_click_mode === 'off' ? '关闭' : MODES.find(item => item.value === runtime.value.ssd_click_mode)?.label || '未知') + " · 通知" + _toDisplayString(runtime.value.notify_enabled ? '开启' : '关闭'), 1))
                   : _createCommentVNode("", true)
               ]),
               (runtime.value?.received)
-                ? (_openBlock(), _createElementBlock("div", _hoisted_29, [
-                    _createElementVNode("div", _hoisted_30, [
-                      _cache[25] || (_cache[25] = _createElementVNode("h3", null, "本次运行 · 官方消息", -1)),
+                ? (_openBlock(), _createElementBlock("div", _hoisted_36, [
+                    _createElementVNode("div", _hoisted_37, [
+                      _cache[31] || (_cache[31] = _createElementVNode("h3", null, "本次运行 · 官方消息", -1)),
                       _createElementVNode("button", {
                         type: "button",
                         class: "ssd-button",
                         disabled: inspecting.value,
                         onClick: inspectRecent
-                      }, _toDisplayString(inspecting.value ? '检查中…' : '只读检查最近消息'), 9, _hoisted_31)
+                      }, _toDisplayString(inspecting.value ? '检查中…' : '只读检查最近消息'), 9, _hoisted_38)
                     ]),
                     (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(runtime.value.received, (item, group) => {
                       return (_openBlock(), _createElementBlock("p", {
@@ -684,7 +751,7 @@ return (_ctx, _cache) => {
                     }), 128)),
                     (inspection.value.length)
                       ? (_openBlock(), _createElementBlock(_Fragment, { key: 0 }, [
-                          _cache[26] || (_cache[26] = _createElementVNode("h3", { class: "ssd-check-title" }, "每群最近 30 条 · 结果保留 1 分钟", -1)),
+                          _cache[32] || (_cache[32] = _createElementVNode("h3", { class: "ssd-check-title" }, "每群最近 30 条 · 结果保留 1 分钟", -1)),
                           (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(inspection.value, (result) => {
                             return (_openBlock(), _createElementBlock("p", {
                               key: result,
@@ -714,25 +781,25 @@ return (_ctx, _cache) => {
                         title: history.value.length ? '此类型暂无记录' : '暂无执行记录',
                         description: history.value.length ? '可切换记录类型查看其他操作。' : '开启功能并收到符合条件的新消息后，执行过程会显示在这里。'
                       }, null, 8, ["title", "description"]))
-                    : (_openBlock(), _createElementBlock("ol", _hoisted_32, [
+                    : (_openBlock(), _createElementBlock("ol", _hoisted_39, [
                         (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(visibleHistory.value, (item, index) => {
                           return (_openBlock(), _createElementBlock("li", {
                             key: item.key || `${item.kind}-${item.chat_id}-${item.message_id}-${index}`,
                             class: "ssd-record"
                           }, [
-                            _createElementVNode("div", _hoisted_33, [
+                            _createElementVNode("div", _hoisted_40, [
                               _createElementVNode("strong", null, [
-                                _createTextVNode(_toDisplayString(item.kind === 'lottery' ? '自动参与抽奖' : '自动确认转账'), 1),
-                                (item.lottery_id)
-                                  ? (_openBlock(), _createElementBlock("span", _hoisted_34, " · " + _toDisplayString(item.lottery_id), 1))
+                                _createTextVNode(_toDisplayString(kindText(item.kind)), 1),
+                                (item.lottery_id || item.redpack_id)
+                                  ? (_openBlock(), _createElementBlock("span", _hoisted_41, " · " + _toDisplayString(item.lottery_id || item.redpack_id), 1))
                                   : _createCommentVNode("", true)
                               ]),
                               _createElementVNode("span", {
                                 class: _normalizeClass(['ssd-record-status', { 'ssd-status-warning': ['uncertain', 'failed'].includes(item.status) }])
                               }, _toDisplayString(statusText(item)), 3)
                             ]),
-                            _createElementVNode("p", _hoisted_35, _toDisplayString(item.detail || '暂无补充说明'), 1),
-                            _createElementVNode("div", _hoisted_36, [
+                            _createElementVNode("p", _hoisted_42, _toDisplayString(item.detail || '暂无补充说明'), 1),
+                            _createElementVNode("div", _hoisted_43, [
                               _createElementVNode("span", null, "群 " + _toDisplayString(item.chat_id) + " · 消息 " + _toDisplayString(item.message_id), 1),
                               _createElementVNode("time", null, _toDisplayString(formatTime(item.updated_at || item.created_at)), 1)
                             ])
@@ -748,6 +815,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-5d69ce54"]]);
+const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-41071d6a"]]);
 
 export { Config as default };

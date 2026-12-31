@@ -11,6 +11,8 @@ const props = defineProps({
 const { LoadingState, ErrorState, EmptyState } = useHostUi(props.host)
 const DEFAULTS = {
   lottery_enabled: false,
+  redpack_enabled: false,
+  notify_enabled: true,
   lottery_delay_min_seconds: 2,
   lottery_delay_max_seconds: 5,
   ssd_click_mode: 'off',
@@ -48,7 +50,7 @@ async function inspectRecent() {
   } finally { inspecting.value = false }
 }
 const checks = computed(() => Object.entries(runtime.value?.last_check || {})
-  .map(([kind, value]) => ({ ...value, kind, label: ({ lottery: '抽奖', transfer: '转账' })[kind] || '收件' }))
+  .map(([kind, value]) => ({ ...value, kind, label: ({ lottery: '抽奖', redpack: '红包', transfer: '转账' })[kind] || '收件' }))
   .sort((a, b) => b.at - a.at))
 const visibleHistory = computed(() => history.value.filter(item => historyFilter.value === 'all' || item.kind === historyFilter.value))
 const formError = computed(() => {
@@ -79,6 +81,8 @@ async function loadConfig() {
     }
     delete cfg.lottery_delay_seconds
     cfg.lottery_enabled = asBoolean(cfg.lottery_enabled)
+    cfg.redpack_enabled = asBoolean(cfg.redpack_enabled)
+    cfg.notify_enabled = asBoolean(cfg.notify_enabled)
     ready.value = true
   } catch (error) {
     loadError.value = '读取配置失败：' + errorText(error)
@@ -93,6 +97,8 @@ async function save() {
   try {
     const values = {
       lottery_enabled: cfg.lottery_enabled,
+      redpack_enabled: cfg.redpack_enabled,
+      notify_enabled: cfg.notify_enabled,
       lottery_delay_min_seconds: Number(cfg.lottery_delay_min_seconds),
       lottery_delay_max_seconds: Number(cfg.lottery_delay_max_seconds),
       ssd_click_mode: cfg.ssd_click_mode,
@@ -126,8 +132,11 @@ function switchTab(value) {
   if (value === 'history' && !historyLoaded.value) loadHistory()
 }
 function statusText(item) {
-  const names = { prepared: '已登记，待核对', sent: '口令已发送', clicked: '确认已点击', uncertain: '结果待核对', failed: '执行失败', skipped: '已跳过' }
+  const names = { prepared: '已登记，待核对', sent: '口令已发送', clicked: item.kind === 'lottery' ? '参与已点击' : item.kind === 'redpack' ? '领取已点击' : '确认已点击', uncertain: '结果待核对', failed: '执行失败', skipped: '已跳过' }
   return names[item.status] || String(item.status || '未知状态')
+}
+function kindText(kind) {
+  return ({ lottery: '自动参与抽奖', redpack: '自动领红包', transfer: '自动确认转账' })[kind] || '活动操作'
 }
 function formatTime(value) {
   if (!value) return '时间未知'
@@ -141,7 +150,7 @@ onMounted(loadConfig)
 <template>
   <IosSettings>
   <div class="ssd">
-    <div class="ssd-tabs" :style="{ '--ssd-tab-index': tab === 'settings' ? 0 : 1 }" aria-label="SSD 助手页面">
+    <div class="ssd-tabs" :style="{ '--ssd-tab-index': tab === 'settings' ? 0 : 1 }" aria-label="SpringSunDay助手页面">
       <button type="button" :class="['ssd-tab', { on: tab === 'settings' }]" :aria-pressed="tab === 'settings'" @click="switchTab('settings')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>功能设置</button>
       <button type="button" :class="['ssd-tab', { on: tab === 'history' }]" :aria-pressed="tab === 'history'" @click="switchTab('history')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v15H5zM9 3v4m6-4v4M9 11h6m-6 4h4"/></svg>执行记录</button>
     </div>
@@ -151,8 +160,9 @@ onMounted(loadConfig)
       <form v-else @submit.prevent="save">
         <fieldset :disabled="!ready || saving">
           <section class="ssd-section" aria-labelledby="ssd-lottery-title">
-            <div class="ssd-section-head"><div><h3 id="ssd-lottery-title">自动参与抽奖</h3><p id="ssd-lottery-help" class="ssd-tip">发送一次参与口令，发完即结束。</p></div><label class="ssd-lottery-toggle"><input v-model="cfg.lottery_enabled" class="ssd-lottery-toggle-input" type="checkbox" role="switch" aria-label="开启自动参与抽奖" /><span class="ssd-lottery-toggle-track" aria-hidden="true"></span><span class="ssd-lottery-toggle-state">{{ cfg.lottery_enabled ? '开启' : '关闭' }}</span></label></div>
-            <div class="ssd-field ssd-range-field" role="group" aria-labelledby="ssd-lottery-delay-label"><div class="ssd-field-label"><span id="ssd-lottery-delay-label">参与前随机等待</span></div><span class="ssd-number-field"><input v-model.number="cfg.lottery_delay_min_seconds" type="number" min="0" max="60" step="0.1" aria-label="最短等待" aria-describedby="ssd-lottery-help" /><span>～</span><input v-model.number="cfg.lottery_delay_max_seconds" type="number" min="0" max="60" step="0.1" aria-label="最长等待" aria-describedby="ssd-lottery-help" /><span>秒</span></span></div>
+            <div class="ssd-section-head"><div><h3 id="ssd-lottery-title">自动参与抽奖</h3><p id="ssd-lottery-help" class="ssd-tip">发送口令或点击参与按钮，仅操作一次。</p></div><label class="ssd-lottery-toggle"><input v-model="cfg.lottery_enabled" class="ssd-lottery-toggle-input" type="checkbox" role="switch" aria-label="开启自动参与抽奖" /><span class="ssd-lottery-toggle-track" aria-hidden="true"></span><span class="ssd-lottery-toggle-state">{{ cfg.lottery_enabled ? '开启' : '关闭' }}</span></label></div>
+            <div class="ssd-section-head ssd-section-row"><div><h3 id="ssd-redpack-title">自动领红包</h3><p class="ssd-tip">支持普通、拼手气及口令红包。</p></div><label class="ssd-lottery-toggle"><input v-model="cfg.redpack_enabled" class="ssd-lottery-toggle-input" type="checkbox" role="switch" aria-label="开启自动领红包" /><span class="ssd-lottery-toggle-track" aria-hidden="true"></span><span class="ssd-lottery-toggle-state">{{ cfg.redpack_enabled ? '开启' : '关闭' }}</span></label></div>
+            <div class="ssd-field ssd-range-field" role="group" aria-labelledby="ssd-lottery-delay-label"><div class="ssd-field-label"><span id="ssd-lottery-delay-label">参与前随机等待</span><span class="ssd-field-note">抽奖与红包共用</span></div><span class="ssd-number-field"><input v-model.number="cfg.lottery_delay_min_seconds" type="number" min="0" max="60" step="0.1" aria-label="最短等待" aria-describedby="ssd-lottery-help" /><span>～</span><input v-model.number="cfg.lottery_delay_max_seconds" type="number" min="0" max="60" step="0.1" aria-label="最长等待" aria-describedby="ssd-lottery-help" /><span>秒</span></span></div>
           </section>
           <section class="ssd-section" aria-labelledby="ssd-transfer-title">
             <div class="ssd-section-head"><div><h3 id="ssd-transfer-title">自动确认转账</h3><p id="ssd-transfer-help" class="ssd-tip">只确认本人转账，不发起转账。</p></div><span class="ssd-mode-state" :class="{ on: cfg.ssd_click_mode !== 'off' }">{{ cfg.ssd_click_mode === 'off' ? '已关闭' : '已开启' }}</span></div>
@@ -160,17 +170,20 @@ onMounted(loadConfig)
             <label class="ssd-field" for="ssd-confirm-delay"><span class="ssd-field-label">点击前等待</span><span class="ssd-number-field"><input id="ssd-confirm-delay" v-model.number="cfg.confirm_delay_seconds" type="number" min="0" max="10" step="0.1" aria-describedby="ssd-transfer-help" /><span>秒</span></span></label>
             <p v-if="cfg.ssd_click_mode === '5min'" class="ssd-warning" role="note">后续 5 分钟转账可能不再提示确认。</p>
           </section>
+          <section class="ssd-section" aria-labelledby="ssd-notify-title">
+            <div class="ssd-section-head"><div><h3 id="ssd-notify-title">抽奖与红包通知</h3><p class="ssd-tip">通过平台通知渠道告知操作结果。</p></div><label class="ssd-lottery-toggle"><input v-model="cfg.notify_enabled" class="ssd-lottery-toggle-input" type="checkbox" role="switch" aria-label="开启抽奖与红包通知" /><span class="ssd-lottery-toggle-track" aria-hidden="true"></span><span class="ssd-lottery-toggle-state">{{ cfg.notify_enabled ? '开启' : '关闭' }}</span></label></div>
+          </section>
         </fieldset>
         <details class="ssd-help"><summary><span>使用说明</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></summary><div class="ssd-help-content">
-          <p>使用已登录的 Telegram 用户账号，仅处理 SSD 内置群的官方机器人消息。</p>
-          <p>跳过 / 开头或转账格式的口令，不自动领奖；发送或点击结果不明时不重试。转账以官方回执为准。</p>
+          <p>使用已登录的 Telegram 用户账号，仅处理 SpringSunDay 内置群的官方机器人消息。</p>
+          <p>跳过 / 开头或转账格式的口令；发送或点击结果不明时不重试。通知仅代表已操作，不等于中奖或到账。</p>
         </div></details>
         <div class="ssd-savebar"><p v-if="formError" class="ssd-error" role="alert">{{ formError }}</p><p v-else class="ssd-save-result" role="status">{{ saveResult }}</p><button type="submit" class="ssd-button ssd-primary" :disabled="saving || !ready || !!formError">{{ saving ? '正在保存…' : '保存配置' }}</button></div>
       </form>
     </div>
     <div v-else class="ssd-history-pane">
-      <div class="ssd-toolbar"><label class="ssd-filter" for="ssd-history-filter"><span>记录类型</span><select id="ssd-history-filter" v-model="historyFilter"><option value="all">全部</option><option value="lottery">自动参与抽奖</option><option value="transfer">自动确认转账</option></select></label><button type="button" class="ssd-button" :disabled="historyLoading" @click="loadHistory"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M6 7a7 7 0 0 1 11.5-2L20 8M4 16l2.5 3A7 7 0 0 0 18 17"/></svg>{{ historyLoading ? '读取中…' : '刷新记录' }}</button></div>
-      <div class="ssd-history-notes"><p class="ssd-tip">最近 100 条；结果以官方机器人为准。</p><p v-if="runtime" class="ssd-tip">运行中：抽奖{{ runtime.lottery_enabled ? '开启' : '关闭' }} · 转账{{ runtime.ssd_click_mode === 'off' ? '关闭' : MODES.find(item => item.value === runtime.ssd_click_mode)?.label || '未知' }}</p></div>
+      <div class="ssd-toolbar"><label class="ssd-filter" for="ssd-history-filter"><span>记录类型</span><select id="ssd-history-filter" v-model="historyFilter"><option value="all">全部</option><option value="lottery">自动参与抽奖</option><option value="redpack">自动领红包</option><option value="transfer">自动确认转账</option></select></label><button type="button" class="ssd-button" :disabled="historyLoading" @click="loadHistory"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M6 7a7 7 0 0 1 11.5-2L20 8M4 16l2.5 3A7 7 0 0 0 18 17"/></svg>{{ historyLoading ? '读取中…' : '刷新记录' }}</button></div>
+      <div class="ssd-history-notes"><p class="ssd-tip">最近 100 条；结果以官方机器人为准。</p><p v-if="runtime" class="ssd-tip">运行中：抽奖{{ runtime.lottery_enabled ? '开启' : '关闭' }} · 红包{{ runtime.redpack_enabled ? '开启' : '关闭' }} · 转账{{ runtime.ssd_click_mode === 'off' ? '关闭' : MODES.find(item => item.value === runtime.ssd_click_mode)?.label || '未知' }} · 通知{{ runtime.notify_enabled ? '开启' : '关闭' }}</p></div>
       <div v-if="runtime?.received" class="ssd-diagnostics">
         <div class="ssd-toolbar">
           <h3>本次运行 · 官方消息</h3>
@@ -192,7 +205,7 @@ onMounted(loadConfig)
       <EmptyState v-else-if="!visibleHistory.length" :title="history.length ? '此类型暂无记录' : '暂无执行记录'" :description="history.length ? '可切换记录类型查看其他操作。' : '开启功能并收到符合条件的新消息后，执行过程会显示在这里。'" />
       <ol v-else class="ssd-records">
         <li v-for="(item, index) in visibleHistory" :key="item.key || `${item.kind}-${item.chat_id}-${item.message_id}-${index}`" class="ssd-record">
-          <div class="ssd-record-head"><strong>{{ item.kind === 'lottery' ? '自动参与抽奖' : '自动确认转账' }}<span v-if="item.lottery_id" class="ssd-lottery-id"> · {{ item.lottery_id }}</span></strong><span :class="['ssd-record-status', { 'ssd-status-warning': ['uncertain', 'failed'].includes(item.status) }]">{{ statusText(item) }}</span></div>
+          <div class="ssd-record-head"><strong>{{ kindText(item.kind) }}<span v-if="item.lottery_id || item.redpack_id" class="ssd-lottery-id"> · {{ item.lottery_id || item.redpack_id }}</span></strong><span :class="['ssd-record-status', { 'ssd-status-warning': ['uncertain', 'failed'].includes(item.status) }]">{{ statusText(item) }}</span></div>
           <p class="ssd-record-detail">{{ item.detail || '暂无补充说明' }}</p>
           <div class="ssd-record-meta"><span>群 {{ item.chat_id }} · 消息 {{ item.message_id }}</span><time>{{ formatTime(item.updated_at || item.created_at) }}</time></div>
         </li>
@@ -217,6 +230,7 @@ onMounted(loadConfig)
 .ssd-section { overflow: hidden; margin-bottom: 20px; border: 1px solid var(--ios-line); border-radius: 20px; background: var(--ios-surface); }
 .ssd-section-head { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 20px; }
 .ssd-section-head > div { min-width: 0; }
+.ssd-section-row { border-top: 1px solid var(--ios-line); }
 .ssd-tip, .ssd-field-note, .ssd-save-result, .ssd-record-meta { font-size: 12px; line-height: 1.65; color: var(--ios-secondary); }
 .ssd-section-head .ssd-tip { margin-top: 4px; }
 .ssd-field { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 70px; padding: 15px 20px; border-top: 1px solid var(--ios-line); }
