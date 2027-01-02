@@ -7,7 +7,7 @@ __plugin__ = {
 
     "id": "ssd_assistant",
     "name": "SpringSunDay助手",
-    "version": '0.1.5',
+    "version": '0.1.6',
     "author": "AWdress",
     "scope": "user",
     "instance_mode": "account",
@@ -17,6 +17,11 @@ __plugin__ = {
     "description": "自动参与官方按钮或口令抽奖、领取普通及拼手气红包，操作后通知；保留本人转账确认、持久去重和消息编辑复核，不发起转账。",
     "icon": "https://raw.githubusercontent.com/AWdress/AWBotHub-Plugins/main/plugins_v2/ssd_assistant/icon.png?v=0.0.2",
     "changelog": (
+        'v0.1.6 支持三选一图标活动\n'
+        '- 抽奖与红包支持按正确图标读取真实复制口令，或点击匹配的回调按钮\n'
+        '- 图片文字和文字提示使用平台 AI 选择唯一选项，未配置或无法确认时跳过并通知\n'
+        '- 识别后复核题目、图片和按钮，保留活动去重、斜杠口令保护及富文本表格通知\n'
+        '\n'
         'v0.1.5 参与结果使用富文本表格通知\n'
         '- 抽奖、红包通知展示状态、活动编号、账号、详情和群消息入口\n'
         '- 使用平台原生表格接口及渠道降级，不支持富文本时保留可读文本\n'
@@ -87,5 +92,5 @@ __plugin__ = {
     "tags": ["SSD", "SpringSunDay", "抽奖", "红包", "转账确认"],
     "requirements": [],
     "config_schema": {},
-    "resources": {"timeout_seconds": 120, "max_concurrency": 8, "max_background_tasks": 0},
+    "resources": {"timeout_seconds": 180, "max_concurrency": 8, "max_background_tasks": 0},
 }

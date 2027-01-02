@@ -88,7 +88,7 @@ AWBotHub 官方插件仓库。
 | 47 | [VPS-Widget](plugins_v2/vps_widget/README.md) | 0.0.6 | 聚合十类影视榜单并匹配 TMDB，生成受只读密钥保护的 Forward 格式 Widget；Vue 榜单状态、配置与地址页，使用平台网络与存储，无额外 Node 服务，自动更新默认关闭。 |
 | 48 | [Immortal](plugins_v2/immortal/README.md) | 0.0.7 | 源码内置的资源、影片、演员、订阅及下载管理，默认独立 SQLite，无需另配数据库或运行 Immortal 服务；中文分组配置页，使用平台任务和通知，自动功能默认关闭。 |
 | 49 | [开发者助手](plugins_v2/platform_release/README.md) | 0.2.1 | 使用平台 Telegram Bot 发布最新版本并置顶，同版本变动编辑原消息；支持主题关键词与内置 Wiki 简答、可选平台 AI 群聊识别答疑、自定义关键词到期双删及问题反馈，功能默认关闭。 |
-| 50 | [SpringSunDay助手](plugins_v2/ssd_assistant/README.md) | 0.1.5 | 自动参与按钮或口令抽奖、领取普通及拼手气红包，操作后发送富文本表格通知。按 ID 持久去重，保留本人转账确认；自动功能默认关闭，不发起转账。 |
+| 50 | [SpringSunDay助手](plugins_v2/ssd_assistant/README.md) | 0.1.6 | 自动参与抽奖、领取红包，支持三选一图标、平台 AI 图文提示和富文本表格通知。按 ID 持久去重，保留本人转账确认；自动功能默认关闭，不发起转账。 |
 | 51 | [AI 福利快讯](plugins_v2/ai_perks/README.md) | 1.0.5 | 官方活动公告与内置免费开发者 RSS，无需 X Token；平台 AI 提炼重置、加量和补偿快讯，Bot 合并发布、更新和提醒。 |
 
 插件发布目录为 `plugins_v2/`，市场清单为 `manifest_v2.json`。

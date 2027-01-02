@@ -11,7 +11,9 @@ from ._parsers import (
     BOT_ID, GROUPS, parse_lottery, parse_redpack, transfer_request, confirmation_pending,
     confirmation_amount, confirmation_button, raw_text,
     keyboard, callback_data, button_url, slash_prefixed, is_command_message,
+    _safe_code,
 )
+from ._choice import ChoiceError, resolve_choice
 from ._state import ActionJournal
 from ._activity_stats import attempted as _activity_attempted, tracked as _tracked
 from ._ssd_rich import RichButton, content
@@ -368,17 +370,18 @@ class SSDAssistant:
         if self.closed or not _enabled(self.ctx.config.get("notify_enabled", True)):
             return
         row = self.journal.items.get(key)
-        if not row or row.get("status") not in ("sent", "clicked", "uncertain"):
+        if (not row or row.get("status") not in ("sent", "clicked", "uncertain", "skipped")
+                or row.get("status") == "skipped" and not row.get("choice_skipped")):
             return
         label = "抽奖" if row["kind"] == "lottery" else "红包"
         identifier = row.get("lottery_id") or row.get("redpack_id")
         link = f"https://t.me/c/{str(row['chat_id'])[4:]}/{row['message_id']}"
         status = {"sent": "口令已发送", "clicked": "参与按钮已点击" if row["kind"] == "lottery"
-                  else "领取按钮已点击", "uncertain": "结果待核对"}[row["status"]]
+                  else "领取按钮已点击", "uncertain": "结果待核对", "skipped": "未参与"}[row["status"]]
         rows = [["状态", status], ["活动编号", str(identifier)],
                 ["账号", str(row.get("account_id") or "当前账号")],
                 ["详情", str(row["detail"])], ["群消息", link]]
-        options = {"level": "warning" if row["status"] == "uncertain" else "info",
+        options = {"level": "warning" if row["status"] in ("uncertain", "skipped") else "info",
                    "category": "SpringSunDay助手", "count_activity": False}
         try:
             notify_table = getattr(self.ctx, "notify_table", None)
@@ -414,10 +417,17 @@ class SSDAssistant:
         delay = lottery_delay(self.ctx.config)
         key = f"{kind}:{account_id}:{chat_id}:{identifier}"
         if not await self.journal.reserve(
-            key, kind=kind, chat_id=chat_id, message_id=message.id, account_id=account_id,
+            key, unique_message=True, kind=kind, chat_id=chat_id, message_id=message.id, account_id=account_id,
             **{identifier_key: identifier}, detail=f"已登记，等待{label}参与",
         ):
             self.show_action(key)
+            if key not in self.journal.items:
+                for recorded_key, row in self.journal.items.items():
+                    if (row.get("kind"), row.get("account_id"), row.get("chat_id"), row.get("message_id")) == (
+                        kind, account_id, chat_id, message.id,
+                    ):
+                        self.show_action(recorded_key)
+                        break
             return
         try:
             await asyncio.sleep(delay)
@@ -439,8 +449,45 @@ class SSDAssistant:
                     or not self.trusted(observed, chat_id) or _partial(observed) or parser(observed) != activity):
                 await self._finish(key, "skipped", f"复核期间{label}状态或设置已变化，本次未操作")
                 return
-            if activity.callback is not None:
-                result = await self._click_activity(latest, activity.callback)
+            selected = activity
+            if activity.challenge is not None:
+                try:
+                    selected = await resolve_choice(self.ctx, client, latest, activity.challenge)
+                    if (selected not in activity.challenge.options
+                            or selected.callback is None and not _safe_code(selected.code)):
+                        raise ChoiceError("选项结果无法安全核实，本次未参与")
+                except ChoiceError as exc:
+                    await self._finish(key, "skipped", str(exc), choice_skipped=True)
+                    self.ctx.log.warning("SpringSunDay %s %s：%s", label, identifier, str(exc))
+                    await self._notify_activity(key)
+                    return
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    await self._finish(key, "skipped", "题目识别异常，本次未参与", choice_skipped=True)
+                    self.ctx.log.warning("SpringSunDay %s %s 识别异常（%s），未操作或重试",
+                                         label, identifier, type(exc).__name__)
+                    await self._notify_activity(key)
+                    return
+                if self.closed or not _enabled(self.ctx.config.get(enabled_key, False)):
+                    await self._finish(key, "skipped", f"识别期间{label}功能已关闭，本次未操作",
+                                       choice_skipped=True)
+                    await self._notify_activity(key)
+                    return
+                # 识别期间图文和选项可能更新；再次核对原挑战，不把模型输出当成新卡片。
+                latest = await self._latest(client, message, chat_id)
+                observed = self.current.get((account_id, chat_id, message.id))
+                if (self.closed or not _enabled(self.ctx.config.get(enabled_key, False))
+                        or not self.trusted(latest, chat_id) or parser(latest) != activity
+                        or not _fresh(latest, 72 * 3600)
+                        or not self.trusted(observed, chat_id) or _partial(observed)
+                        or parser(observed) != activity):
+                    await self._finish(key, "skipped", f"识别期间{label}题目、选项或设置已变化，本次未操作",
+                                       choice_skipped=True)
+                    await self._notify_activity(key)
+                    return
+            if selected.callback is not None:
+                result = await self._click_activity(latest, selected.callback)
                 if result is None:
                     await self._finish(key, "uncertain", f"{label}按钮未返回结果；请核对官方回执，不自动重试")
                 else:
@@ -448,7 +495,7 @@ class SSDAssistant:
                     await self._finish(key, "clicked", f"{label}{action_label}按钮已点击；不代表中奖或到账，以官方回执为准")
             else:
                 # 发送原始口令；不加零宽字符、不附格式，不执行引用中的 /red 或 +转账命令。
-                sent = await asyncio.wait_for(client.send_message(chat_id, activity.code, parse_mode=None), timeout=20)
+                sent = await asyncio.wait_for(client.send_message(chat_id, selected.code, parse_mode=None), timeout=20)
                 if not _id(getattr(sent, "id", None)):
                     await self._finish(key, "uncertain", f"{label}口令发送回执不明确；请到群内核对，不自动补发")
                 else:

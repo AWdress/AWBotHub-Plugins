@@ -674,6 +674,7 @@ return (_ctx, _cache) => {
                         ]),
                         _createElementVNode("div", { class: "ssd-help-content" }, [
                           _createElementVNode("p", null, "使用已登录的 Telegram 用户账号，仅处理 SpringSunDay 内置群的官方机器人消息。"),
+                          _createElementVNode("p", null, "三选一按提示选择。图片和文字谜题使用平台 AI；无法确认时跳过并通知，不试点其他选项。"),
                           _createElementVNode("p", null, "跳过 / 开头或转账格式的口令；发送或点击结果不明时不重试。通知仅代表已操作，不等于中奖或到账。")
                         ])
                       ], -1)),
@@ -815,6 +816,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-41071d6a"]]);
+const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-a88f9740"]]);
 
 export { Config as default };

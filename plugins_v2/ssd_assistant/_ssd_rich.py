@@ -61,6 +61,8 @@ def _render(blocks):
                 return node
             if type(node).__name__ == "TextConcat":
                 return "".join(label(child, level + 1) for child in node.texts)
+            if type(node).__name__ == "TextCustomEmoji":
+                return str(getattr(node, "alt", "") or "")
             return label(getattr(node, "text", None), level + 1)
 
         rows.append([RichButton(label(item.text, depth), item.type) for item in items])
@@ -116,3 +118,41 @@ def keyboard(message):
     if getattr(message, "rich_message", None) is not None:
         result.extend(content(message).rows)
     return result
+
+
+def get_activity_photo(message):
+    """只返回消息实际引用的唯一 Telegram Photo，不跟随外链或猜测媒体。"""
+    rich = getattr(message, "rich_message", None)
+    references = []
+
+    def visit(blocks, depth=0):
+        if depth > 48:
+            raise ValueError("SSD 富文本嵌套过深")
+        for block in blocks or ():
+            if type(block).__name__ == "PageBlockPhoto":
+                references.append(getattr(block, "photo_id", None))
+            for attr in ("blocks", "items"):
+                children = getattr(block, attr, None)
+                if isinstance(children, (tuple, list)):
+                    visit(children, depth + 1)
+
+    visit(getattr(rich, "blocks", ()))
+    attached = getattr(message, "photo", None)
+    if attached is None:
+        media = getattr(message, "media", None)
+        if type(media).__name__ == "MessageMediaPhoto":
+            attached = getattr(media, "photo", None)
+    if references:
+        if len(references) != 1 or type(references[0]) is not int or references[0] <= 0:
+            return None
+        matches = [photo for photo in getattr(rich, "photos", ()) or ()
+                   if type(photo).__name__ == "Photo" and getattr(photo, "id", None) == references[0]]
+        if len(matches) != 1:
+            return None
+        photo = matches[0]
+        if attached is not None and getattr(attached, "id", None) != photo.id:
+            return None
+        return photo
+    if type(attached).__name__ == "Photo" and type(getattr(attached, "id", None)) is int and attached.id > 0:
+        return attached
+    return None

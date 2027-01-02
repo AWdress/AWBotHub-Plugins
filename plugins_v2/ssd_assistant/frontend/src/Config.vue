@@ -176,6 +176,7 @@ onMounted(loadConfig)
         </fieldset>
         <details class="ssd-help"><summary><span>使用说明</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></summary><div class="ssd-help-content">
           <p>使用已登录的 Telegram 用户账号，仅处理 SpringSunDay 内置群的官方机器人消息。</p>
+          <p>三选一按提示选择。图片和文字谜题使用平台 AI；无法确认时跳过并通知，不试点其他选项。</p>
           <p>跳过 / 开头或转账格式的口令；发送或点击结果不明时不重试。通知仅代表已操作，不等于中奖或到账。</p>
         </div></details>
         <div class="ssd-savebar"><p v-if="formError" class="ssd-error" role="alert">{{ formError }}</p><p v-else class="ssd-save-result" role="status">{{ saveResult }}</p><button type="submit" class="ssd-button ssd-primary" :disabled="saving || !ready || !!formError">{{ saving ? '正在保存…' : '保存配置' }}</button></div>

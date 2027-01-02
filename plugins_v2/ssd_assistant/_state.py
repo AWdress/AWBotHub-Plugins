@@ -38,9 +38,16 @@ class ActionJournal:
                 row["detail"] = "上次操作中断，结果未确认；请到群内核对，不自动补发或重试"
             self.items[row["key"]] = row
 
-    async def reserve(self, key, **values) -> bool:
+    async def reserve(self, key, *, unique_message=False, **values) -> bool:
         async with self.lock:
             if key in self.items:
+                return False
+            if unique_message and any(
+                all(row.get(field) == values.get(field)
+                    for field in ("kind", "account_id", "chat_id", "message_id"))
+                for row in self.items.values()
+            ):
+                # 无编号图文卡补上 ID 或编辑编号后，仍是同一条官方活动消息。
                 return False
             now = time.time()
             retained = {name: row for name, row in self.items.items()
