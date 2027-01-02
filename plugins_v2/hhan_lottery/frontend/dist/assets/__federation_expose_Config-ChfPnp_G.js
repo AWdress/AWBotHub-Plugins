@@ -509,7 +509,7 @@ return (_ctx, _cache) => {
               _cache[16] || (_cache[16] = _createElementVNode$2("aside", { class: "hh-activity-guide" }, [
                 _createElementVNode$2("h3", null, "识别规则"),
                 _createElementVNode$2("ul", null, [
-                  _createElementVNode$2("li", null, "仅接受官方机器人 8780479105 的直接消息或 Telegram 原生转发消息"),
+                  _createElementVNode$2("li", null, "仅接受官方机器人 8780479105 本人直接发送的群消息，转发和代发均跳过"),
                   _createElementVNode$2("li", null, "不会根据正文中的机器人名称判断，避免伪造活动误触发"),
                   _createElementVNode$2("li", null, "已领完、已过期红包和非进行中抽奖会自动跳过"),
                   _createElementVNode$2("li", null, "同一账号在同一群的同一活动只参与一次，消息编辑不会重复参与")
@@ -523,7 +523,7 @@ return (_ctx, _cache) => {
 }
 
 };
-const ActivityPanel = /*#__PURE__*/_export_sfc(_sfc_main$2, [['__scopeId',"data-v-d5ab8ce3"]]);
+const ActivityPanel = /*#__PURE__*/_export_sfc(_sfc_main$2, [['__scopeId',"data-v-4a0330d0"]]);
 
 const {unref:_unref,openBlock:_openBlock$1,createBlock:_createBlock$1,createCommentVNode:_createCommentVNode$1,createElementVNode:_createElementVNode$1,toDisplayString:_toDisplayString,vModelRadio:_vModelRadio,withDirectives:_withDirectives,normalizeClass:_normalizeClass$1,vModelDynamic:_vModelDynamic,createElementBlock:_createElementBlock,Fragment:_Fragment} = await importShared('vue');
 

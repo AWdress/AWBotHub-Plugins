@@ -85,21 +85,23 @@ def _peer_id(peer) -> int:
 
 
 async def _is_official_event(event) -> tuple[bool, str]:
-    """校验直接发送者或 Telegram 原生转发来源，拒绝仅靠正文冒充。"""
+    """只信任实际发送者；转发来源、代发机器人和正文署名均不授权参与。"""
     message = event.message
+    if (getattr(event, "out", False) or getattr(message, "out", False)
+            or getattr(message, "fwd_from", None) is not None
+            or getattr(message, "via_bot_id", None)):
+        return False, ""
     try:
-        sender = await event.get_sender()
-    except Exception:  # noqa: BLE001
-        sender = None
-    if _peer_id(sender) == _OFFICIAL_BOT_ID or _peer_id(getattr(message, "sender_id", None)) == _OFFICIAL_BOT_ID:
-        return True, "官方机器人"
-
-    forwarded = getattr(message, "fwd_from", None)
-    if forwarded:
-        for attr in ("from_id", "saved_from_peer"):
-            if _peer_id(getattr(forwarded, attr, None)) == _OFFICIAL_BOT_ID:
-                return True, "官方转发"
-    return False, ""
+        sender_id = int(getattr(message, "sender_id", 0) or 0)
+    except (TypeError, ValueError):
+        return False, ""
+    if sender_id != _OFFICIAL_BOT_ID:
+        return False, ""
+    # 不对来源 ID 取绝对值，且明确拒绝频道／群组 Peer 与同号用户混淆。
+    peer = getattr(message, "from_id", None)
+    if peer is not None and getattr(peer, "user_id", None) != _OFFICIAL_BOT_ID:
+        return False, ""
+    return True, "官方机器人"
 
 
 def _delay_range(cfg: dict) -> tuple[float, float]:
@@ -189,7 +191,7 @@ async def setup(ctx) -> None:
 
         ctx.create_task(send_command(), name=f"憨憨{kind_name}延迟参与")
 
-    ctx.on_message()(on_activity)
+    ctx.on_message(incoming=True, outgoing=False)(on_activity)
     ctx.on_edited_message()(on_activity)
 
 
