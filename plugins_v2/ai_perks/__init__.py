@@ -1,11 +1,14 @@
 """AI 福利快讯 · 官方公告与开发者动态。"""
 
 __plugin__ = {
-    "id": "ai_perks", "name": "AI 福利快讯", "version": '1.0.8',
+    "id": "ai_perks", "name": "AI 福利快讯", "version": '1.0.9',
     "author": "AWdress", "scope": "bot", "instance_mode": "shared",
     "plugin_api_version": 2, "render_mode": "schema", "default_enabled": False,
     "description": "监测 AI 官方活动公告及免费开发者动态 RSS，平台 AI 提炼重置、加量和补偿快讯，由 Bot 发布。",
     "changelog": (
+        'v1.0.9 补充 Bot 入群和发布权限提示\n'
+        '- 配置页说明群组、频道和置顶所需权限，目标解析失败时提示核对 Bot 和目标 ID\n'
+        '\n'
         'v1.0.8 补查其他产品的额度活动\n'
         '- 启动日志和来源记录显示监控产品、活动类型及未选产品\n'
         '- 补读 Claude 活动与 DeepSeek 公告正文，分别判断 Claude 手动重置和双倍用量截止时间\n'
@@ -54,9 +57,10 @@ __plugin__ = {
     "resources": {"timeout_seconds": 240, "max_concurrency": 2, "max_background_tasks": 1},
     "config_schema": {
         "targets": {"label": "群组或频道", "type": "text", "default": "", "cols": 12,
-                    "help": "每行一个负数 ID 或 @频道名。首次检查只记录已有公告。",
+                    "help": "请先将所选 Bot 拉进群并允许发言。发到频道时，请将 Bot 设为管理员并授予发布消息权限。每行填写一个负数 ID 或公开的 @用户名。",
                     "section": "发布", "order": 1},
         "pin": {"label": "静默置顶快讯", "type": "boolean", "default": False,
+                "help": "群组需授予 Bot 置顶消息权限，频道需授予编辑消息权限。",
                 "section": "发布", "order": 2},
         "start_min": {"label": "开始前提醒（分钟，0 关闭）", "type": "number", "default": 30,
                       "min": 0, "max": 1440, "step": 1, "section": "发布", "order": 3},

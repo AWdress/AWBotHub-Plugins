@@ -16,6 +16,7 @@ from .events import (FOLLOWUP, RESET, SIGNAL, classify, claude_offer, contextual
 KEY = "perks:1"
 DAY = 86400
 CANDIDATE_REVISION = 4
+TARGET_HELP = "请核对目标 ID 或用户名，确认所选 Bot 已入群且能发言，或已是有发布权限的频道管理员"
 
 
 def coverage(cfg):
@@ -593,7 +594,7 @@ class Monitor:
                 targets[f"{me.id}:{chat}"] = (bot, peer)
             except Exception as exc:
                 complete = False
-                self.issues.append("目标不可用 " + reason(exc))
+                self.issues.append(f"目标不可用（{reason(exc)}），{TARGET_HELP}")
         return targets, complete
 
     async def deliver(self, cfg, now):
@@ -629,7 +630,8 @@ class Monitor:
                     self.state["delivery_retry"] = now + 900
                 await self.save()
                 self.ctx.log.info("AI 福利快讯 投递目标：可用 %d，解析%s%s", len(targets),
-                                  "完成" if complete else "未完成", "" if complete else "，15 分钟后重试不可用目标")
+                                  "完成" if complete else "未完成",
+                                  "" if complete else f"，{TARGET_HELP}。15 分钟后重试不可用目标")
             if complete:
                 row["routing"] = self.routing(cfg)
                 row["active"] = list(targets)
@@ -647,10 +649,14 @@ class Monitor:
                     if isinstance(exc, RPCError) and 400 <= (getattr(exc, "code", 0) or 0) < 500:
                         record.pop("uncertain", None)
                     record["retry"] = now + max(900, int(getattr(exc, "seconds", 0) or 0))
-                    record["error"] = reason(exc)
-                    self.issues.append("发布异常 " + reason(exc))
+                    detail = reason(exc)
+                    if detail in {"ChatWriteForbiddenError", "ChannelPrivateError", "ChatAdminRequiredError",
+                                  "UserBannedInChannelError", "ChatForbiddenError", "PeerIdInvalidError"}:
+                        detail += "，" + TARGET_HELP
+                    record["error"] = detail
+                    self.issues.append("发布异常 " + detail)
                     await self.save()
-                    self.ctx.log.info("AI 福利快讯 投递未完成：%s，%s", reason(exc),
+                    self.ctx.log.info("AI 福利快讯 投递未完成：%s，%s", detail,
                                       "送达结果不明，不自动重发，请核对目标消息" if record.get("uncertain") else
                                       "下次重试 " + when(record["retry"]) + " 北京时间")
 
