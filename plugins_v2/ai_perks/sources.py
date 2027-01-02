@@ -136,7 +136,7 @@ def parse(source, data):
         items = ET.fromstring(data).findall("channel/item")
         if not items:
             raise ValueError("RSS")
-        for item in items[:35]:
+        for item in items[:120 if source.mode == "x_rss" else 35]:
             link = (item.findtext("link") or "").strip()
             account = relay_account(source.url) if source.mode == "x_rss" else ""
             if source.mode == "x_rss":
@@ -195,7 +195,7 @@ def parse(source, data):
                     rows[link] = Post(link, title or href, detail=True)
         if not rows:
             raise ValueError("HTML")
-    return [p for p in rows.values() if safe_url(p.url)][:40]
+    return [p for p in rows.values() if safe_url(p.url)][:120 if source.mode == "x_rss" else 40]
 
 
 def article(data):
@@ -248,13 +248,15 @@ async def read_timeline(ctx, source, cache, now):
         raise ValueError("RSS account")
     errors = []
     best = None
-    for url in RELAY_URLS[account]:
+    combined = {}
+    endpoints = RELAY_URLS[account]
+    for index, url in enumerate(endpoints):
         provider = urlsplit(url).netloc
         cached = cache if cache.get("via") == provider else {}
         try:
-            # Leave time for the last provider inside the 38-second scan budget.
-            last = url == RELAY_URLS[account][-1]
-            async with asyncio.timeout(9 if len(RELAY_URLS[account]) > 2 and not last else 18):
+            # Each endpoint has a reserved slice inside the RSS scan budget.
+            # The primary feed includes history and can take over 10 seconds.
+            async with asyncio.timeout((21, 12, 18)[index] if len(endpoints) == 3 else 18):
                 data, headers = await read(ctx, url, cached, relay=True)
             if data is None:
                 # Even 304 responses must not keep a stopped mirror looking healthy.
@@ -264,19 +266,25 @@ async def read_timeline(ctx, source, cache, now):
             else:
                 endpoint = Source(source.name, source.products, url, "x_rss", source.floor)
                 posts = await asyncio.to_thread(parse, endpoint, data)
-                valid = [p for p in posts if p.date and p.date <= now + 86400]
+                valid = [p for p in posts if p.date and p.date <= now + 300]
                 if not valid:
                     raise FetchError("RSS 未包含目标账号的有效动态")
                 latest = max(p.date for p in valid)
             if now - latest > 7 * 86400:
                 raise FetchError("RSS 动态超过 7 天未更新")
+            for post in valid or ():
+                combined.setdefault(post.url, post)
             if best is None or latest > best[1]["latest"]:
                 best = valid, dict(headers, via=provider, latest=latest)
-            if now - latest <= 86400:
-                return best
+            if now - latest <= 86400 and (valid is None or len(valid) > 5 or index > 0):
+                break
         except Exception as exc:
             errors.append(str(exc) if isinstance(exc, FetchError) else type(exc).__name__)
     if best is not None:
+        posts, meta = best
+        if combined:
+            combined.update({p.url: p for p in posts or ()})
+            return sorted(combined.values(), key=lambda p: p.date, reverse=True), meta
         return best
     raise FetchError("RSS 来源不可用：" + " / ".join(dict.fromkeys(errors)))
 
@@ -294,10 +302,10 @@ async def read(ctx, url, cache, *, token="", params=None, relay=False):
     elif cache.get("modified"):
         headers["If-Modified-Since"] = cache["modified"]
     limit = 16_000_000 if url.endswith("sitemap.xml") else 6_000_000
-    async with asyncio.timeout(18):
+    async with asyncio.timeout(22 if relay else 18):
         for _ in range(4):
             async with ctx.http.stream("GET", url, params=params, headers=headers,
-                                       timeout=12, follow_redirects=False) as response:
+                                       timeout=20 if relay else 12, follow_redirects=False) as response:
                 status = response.status_code
                 if status == 304 and not token:
                     return None, {}

@@ -1,6 +1,6 @@
 # AI 福利快讯
 
-当前版本 **1.0.6**
+当前版本 **1.0.7**
 
 用平台 AI 从官方公开公告和开发者动态 RSS 中提取临时额度重置、限时加量、限免折扣和故障补偿，通过平台 Telegram Bot 发送中文快讯。默认来源已内置，无需寻找 RSS 地址、填写 X Token 或登录个人 AI 账号。平台 AI 与 Telegram Bot 仍需配置。
 
@@ -22,7 +22,7 @@
 | Cursor | [更新日志](https://cursor.com/changelog/rss.xml) | 15 分钟 |
 | GitHub Copilot | [GitHub 更新日志](https://blog.github.com/changelog/feed/)、[服务状态](https://www.githubstatus.com/history.rss) 中的 Copilot 条目 | 15 分钟 |
 | DeepSeek | [官方文档最新公告](https://api-docs.deepseek.com/) | 30 分钟 |
-| ChatGPT、Codex 开发者动态 | [thsottiaux RSS](https://fxtwitter.com/thsottiaux/feed.xml)，失败时切换 [备用 RSS](https://teapawt.org/thsottiaux/rss) | 30 分钟 |
+| ChatGPT、Codex 开发者动态 | [thsottiaux RSS](https://fxtwitter.com/thsottiaux/feed.xml) · [备用 RSS](https://teapawt.org/thsottiaux/rss) · [RSSHub](https://rsshub.rssforever.com/twitter/user/thsottiaux) | 30 分钟 |
 | Claude / Claude Code 开发者动态 | [bcherny RSS](https://fxtwitter.com/bcherny/feed.xml)，失败时切换 [备用 RSS](https://teapawt.org/bcherny/rss) | 30 分钟 |
 
 常规间隔可以设置为 5 到 180 分钟，“公告与动态抓取”按选中来源中最短的有效周期注册，不再固定每分钟检查。大索引、更新页和开发者动态保留各自的最短间隔，在到期后的抓取轮读取。提供缓存标记的来源支持条件请求，单个来源异常时退避，外部请求沿用平台代理。
@@ -35,7 +35,9 @@
 
 ## 消息规则
 
-- @thsottiaux 增加 RSSHub 备用通道。原通道失败或最新动态超过 24 小时会继续检查其他通道。
+- 每个开发者 RSS 最多解析 120 条。主通道失败、返回不超过 5 条或滞后超过 24 小时会尝试其他通道。手动检查仍遵守最短间隔和退避，未到期时日志显示下次可查时间。
+- 「查看来源和发布记录」按来源列出近 7 天最多 10 条重置线索及原文链接。线索包括预告和可能的进展，不代表独立场次或投递次数。跨批次保存每个来源近 7 天最多 100 条相关公开动态，超过 48 小时的旧消息不集中补发。
+- 按下按钮、分批生效等间接表述需有同账号近期前文。证据不足时不会认定已重置，单独的时间只能补充已有关联公告。
 - 平台 AI 超时或未认定活动时，插件对指定 OpenAI 账号近 48 小时的明确重置公告做本地复核。未指明产品的开发者短帖仅提示重置动态，不推断受益套餐。平台未授权时仍等待重试。
 
 抓取正常但“待识别”持续增加时，查看 AI 识别失败日志或「查看来源和发布记录」中的错误分类、HTTP 状态与重试时间。认证、权限和模型配置需在平台 AI 服务中核对；参数、协议或响应错误需结合平台“AI 调用失败”日志定位。插件不记录上游原始错误、提示词或密钥，也不会将识别失败视为无活动。

@@ -10,11 +10,43 @@ import time
 
 from . import KINDS, PRODUCTS, __plugin__
 from . import sources as feeds
-from .events import FOLLOWUP, SIGNAL, classify, contextualize, explicit_reset, excerpt, merge, render, when
+from .events import (FOLLOWUP, RESET, SIGNAL, classify, contextualize, explicit_reset,
+                     excerpt, merge, progress_reset, render, when)
 
 KEY = "perks:1"
 DAY = 86400
-CANDIDATE_REVISION = 2
+CANDIDATE_REVISION = 3
+
+
+def timeline_history(posts, state, now):
+    """Keep a small rolling window of public posts. Older evidence is never queued for delivery."""
+    window = 7 * DAY
+    saved = state.get("timeline", {})
+    recent = {url: feeds.Post(url, row["title"], row["text"], row["date"], tuple(row["products"]))
+              for url, row in saved.items() if 0 <= now - row["date"] <= window}
+    incoming = {post.url for post in posts}
+    for post in posts:
+        recent.pop(post.url, None)
+        if 0 <= now - post.date <= window and (RESET.search(post.text) or FOLLOWUP.search(post.text)):
+            recent[post.url] = post
+    ordered = sorted(recent.values(), key=lambda post: post.date, reverse=True)[:100]
+    state["timeline"] = {p.url: dict(title=p.title, text=p.text[:3000], date=p.date, products=list(p.products))
+                         for p in ordered}
+    # Include prior batches, even when the current mirror only returned five posts.
+    contextualize(list(posts) + [p for p in ordered if p.url not in incoming])
+    history = []
+    for p in ordered:
+        item = dict(url=p.url, body=p.text, date=p.date, context=p.context, products=p.products)
+        found = explicit_reset(item, now, history=True) or progress_reset(item, now, history=True)
+        if found:
+            history.append(dict(url=p.url, date=p.date, title=found["title"]))
+        # A delayed parent can give a previously filtered short post the missing context.
+        if p.context and FOLLOWUP.search(p.text) and not SIGNAL.search(p.text) and now - p.date <= 2 * DAY:
+            prior = saved.get(p.url, {})
+            state["timeline"][p.url]["linked"] = True
+            if prior and not prior.get("linked") and p.url not in incoming:
+                posts.append(p)
+    state["reset_history"] = history
 
 
 def options(config):
@@ -259,6 +291,13 @@ class Monitor:
             if due or manual:
                 self.ctx.log.info("AI 福利快讯 开始%s检查：到期来源 %d/%d，待识别 %d",
                                   "手动" if manual else "定时", len(due), len(sources), len(self.state["queue"]))
+            if manual:
+                for source in sources:
+                    if source not in due and source.mode in ("x_rss", "x"):
+                        prev = active[source.name]
+                        self.ctx.log.info("AI 福利快讯 %s 本轮未抓取（间隔或退避），下次可检查 %s 北京时间%s",
+                                          source.name, when(prev["next"]),
+                                          "，届时补查" if prev.get("candidate_revision", 0) < CANDIDATE_REVISION else "")
             if due:
                 sem = asyncio.Semaphore(4)
 
@@ -283,8 +322,9 @@ class Monitor:
                 self.state["issues"] = self.issues[:10]
                 await self.save()
             if due or manual:
-                self.ctx.log.info("AI 福利快讯 检查完成：正常来源 %d/%d，待识别 %d，活动 %d，累计投递 %d",
-                                  sum(not s.get("error") for s in active.values()), len(sources),
+                self.ctx.log.info("AI 福利快讯 检查完成：本轮抓取成功 %d 个，异常 %d 个，未到期 %d 个，待识别 %d，活动 %d，累计投递 %d",
+                                  sum(not active[s.name].get("error") for s in due),
+                                  sum(bool(active[s.name].get("error")) for s in due), len(sources)-len(due),
                                   len(self.state["queue"]), len(self.state["events"]),
                                   sum(bool(p.get("id")) for e in self.state["events"].values()
                                       for p in e["posts"].values()))
@@ -320,7 +360,7 @@ class Monitor:
         details = dict(old.get("details", {}))
         counts = dict(candidate=0, unchanged=0, filtered=0, expired=0, deferred=0)
         try:
-            async with asyncio.timeout(38):
+            async with asyncio.timeout(55 if source.mode == "x_rss" else 38):
                 if source.mode == "x":
                     query = feeds.x_query(cfg["products"])
                     baseline = baseline or old.get("query") != query
@@ -351,7 +391,17 @@ class Monitor:
                         self.log_source(source, state, "未变化（缓存命中）")
                         return
                     posts = await asyncio.to_thread(feeds.parse, source, data)
-                posts = contextualize(posts)
+                posts = list(posts)
+                received = len(posts)
+                if source.mode in ("x", "x_rss"):
+                    timeline_history(posts, state, now)
+                    if recheck:
+                        # A short fallback feed may not include all previously filtered posts.
+                        # Revisit them on return, while keeping the delivery ledger intact.
+                        visible = {post.url for post in posts}
+                        recorded = {url for event in self.state["events"].values() for url in event["urls"]}
+                        known = {url: fp for url, fp in known.items()
+                                 if url in visible or url in recorded or url in self.state["queue"]}
                 if not baseline:
                     for post in posts:
                         if post.date and now - post.date > 2 * DAY and post.url not in known:
@@ -381,8 +431,10 @@ class Monitor:
                                 meta = {}
                             meta["until"] = details.get(post.url, {}).get("until", now + 30 * DAY)
                             details[post.url] = meta
+                        linked = (state.get("timeline", {}).get(post.url, {}).get("linked")
+                                  and not old.get("timeline", {}).get(post.url, {}).get("linked"))
                         if known.get(post.url) == post.fingerprint and (
-                                not recheck or any(post.url in row["urls"] for row in self.state["events"].values())):
+                                not (recheck or linked) or any(post.url in row["urls"] for row in self.state["events"].values())):
                             counts["unchanged"] += 1
                             continue
                         outcome = self.enqueue(source, post, cfg, now)
@@ -392,7 +444,7 @@ class Monitor:
                 else:
                     known = {p.url: p.fingerprint for p in posts}
                 state.update(headers)
-                state.update(known=dict(list(known.items())[-500:]), count=len(posts),
+                state.update(known=dict(list(known.items())[-500:]), count=received,
                              details={p.url: details[p.url] for p in posts if p.url in details},
                              baseline=baseline, failures=0, candidate_revision=CANDIDATE_REVISION)
         except Exception as exc:
@@ -411,11 +463,16 @@ class Monitor:
         else:
             self.log_source(source, state,
                             "读取 %d 条，新增/更新候选 %d，已读/重复 %d，范围或关键词过滤 %d，过期 %d，暂缓 %d"
-                            % (len(posts), counts["candidate"], counts["unchanged"], counts["filtered"],
+                            % (received, counts["candidate"], counts["unchanged"], counts["filtered"],
                                counts["expired"], counts["deferred"]))
 
     def log_source(self, source, state, outcome):
         # Only fixed source names and sanitized errors; never log URLs, credentials or article bodies.
+        if source.mode in ("x_rss", "x") and not state.get("failures"):
+            clues = sum(state["at"] - hit["date"] <= 7 * DAY for hit in state.get("reset_history", []))
+            outcome += "，近 7 天重置线索 %d 条（含进展，非投递数）" % clues
+            if source.mode == "x_rss" and state.get("count", 0) <= 5:
+                outcome += "，当前通道返回条目较少，历史可能不完整"
         self.ctx.log.info("AI 福利快讯 来源 %s：%s；读取通道 %s；最新动态 %s；下次检查 %s 北京时间%s",
                           source.name, outcome, state.get("via") or "官方接口/页面",
                           when(state.get("latest", 0)) or "未提供", when(state["next"]),
@@ -459,10 +516,11 @@ class Monitor:
                 failure, result = exc, None
             denied = isinstance(failure, PermissionError) or getattr(failure, "category", "") == "permission"
             if not result and "reset" in cfg["kinds"] and not denied:
-                result = explicit_reset(item, now)
+                result = explicit_reset(item, now) or progress_reset(item, now)
                 if result:
-                    self.ctx.log.info("AI 福利快讯 来源 %s，%s，采用原文明示重置规则",
-                                      item["source"], ai_reason(failure) if failure else "AI 未认定活动")
+                    self.ctx.log.info("AI 福利快讯 来源 %s，%s，采用%s",
+                                      item["source"], ai_reason(failure) if failure else "AI 未认定活动",
+                                      "同账号前文复核（可能的进展）" if result.get("contextual") else "原文明示重置规则")
             if failure and not result:
                 detail = ai_reason(failure)
                 self.issues.append("平台 AI 待重试 " + detail)
@@ -660,9 +718,16 @@ class Monitor:
             detail = state.get("error") or ("已建立基线，不补发旧闻" if state.get("baseline") else "正常")
             if state.get("via"):
                 detail += " · 转发源 " + state["via"]
+                if state.get("count", 0) <= 5:
+                    detail += " · 历史可能不完整"
             if state.get("latest"):
                 detail += " · 最新动态 " + when(state["latest"])
+            if state.get("next") and state["next"] > time.time():
+                detail += " · 下次可查 " + when(state["next"])
             rows.append(f"{key} · {detail}")
+            for hit in state.get("reset_history", [])[:10]:
+                if time.time() - hit["date"] <= 7 * DAY:
+                    rows.append(f"历史线索 · {when(hit['date'])} · {hit['title']} · {hit['url']}")
         for event in list(self.state["events"].values())[-5:]:
             posts = list(event["posts"].values())
             rows.append(f"{event['title']} · 已发 {sum(bool(p.get('id')) for p in posts)}")
