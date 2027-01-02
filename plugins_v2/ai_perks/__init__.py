@@ -1,11 +1,16 @@
 """AI 福利快讯 · 官方公告与开发者动态。"""
 
 __plugin__ = {
-    "id": "ai_perks", "name": "AI 福利快讯", "version": '1.0.7',
+    "id": "ai_perks", "name": "AI 福利快讯", "version": '1.0.8',
     "author": "AWdress", "scope": "bot", "instance_mode": "shared",
     "plugin_api_version": 2, "render_mode": "schema", "default_enabled": False,
     "description": "监测 AI 官方活动公告及免费开发者动态 RSS，平台 AI 提炼重置、加量和补偿快讯，由 Bot 发布。",
     "changelog": (
+        'v1.0.8 补查其他产品的额度活动\n'
+        '- 启动日志和来源记录显示监控产品、活动类型及未选产品\n'
+        '- 补读 Claude 活动与 DeepSeek 公告正文，分别判断 Claude 手动重置和双倍用量截止时间\n'
+        '- 补充六个产品明确重置声明的识别，排除例行刷新和密码重置\n'
+        '\n'
         'v1.0.7 补查开发者动态与重置进展\n'
         '- 扩大 RSS 历史读取范围，跨批次保留同账号前文，记录中可查看近 7 天重置线索\n'
         '- 识别按下按钮、分批生效和另行安排重置等表述，推测进展单独标记\n'
@@ -93,7 +98,7 @@ PRODUCTS, KINDS = (
 
 
 async def setup(ctx):
-    from .core import Monitor
+    from .core import Monitor, coverage
     monitor = Monitor(ctx)
     await monitor.load()
     ctx.log.info("AI 福利快讯 v%s 已加载：待识别 %d 条，已有活动 %d 条",
@@ -116,6 +121,7 @@ async def setup(ctx):
         await monitor.blocked("请先选择产品、活动类型并填写目标群组或频道；保存后重载插件")
         return
     sources = monitor.selected_sources(cfg)
+    ctx.log.info("AI 福利快讯 %s", coverage(cfg))
     if sources:
         interval = min(max(source.floor, cfg["interval"]) for source in sources)
         ctx.schedule_interval("公告与动态抓取", monitor.tick, seconds=interval * 60)

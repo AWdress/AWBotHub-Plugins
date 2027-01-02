@@ -169,7 +169,9 @@ def parse(source, data):
             raise ValueError("sitemap")
         for value in links:
             link = value.decode()
-            if re.search(r"promot|holiday|bonus|double-|limit-reset|free-usage|temporary|limited-time|extra-usage", link):
+            if re.search(r"why-is-a-coupon|what-is-a-limit-reset", link):
+                continue
+            if re.search(r"promot|holiday|bonus|double-|limit-reset|usage-reset|free-usage|temporary|limited-time|extra-usage", link):
                 rows[link] = Post(link, link.rsplit("/", 1)[-1].replace("-", " "), detail=True)
     else:
         soup = BeautifulSoup(data, "html.parser", from_encoding="utf-8")

@@ -10,12 +10,19 @@ import time
 
 from . import KINDS, PRODUCTS, __plugin__
 from . import sources as feeds
-from .events import (FOLLOWUP, RESET, SIGNAL, classify, contextualize, explicit_reset,
-                     excerpt, merge, progress_reset, render, when)
+from .events import (FOLLOWUP, RESET, SIGNAL, classify, claude_offer, contextualize, explicit_reset,
+                     excerpt, merge, product_reset, progress_reset, render, when)
 
 KEY = "perks:1"
 DAY = 86400
-CANDIDATE_REVISION = 3
+CANDIDATE_REVISION = 4
+
+
+def coverage(cfg):
+    selected = "、".join(label for key, label in PRODUCTS.items() if key in cfg["products"])
+    inactive = "、".join(label for key, label in PRODUCTS.items() if key not in cfg["products"])
+    kinds = "、".join(label for key, label in KINDS.items() if key in cfg["kinds"])
+    return f"监控产品 {selected or '无'} · 活动 {kinds or '无'}" + (f" · 未选择 {inactive}" if inactive else "")
 
 
 def timeline_history(posts, state, now):
@@ -354,7 +361,8 @@ class Monitor:
         delay = max(source.floor, cfg["interval"]) * 60
         state = dict(old, at=now, next=now + delay, error="")
         baseline = "known" not in old
-        recheck = (not baseline and source.mode in ("x", "x_rss")
+        recheck = (not baseline and (source.mode in ("x", "x_rss", "claude", "deepseek")
+                   or source.mode == "rss" and not set(source.products).intersection(feeds.OPENAI))
                    and old.get("candidate_revision", 0) < CANDIDATE_REVISION)
         known = dict(old.get("known", {}))
         details = dict(old.get("details", {}))
@@ -384,7 +392,7 @@ class Monitor:
                 else:
                     # Recheck the article itself even if its index/summary hasn't changed.
                     tracking = any(v.get("until", 0) >= now for v in details.values())
-                    data, headers = await feeds.read(self.ctx, source.url, {} if tracking else old)
+                    data, headers = await feeds.read(self.ctx, source.url, {} if tracking or recheck else old)
                     if data is None:
                         state.update(baseline=False, failures=0)
                         dest[source.name] = state
@@ -402,21 +410,22 @@ class Monitor:
                         recorded = {url for event in self.state["events"].values() for url in event["urls"]}
                         known = {url: fp for url, fp in known.items()
                                  if url in visible or url in recorded or url in self.state["queue"]}
-                if not baseline:
+                if not baseline or source.mode in ("claude", "deepseek"):
                     for post in posts:
-                        if post.date and now - post.date > 2 * DAY and post.url not in known:
+                        if post.date and now - post.date > 2 * DAY and (post.url not in known or recheck):
                             known[post.url] = post.fingerprint
                             counts["expired"] += 1
                             continue
                         if post.detail:
-                            if post.url in known and post.url not in details and known[post.url] == post.fingerprint:
+                            if (post.url in known and post.url not in details and known[post.url] == post.fingerprint
+                                    and source.mode not in ("claude", "deepseek")):
                                 counts["unchanged"] += 1
                                 continue
                             if details.get(post.url, {}).get("until", now) < now:
                                 counts["expired"] += 1
                                 continue
                             try:
-                                body, meta = await feeds.read(self.ctx, post.url, details.get(post.url, {}))
+                                body, meta = await feeds.read(self.ctx, post.url, {} if recheck else details.get(post.url, {}))
                                 if body is None:
                                     counts["unchanged"] += 1
                                     continue
@@ -431,6 +440,15 @@ class Monitor:
                                 meta = {}
                             meta["until"] = details.get(post.url, {}).get("until", now + 30 * DAY)
                             details[post.url] = meta
+                        if baseline:
+                            offer = claude_offer({"url": post.url, "body": post.text}, now)
+                            if not offer or offer["end"] <= now or not enabled(offer, cfg):
+                                known[post.url] = post.fingerprint
+                                continue
+                        if (recheck and source.mode == "deepseek" and post.url in known
+                                and post.url not in old.get("details", {})):
+                            known[post.url] = post.fingerprint
+                            continue
                         linked = (state.get("timeline", {}).get(post.url, {}).get("linked")
                                   and not old.get("timeline", {}).get(post.url, {}).get("linked"))
                         if known.get(post.url) == post.fingerprint and (
@@ -459,7 +477,8 @@ class Monitor:
         if state.get("error"):
             self.log_source(source, state, "抓取部分失败" if not state.get("failures") else "抓取失败")
         elif baseline:
-            self.log_source(source, state, "已建立基线：读取 %d 条，不补发旧闻" % len(posts))
+            self.log_source(source, state, "已建立基线：读取 %d 条，不补发旧闻，未结束活动候选 %d"
+                            % (len(posts), counts["candidate"]))
         else:
             self.log_source(source, state,
                             "读取 %d 条，新增/更新候选 %d，已读/重复 %d，范围或关键词过滤 %d，过期 %d，暂缓 %d"
@@ -515,8 +534,15 @@ class Monitor:
             except Exception as exc:
                 failure, result = exc, None
             denied = isinstance(failure, PermissionError) or getattr(failure, "category", "") == "permission"
+            offer = None if denied else claude_offer(item, now)
+            if offer:
+                result = offer
+                self.ctx.log.info("AI 福利快讯 Claude 官网活动已分别核对重置和加量期限，重置%s",
+                                  "须手动使用" if "reset" in offer["kinds"] else "已截止")
+                if "boost" not in cfg["kinds"] and "reset" in offer["kinds"]:
+                    result.update(kinds=["reset"], end=offer["reset_deadline"], title="限时手动重置")
             if not result and "reset" in cfg["kinds"] and not denied:
-                result = explicit_reset(item, now) or progress_reset(item, now)
+                result = explicit_reset(item, now) or progress_reset(item, now) or product_reset(item, now)
                 if result:
                     self.ctx.log.info("AI 福利快讯 来源 %s，%s，采用%s",
                                       item["source"], ai_reason(failure) if failure else "AI 未认定活动",
@@ -707,11 +733,15 @@ class Monitor:
     async def status(self):
         sources = self.state["sources"]
         rows = [f"最近检查 {when(self.state['last']) or '尚未运行'} · 待识别 {len(self.state['queue'])} 条"]
+        try:
+            rows.append(coverage(options(self.ctx.config)))
+        except ValueError:
+            rows.append("监控范围配置异常")
         selected = self.ctx.config.get("products", __plugin__["config_schema"]["products"]["default"])
         selected = selected if isinstance(selected, list) else []
         accounts = [feeds.relay_account(s.url) for s in feeds.RSS_SOURCES if set(selected).intersection(s.products)]
-        coverage = " / ".join(accounts) or "当前产品无内置开发者 RSS，仅监测官网公告"
-        rows.append("免费开发者 RSS：" + (coverage if self.ctx.config.get("rss_enabled", True) is True else "关闭"))
+        rss_coverage = " / ".join(accounts) or "当前产品无内置开发者 RSS，仅监测官网公告"
+        rows.append("免费开发者 RSS：" + (rss_coverage if self.ctx.config.get("rss_enabled", True) is True else "关闭"))
         if self.ctx.config.get("x_enabled") is not True:
             rows.append("X API 未启用；免费 RSS 不保证覆盖全部 X 动态")
         for key, state in sources.items():

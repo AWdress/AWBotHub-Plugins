@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import asyncio
+import calendar
 from datetime import datetime, timedelta, timezone
 import html
 import json
 import re
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import KINDS, PRODUCTS
 from .sources import ACCOUNTS, clean, digest, safe_url, stamp
@@ -21,7 +23,8 @@ SIGNAL = re.compile(
     r"(?:limits?|quota|usage|credits?|access|pro\b|plan|subscription|available|try|price|cost).{0,60}"
     r"(?:extra|restor|increas|rais|refund|lifted|boost|free\b|temporar|limited[- ]time|half|waiv|extended)|"
     r"\d+%\s*(?:off|more|discount)|\$\d+.{0,25}credit|[2-9]×|(?:refill|replenish|refresh).{0,50}(?:quota|usage|limits?)|"
-    r"重置|翻倍|双倍|限免|限时|赠送|补偿|免费|加量|折扣|额度恢复|恢复额度|额外额度", re.I)
+    r"(?:usage|quota|limits?|allowance|credits?|requests?).{0,65}(?:refill|replenish|refresh|reinstat)|"
+    r"重置|翻倍|双倍|限免|限时|赠送|补偿|免费|加量|折扣|额度恢复|恢复额度|额外额度|额度(?:已)?补满|补发额度|用量清零", re.I)
 RESET = re.compile(r"\breset(?:s|ting)?\b|重置|额度恢复|恢复额度", re.I)
 TIME_ONLY = re.compile(r"(?:1[0-2]|[1-9])(?::[0-5]\d)?\s*(?:am|pm)\s+(?:PST|PDT|PT|UTC)[.!]?", re.I)
 FOLLOWUP = re.compile(
@@ -47,6 +50,91 @@ SYSTEM += """
 
 def when(ts):
     return datetime.fromtimestamp(ts, BJT).strftime("%Y-%m-%d %H:%M") if ts else ""
+
+
+_PT = r"([A-Za-z]+) (\d{1,2})(?:, (\d{4}))? at (\d{1,2})(?::(\d\d))?(am|pm) PT\b"
+
+
+def _pacific(parts, after=None):
+    month, day, year, hour, minute, ampm = parts
+    if not year and after is None:
+        raise ValueError("missing year")
+    if not 1 <= int(hour) <= 12:
+        raise ValueError("hour")
+    dt = datetime(int(year) if year else after.year, list(calendar.month_name).index(month.title()),
+                  int(day), int(hour) % 12 + (12 if ampm.lower() == "pm" else 0), int(minute or 0),
+                  tzinfo=ZoneInfo("America/Los_Angeles"))
+    if not year and dt < after:
+        dt = dt.replace(year=dt.year + 1)
+    return dt
+
+
+def claude_offer(item, now):
+    """Require the official article, both dates and an explicit one-use, non-automatic reset."""
+    if not re.fullmatch(r"https://support\.claude\.com/en/articles/\d+-[\w-]*promotion[\w-]*", item["url"]):
+        return None
+    text = clean(item["body"]).replace("’", "'")
+    period = re.search(r"\bFrom " + _PT + " to " + _PT, text, re.I)
+    limit = re.search(r"\bUse your reset by " + _PT, text, re.I)
+    if not period or not limit or not all(phrase in text.lower() for phrase in (
+            "usage goes twice as far", "one limit reset", "don't reset automatically")):
+        return None
+    try:
+        first = _pacific(period.groups()[:6])
+        start = int(first.timestamp())
+        end = int(_pacific(period.groups()[6:], first).timestamp())
+        deadline = int(_pacific(limit.groups(), first).timestamp())
+    except (ValueError, ZoneInfoNotFoundError):
+        return None
+    if not start < deadline <= end or end-start > 90*86400:
+        return None
+    available = now < deadline
+    summary = "符合条件的套餐享受双倍用量。"
+    if available:
+        summary += f"另有一次手动重置机会，须在北京时间 {when(deadline)} 前使用，资格以原文为准。"
+    else:
+        summary += f"单次手动重置已于北京时间 {when(deadline)} 截止。"
+    return dict(products=["claude"], kinds=["boost", "reset"] if available else ["boost"],
+                title="双倍用量与手动重置" if available else "限时双倍用量",
+                summary=summary, audience="套餐及订阅时间限制请查看官方说明", start=start, end=end,
+                same="", reset_deadline=deadline, proof=digest(period[0] + limit[0]))
+
+
+def product_reset(item, now):
+    """Only explicit, recent provider statements. Routine renewals and FAQ text never qualify."""
+    if not item.get("date") or not 0 <= now - item["date"] <= 48*3600 or len(item["products"]) != 1:
+        return None
+    product = item["products"][0]
+    hosts = {"claude": {"www.anthropic.com", "status.claude.com", "support.claude.com"},
+             "gemini": {"blog.google"}, "deepseek": {"api-docs.deepseek.com"}, "cursor": {"cursor.com"},
+             "grok": {"docs.grok.com", "docs.x.ai", "status.x.ai"},
+             "copilot": {"blog.github.com", "github.blog", "www.githubstatus.com"}}
+    if product not in hosts:
+        return None
+    url = item["url"]
+    author = re.fullmatch(r"https://x\.com/(\w+)/status/\d+", url)
+    if not safe_url(url) or not (urlsplit(url).netloc in hosts[product]
+                                 or author and product in ACCOUNTS.get(author[1], ())):
+        return None
+    body = clean(item["body"]).replace("’", "'")
+    text = re.sub(r"^@\w+\s+", "", body)
+    if text.startswith(("@", "RT ", "Re ")):
+        return None
+    for line in re.split(r"(?<=[.!?。！？])\s*", text):
+        if _NOT_ANNOUNCEMENT.search(line) or re.search(
+                r"\b(?:billing|cycle|renews?|normal|next month|per day|everybody can|how to)\b|每月|周期|常规", line, re.I):
+            continue
+        if product in {"gemini", "copilot", "grok"} and product not in text.lower() and (
+                not author or author[1] not in {"geminiapp", "grok"}):
+            continue
+        if re.search(r"\bwe(?:'ve| have| just| will| are)? (?:reset(?:ting)?|refilled|replenished) "
+                     r"(?:all |everyone's |your |all users' )(?:[\w-]+ ){0,4}(?:usage limits?|quota|rate limits?|allowances?)\b"
+                     r"|\b(?:usage limits?|rate limits?|quotas?) (?:have|has) been reset for (?:everyone|all users)\b"
+                     r"|(?:我们|已为)(?:已|将)?(?:为)?(?:所有|全体)用户.{0,12}(?:重置|补满).{0,8}(?:额度|用量)", line, re.I):
+            return dict(products=[product], kinds=["reset"], title="额度重置公告",
+                        summary=f"原帖发布于 {when(item['date'])}（北京时间）。适用范围和生效时间请查看原文。",
+                        audience="", start=0, end=0, same="", proof=digest(line.casefold()))
+    return None
 
 
 def excerpt(text):
