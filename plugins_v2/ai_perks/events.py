@@ -82,6 +82,54 @@ def contextualize(posts):
     return posts
 
 
+_ANNOUNCED_RESET = re.compile(
+    r"\b(?:enjoy (?:a |your )?(?:full |global )?(?:usage |quota |rate limit )?reset"
+    r"|(?:global|full usage) reset (?:today|tomorrow|now|at|by|around)"
+    r"|(?:today|tomorrow),? we(?:'ll| will)? reset again"
+    r"|(?:we(?:'re going to| will|'ll| just|'ve| have)?|we are) (?:ship(?:ping)? (?:a |another )?(?:full )?reset"
+    r"|reset(?:ting)? (?:all |your |everyone's |the )?(?:(?:chatgpt|codex) )?(?:usage|quota|(?:rate )?limits?))"
+    r"|(?:chatgpt|codex) (?:usage |rate )?(?:quota|limits?|usage) (?:has|have|was|were) (?:just )?(?:been )?reset"
+    r"|(?:the |global |usage )reset is (?:done|complete|live)"
+    r"|(?:going to|will) .{0,40}ship a reset by \d{1,2}(?:am|pm)?"
+    r"|(?:credit|grant|giving|adding) .{1,85}\bbanked reset)\b"
+    r"|(?:chatgpt|codex).{0,12}(?:用量|额度|限额)(?:已经|刚刚|已|将于.{1,15})重置", re.I)
+_NOT_ANNOUNCEMENT = re.compile(
+    r"[?？]|\b(?:if|would|could|might|maybe|hope|wish|should|rumou?rs?|joke|no|never|not|cannot|won't|can't|"
+    r"password|login|settings|rolling|every|daily|weekly|monthly|normally|usually|yesterday)\b|n't\b"
+    r"|例行|每天|每周|不再|没有|并未|取消|密码|希望|可能|如果", re.I)
+
+
+def explicit_reset(item, now):
+    """Narrow fallback for dated, first-party posts. Account scope is not proof of eligibility."""
+    match = re.fullmatch(r"https://x\.com/(thsottiaux|openai|openaidevs|chatgptapp)/status/\d+", item["url"])
+    if not match or not item.get("date") or not 0 <= now - item["date"] <= 48 * 3600:
+        return None
+    body = clean(item["body"]).removeprefix("@" + match[1]).strip().replace("’", "'")
+    if (len(body) > 1400 or body.startswith(("@", "RT ", "Re "))
+            or re.search(r"\b(?:password|credentials?|2fa|login|settings)\b|密码|登录", body, re.I)):
+        return None
+    for sentence in re.split(r"(?<=[.!?。！？])\s*|\n+", body):
+        if _NOT_ANNOUNCEMENT.search(sentence) or not _ANNOUNCED_RESET.search(sentence):
+            continue
+        names = [p for p in ("chatgpt", "codex") if p in sentence.lower()]
+        if not names and match[1] != "thsottiaux":
+            continue
+        # A brand elsewhere can narrow routing but doesn't establish eligibility.
+        routing = names or [p for p in item["products"] if p in body.lower()] or item["products"]
+        products = [p for p in routing if p in ACCOUNTS[match[1]] and p in item["products"]]
+        if not products:
+            continue
+        banked = "banked reset" in sentence.lower()
+        return {"products": products, "kinds": ["reset"], "scope_unknown": not names,
+                "title": "可留存的重置机会" if banked else "额度重置公告",
+                "summary": f"原帖发布于 {when(item['date'])}（北京时间）。"
+                           + ("原帖提到可留存的重置机会。" if banked else "原帖宣布了额外额度重置。")
+                           + "具体适用范围和生效时间请查看原文。",
+                "audience": "", "start": 0, "end": 0, "same": "",
+                "proof": digest(sentence.casefold())}
+    return None
+
+
 def parse_result(raw, body, products, related, *, context=()):
     if not isinstance(raw, str) or len(raw) > 10000:
         raise ValueError("AI")
@@ -192,6 +240,7 @@ def merge(events, item, result, now):
         # Prefer verified-source content if the same URL also came from a relay.
         if "title" in row and not row.get("forwarded") and item.get("forwarded"):
             return
+        row.pop("scope_unknown", None)
         row.update({k: v for k, v in result.items() if k != "same"})
         row["forwarded"] = bool(item.get("forwarded"))
         row["published"] = item.get("date") or row.get("published", now)
@@ -201,6 +250,8 @@ def merge(events, item, result, now):
 def render(row):
     esc = html.escape
     brand = " / ".join(PRODUCTS[k] for k in row["products"])
+    if row.get("scope_unknown"):
+        brand = "OpenAI 开发者动态"
     lines = [f"<b>{brand}｜{esc(row['title'])}</b>", "", f"<blockquote>{esc(row['summary'])}</blockquote>", ""]
     if row.get("forwarded"):
         lines.extend(["<i>第三方 RSS 转发，未核验原文，请以官方信息为准。</i>", ""])

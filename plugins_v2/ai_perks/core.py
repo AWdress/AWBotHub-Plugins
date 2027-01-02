@@ -10,11 +10,11 @@ import time
 
 from . import KINDS, PRODUCTS, __plugin__
 from . import sources as feeds
-from .events import FOLLOWUP, SIGNAL, classify, contextualize, excerpt, merge, render, when
+from .events import FOLLOWUP, SIGNAL, classify, contextualize, explicit_reset, excerpt, merge, render, when
 
 KEY = "perks:1"
 DAY = 86400
-CANDIDATE_REVISION = 1
+CANDIDATE_REVISION = 2
 
 
 def options(config):
@@ -381,11 +381,14 @@ class Monitor:
                                 meta = {}
                             meta["until"] = details.get(post.url, {}).get("until", now + 30 * DAY)
                             details[post.url] = meta
-                        if known.get(post.url) == post.fingerprint and not recheck:
+                        if known.get(post.url) == post.fingerprint and (
+                                not recheck or any(post.url in row["urls"] for row in self.state["events"].values())):
                             counts["unchanged"] += 1
                             continue
-                        known[post.url] = post.fingerprint
-                        counts[self.enqueue(source, post, cfg, now)] += 1
+                        outcome = self.enqueue(source, post, cfg, now)
+                        counts[outcome] += 1
+                        if outcome != "deferred":
+                            known[post.url] = post.fingerprint
                 else:
                     known = {p.url: p.fingerprint for p in posts}
                 state.update(headers)
@@ -449,17 +452,26 @@ class Monitor:
             self.analysis_after = now + 60
             self.ctx.log.info("AI 福利快讯 开始 AI 识别：本批 %d 条，队列共 %d 条", len(ready), len(queue))
         for item in ready:
+            failure = None
             try:
                 result = await classify(self.ctx, item, self.state["events"], now)
             except Exception as exc:
-                detail = ai_reason(exc)
+                failure, result = exc, None
+            denied = isinstance(failure, PermissionError) or getattr(failure, "category", "") == "permission"
+            if not result and "reset" in cfg["kinds"] and not denied:
+                result = explicit_reset(item, now)
+                if result:
+                    self.ctx.log.info("AI 福利快讯 来源 %s，%s，采用原文明示重置规则",
+                                      item["source"], ai_reason(failure) if failure else "AI 未认定活动")
+            if failure and not result:
+                detail = ai_reason(failure)
                 self.issues.append("平台 AI 待重试 " + detail)
                 item["retry"] = now + 900
                 item["error"] = detail
                 await self.save()
                 self.ctx.log.info("AI 福利快讯 AI 识别未完成：来源 %s，%s，15 分钟后重试",
                                   item["source"], detail)
-                if isinstance(exc, PermissionError):
+                if isinstance(failure, PermissionError):
                     break
                 continue
             if result and enabled(result, cfg):

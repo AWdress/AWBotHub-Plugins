@@ -14,10 +14,18 @@ SPLIT = re.compile(r"[\s._·•|~\-/]+")
 STRONG = ("刷单返利", "高薪兼职", "日赚千元", "日结工资", "稳赚不赔", "博彩", "真人娱乐城",
           "包赢包赚", "免费领币", "投资返利", "充值返利", "裸聊", "同城约炮", "代开发票", "跑分洗钱")
 WEAK = ("兼职", "返利", "日结", "投注", "代投", "加我领取", "内部福利", "投资群", "扫码进群", "入金")
+CARD_PROMO = re.compile(r"(?:源头|批发|出售|低价|代理|直供).{0,14}(?:官?key|ai产品|api|账号|会员)"
+                        r"|(?:主页|看简介|点头像).{0,8}(?:万人社区|进群|加群|领取|福利|购买)")
 
 
 def normalize(text):
     return HIDDEN.sub("", unicodedata.normalize("NFKC", text or "")).casefold()
+
+
+def card_name(msg):
+    # 仅使用展示名。名片的 user_id、电话和 vCard 均不参与身份或信任判断。
+    card = getattr(msg, "contact", None)
+    return " ".join(filter(None, (card.first_name, card.last_name))) if card else ""
 
 
 def official(user):
@@ -75,6 +83,9 @@ class Detector:
     def inspect(self, user, msg, *, first=False, edited=False):
         rules = self.rules
         raw = getattr(msg, "raw_text", "") or ""
+        card = card_name(msg)
+        if card:
+            raw = (raw + " " + card).strip()
         text = normalize(raw)
         compact = SPLIT.sub("", text)
         hits = {}
@@ -85,7 +96,9 @@ class Detector:
         if "risk" in rules and flagged(user):
             hits["诈骗或仿冒标记"] = 100
         if "words" in rules:
-            if keyword(compact):
+            if card and (CARD_PROMO.search(compact) or keyword(compact)):
+                hits["推广名片"] = 60
+            elif keyword(compact):
                 hits["广告关键词"] = 50
             elif any(word in compact for word in WEAK):
                 hits["可疑关键词"] = 20

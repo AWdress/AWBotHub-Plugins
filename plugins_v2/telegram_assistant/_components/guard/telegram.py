@@ -29,18 +29,20 @@ async def identity(client, pid, sender=None):
 
 
 async def exempt(account, client, user, current, command):
-    """先确认信任关系。未知或截断的历史不能用来证明对方是陌生人。"""
+    """返回放行原因和是否首次来信。截断的历史不能证明对方是陌生人。"""
     pid = str(user.id)
     trust = account.cfg["trust"]
     if official(user) or account.allowed(pid):
-        return True, False
+        return "官方账号或放行名单", False
     if "contacts" in trust and (user.contact or user.mutual_contact):
-        return True, False
-    if not flagged(user) and (("bots" in trust and user.bot) or
-            ("verified" in trust and user.verified) or ("premium" in trust and user.premium)):
-        return True, False
+        return "联系人", False
+    if not flagged(user):
+        for key, matches, reason in (("bots", user.bot, "机器人"), ("verified", user.verified, "认证账号"),
+                                     ("premium", user.premium, "Premium 会员")):
+            if key in trust and matches:
+                return reason, False
     if account.trusted.get(pid, 0) > time.monotonic():
-        return True, False
+        return "已有信任记录", False
     first = False
     if {"mutual", "initiated"} & trust or "media" in account.cfg["rules"]:
         messages = await client.get_messages(user, limit=101)
@@ -49,13 +51,13 @@ async def exempt(account, client, user, current, command):
                 or (truncated and {"mutual", "initiated"} & trust)):
             account.trusted[pid] = time.monotonic() + 3600
             trim(account.trusted, 2048)
-            return True, False
+            return "历史往来或历史不完整", False
         first = not any(m.id < current and not getattr(m, "action", None) for m in messages)
     if "common" in trust:
         common = await client(functions.messages.GetCommonChatsRequest(user, max_id=0, limit=1))
         if common.chats:
-            return True, False
-    return False, first
+            return "共同群组", False
+    return "", first
 
 
 async def block(account, client, user, enable):

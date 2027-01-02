@@ -3,7 +3,7 @@ import secrets
 import time
 from collections import deque
 
-from .rules import SERVICE_IDS, official
+from .rules import SERVICE_IDS, card_name, official
 from .state import display, trim
 from .telegram import ACTIONS, account_id, apply_action, exempt, find_client, identity
 
@@ -97,11 +97,15 @@ class Guard:
         if not account or peer in SERVICE_IDS or peer == uid or peer <= 0:
             return
         pid = str(peer)
-        if account.pause_until > time.time() or (account.allowed(pid) and pid not in account.data["pending"]):
+        if account.pause_until > time.time():
+            return
+        if account.allowed(pid) and pid not in account.data["pending"]:
+            if getattr(msg, "contact", None):
+                self.ctx.log.info("[私聊防护] 名片放行，已在放行名单")
             return
         # 同一秒多次编辑仍须检查。只保留有限的进程内摘要。
         key = (pid, msg.id, edited)
-        signature = hash((msg.raw_text, str(getattr(msg, "edit_date", None)),
+        signature = hash((msg.raw_text, card_name(msg), str(getattr(msg, "edit_date", None)),
                           tuple(getattr(e, "url", None) for e in msg.entities or []),
                           getattr(getattr(msg, "document", None), "id", None)))
         if account.recent.get(key) == signature:
@@ -144,6 +148,8 @@ class Guard:
             await self.finish_prompt(account, client, pid)
             pending = None
         if trusted:
+            if getattr(msg, "contact", None):
+                self.ctx.log.info("[私聊防护] 名片放行，命中%s", trusted)
             if pending:
                 await self.finish_prompt(account, client, pid)
             return
@@ -152,6 +158,8 @@ class Guard:
         # 答题时连续输入数字不算刷屏。带链接、转发或媒体的消息不可作为答案。
         answer = (pending and text.isdecimal() and not msg.entities and not msg.media and not msg.fwd_from)
         score, reasons = (0, []) if answer else account.detector.inspect(user, msg, first=first, edited=edited)
+        if getattr(msg, "contact", None):
+            self.ctx.log.info("[私聊防护] 陌生人名片，评分 %d，命中%s", score, "、".join(reasons) or "无")
         account.count("visitors", pid)
         if cfg["mode"] == "observe":
             if score >= cfg["suspect"]:

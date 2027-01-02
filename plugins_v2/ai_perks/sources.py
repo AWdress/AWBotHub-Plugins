@@ -54,7 +54,8 @@ HOSTS = {urlsplit(s.url).hostname for s in SOURCES} | {
 # Public RSS endpoints, not a scraper or an X API proxy. Do not add endpoints
 # that require login, challenge bypass, or a user's account credentials.
 RELAY_URLS = {
-    "thsottiaux": ("https://fxtwitter.com/thsottiaux/feed.xml", "https://teapawt.org/thsottiaux/rss"),
+    "thsottiaux": ("https://fxtwitter.com/thsottiaux/feed.xml", "https://teapawt.org/thsottiaux/rss",
+                   "https://rsshub.rssforever.com/twitter/user/thsottiaux"),
     "bcherny": ("https://fxtwitter.com/bcherny/feed.xml", "https://teapawt.org/bcherny/rss"),
 }
 RSS_SOURCES = tuple(Source("X RSS · @" + account, ACCOUNTS[account], urls[0], "x_rss", 30)
@@ -153,7 +154,7 @@ def parse(source, data):
                 body, title = body or title, "@" + account
                 # A quoted post is background, not a statement by this author.
                 quoted = BeautifulSoup(body[:80000], "html.parser")
-                for block in quoted.select("blockquote"):
+                for block in quoted.select("blockquote, .rsshub-quote"):
                     block.decompose()
                 body = quoted.get_text(" ", strip=True)
             if source.products == ("copilot",) and "copilot" not in (title + body).lower():
@@ -246,27 +247,37 @@ async def read_timeline(ctx, source, cache, now):
     if not account or source.mode != "x_rss":
         raise ValueError("RSS account")
     errors = []
+    best = None
     for url in RELAY_URLS[account]:
         provider = urlsplit(url).netloc
         cached = cache if cache.get("via") == provider else {}
         try:
-            data, headers = await read(ctx, url, cached, relay=True)
+            # Leave time for the last provider inside the 38-second scan budget.
+            last = url == RELAY_URLS[account][-1]
+            async with asyncio.timeout(9 if len(RELAY_URLS[account]) > 2 and not last else 18):
+                data, headers = await read(ctx, url, cached, relay=True)
             if data is None:
                 # Even 304 responses must not keep a stopped mirror looking healthy.
                 if not cached.get("latest") or now - cached["latest"] > 7 * 86400:
                     raise FetchError("RSS 动态超过 7 天未更新")
-                return None, {"via": provider, "latest": cached["latest"]}
-            endpoint = Source(source.name, source.products, url, "x_rss", source.floor)
-            posts = await asyncio.to_thread(parse, endpoint, data)
-            valid = [p for p in posts if p.date and p.date <= now + 86400]
-            if not valid:
-                raise FetchError("RSS 未包含目标账号的有效动态")
-            latest = max(p.date for p in valid)
+                valid, latest = None, cached["latest"]
+            else:
+                endpoint = Source(source.name, source.products, url, "x_rss", source.floor)
+                posts = await asyncio.to_thread(parse, endpoint, data)
+                valid = [p for p in posts if p.date and p.date <= now + 86400]
+                if not valid:
+                    raise FetchError("RSS 未包含目标账号的有效动态")
+                latest = max(p.date for p in valid)
             if now - latest > 7 * 86400:
                 raise FetchError("RSS 动态超过 7 天未更新")
-            return valid, dict(headers, via=provider, latest=latest)
+            if best is None or latest > best[1]["latest"]:
+                best = valid, dict(headers, via=provider, latest=latest)
+            if now - latest <= 86400:
+                return best
         except Exception as exc:
             errors.append(str(exc) if isinstance(exc, FetchError) else type(exc).__name__)
+    if best is not None:
+        return best
     raise FetchError("RSS 来源不可用：" + " / ".join(dict.fromkeys(errors)))
 
 

@@ -9,7 +9,7 @@ from ._command_runtime import require_priority
 __plugin__ = {
     "id": "telegram_assistant",
     "name": "Telegram 助手",
-    "version": '0.1.8',
+    "version": '0.1.9',
     "min_platform_version": '2.0.5.3',
     "author": "AWdress",
     "scope": "user",
@@ -94,6 +94,9 @@ __plugin__ = {
         "nickname_weather_interval": {"type": "number", "default": 30, "min": 10, "max": 120, "step": 5, "label": "天气刷新间隔（分钟）", "section": "报时昵称", "order": 74},
     },
     "changelog": (
+        'v0.1.9 修复私聊推广名片漏判\n'
+        '- 检查联系人名片显示名，按发送者的信任关系和现有策略处理，日志显示放行或命中原因\n'
+        '\n'
         'v0.1.8 新增私聊防护\n'
         '- 本地广告识别、陌生人验证、按账号管理名单和拦截记录，默认关闭\n'
         '- 默认放行联系人、主动私聊及已有双向聊天的用户，保护 Telegram 官方通知\n'
